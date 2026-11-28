@@ -1,0 +1,167 @@
+diff --git a/main.py b/main.py
+index f2ee679..785bf70 100644
+--- a/main.py
++++ b/main.py
+@@ -521,8 +521,9 @@ class Plugin:
+         state = self._read(appid)
+         if state and (
+             state["target"] != str(target)
+-            or options
+-            not in (state["original"], state["launch"], state.get("previous"))
++            or (options not in (state["original"], state["launch"], state.get("previous"))
++                and not (state.get("fg") == "mako" and mako.duplicate_of(
++                    self._mako_root(), options, state["launch"])))
+         ):
+             raise ValueError("Spielpfad oder Startoptionen wurden extern geändert.")
+         if state.get("phase") == "reset":
+@@ -691,7 +692,9 @@ class Plugin:
+         state = self._read(appid)
+         if not state:
+             raise ValueError("Kein DeckBild-Profil vorhanden.")
+-        if options not in (state["launch"], state["original"], state.get("previous")):
++        if (options not in (state["launch"], state["original"], state.get("previous"))
++                and not (state.get("fg") == "mako" and mako.duplicate_of(
++                    self._mako_root(), options, state["launch"]))):
+             raise ValueError(
+                 "Steam-Startoptionen wurden extern geändert. Gesicherte Originaloptionen: "
+                 + state["original"]
+@@ -899,8 +902,12 @@ class Plugin:
+                       if intact else "LSFG-VK-Profil oder Vulkan-Layer fehlt. Spiel beenden und Profil erneut anwenden.")
+             else:
+                 config = argument("MAKO_CONFIG")
++                _, wrappers = mako.split_managed(self._mako_root(), state["launch"])
++                if len(wrappers) != 1:
++                    check("warn", "MAKO-Startbefehl nicht eindeutig. Spiel beenden und Profil erneut anwenden.")
+                 intact = bool(
+-                    config
++                    len(wrappers) == 1
++                    and config
+                     and config.resolve().is_relative_to(self._mako_root().resolve())
+                     and mako.present(config.parent)
+                 )
+diff --git a/py_modules/deckbild_mako.py b/py_modules/deckbild_mako.py
+index 4ea92fb..fa6136b 100644
+--- a/py_modules/deckbild_mako.py
++++ b/py_modules/deckbild_mako.py
+@@ -126,14 +126,55 @@ def newest(root):
+     return max(installed, key=lambda p: number(p.name))
+ 
+ 
+-def launch(root, original):
+-    renderer = newest(root)
+-    if original.count("%command%") > 1:
+-        raise ValueError("Die Startoptionen enthalten mehrere Spielbefehle.")
+-    base = original if "%command%" in original else ("%command% " + original).rstrip()
++def _wrapper(renderer):
++    """The exact, shell-quoted wrapper emitted by DeckBild, including its separator."""
+     host = renderer / MODEL
+     argv = ["env", "MAKO_CONFIG=" + str(renderer / "deckbild.toml"), "MAKO_PROFILE=DeckBild",
+             "MAKO_LAUNCH_CONFIG=" + str(renderer / "launcher.conf"),
+             "MAKO_FG_HOST=" + str(host / "mako-fg-host"), "MAKO_FG_PACKAGE=" + str(host / "model"),
+             str(renderer / "bin/mako-launch"), "--"]
+-    return base.replace("%command%", shlex.join(argv) + " %command%"), renderer.name
++    return shlex.join(argv) + " "
++
++
++def split_managed(root, options):
++    """Remove only exact DeckBild wrappers adjacent to the Steam placeholder.
++
++    Return original text and wrapper strings, outermost first. No shell is run;
++    preserve unrelated options byte for byte. Versions need not still be installed.
++    """
++    if options.count("%command%") != 1:
++        return options, ()
++    before, after = options.split("%command%", 1)
++    versions = set(re.findall(r"(?<![0-9])5\.\d+\.\d+(?![0-9])", before))
++    candidates = [_wrapper(root / version) for version in versions]
++    removed = []
++    while True:
++        match = next((w for w in candidates if before.endswith(w)
++                      and (len(before) == len(w) or before[-len(w)-1].isspace())), None)
++        if match is None:
++            break
++        before = before[:-len(match)]
++        removed.append(match)
++    return before + "%command%" + after, tuple(reversed(removed))
++
++
++def duplicate_of(root, options, stored):
++    """Accept only exact extra copies of a known saved, single-wrapper launch."""
++    if not isinstance(stored, str) or not isinstance(options, str):
++        return False
++    original, expected = split_managed(root, stored)
++    actual, wrappers = split_managed(root, options)
++    return (len(expected) == 1 and len(wrappers) > 1 and actual == original
++            and all(w == expected[0] for w in wrappers))
++
++
++def launch(root, original):
++    if original.count("%command%") > 1:
++        raise ValueError("Die Startoptionen enthalten mehrere Spielbefehle.")
++    base, _ = split_managed(root, original)
++    # Never stack our renderer on top of a foreign or unrecognized MAKO command.
++    if re.search(r"mako-(?:run|launch)|MAKO_CONFIG=|MAKO_PROFILE=|ENABLE_MAKO", base, re.I):
++        raise ValueError("Unbekannte MAKO-Startoptionen erkannt. Bitte zuerst die andere MAKO-Konfiguration entfernen.")
++    renderer = newest(root)
++    base = base if "%command%" in base else ("%command% " + base).rstrip()
++    return base.replace("%command%", _wrapper(renderer) + "%command%"), renderer.name
+diff --git a/py_modules/deckyscaler/domain/patch_record.py b/py_modules/deckyscaler/domain/patch_record.py
+index 68d0085..655ed1e 100755
+--- a/py_modules/deckyscaler/domain/patch_record.py
++++ b/py_modules/deckyscaler/domain/patch_record.py
+@@ -3,7 +3,8 @@
+ Unpatching undoes exactly that record: it removes the files the patch placed, restores the
+ backups it made and removes the directories it created. It touches nothing else, so it works
+ for any OptiScaler layout and for versions no longer in the library. A file the game has
+-replaced since (an update) is the game's: it stays, and the backup it superseded is dropped.
++replaced since (an update) is the game's: it stays. If a backup also exists, stop before
++changing anything so both versions remain available for explicit recovery.
+ """
+ 
+ from __future__ import annotations
+@@ -20,6 +21,7 @@ from .patch_plan import (
+     Link,
+     Move,
+     Operation,
++    PlanError,
+ )
+ 
+ LINK_PREFIX = "link:"
+@@ -145,12 +147,20 @@ def plan_unpatch(
+ ) -> tuple[Operation | RemoveDirIfEmpty, ...]:
+     """Undo a recorded patch. `current` maps every placed path and backup still present to its sha256 now.
+ 
+-    A placed file someone replaced since stays when nothing was backed up for it. When something was,
+-    the backup comes back over it: Unpatch returns the directory to how it was before the patch, and
+-    a file put over a patched one after patching is its owner's to keep track of.
++    A placed file someone replaced since stays when nothing was backed up for it. If restoring
++    a backup would overwrite an independently changed or newly reappeared file, refuse the
++    entire plan before the first write. The user can then inspect both versions.
+     `keep` names placed files to leave where they are, for a repatch that carries them over.
+     """
+     operations: list[Operation | RemoveDirIfEmpty] = []
++    placed = {item.path: item for item in patch.placed}
++    for backup in patch.backups:
++        if backup.backup not in current or backup.original not in current:
++            continue
++        item = placed.get(backup.original)
++        if item is None or (item.sha256 is not None and current[backup.original] != item.sha256):
++            raise PlanError("Spiel-Datei wurde seit dem Patch geändert; Original und Sicherung bleiben erhalten: "
++                            + backup.original + " / " + backup.backup)
+     backed_up = {backup.original for backup in patch.backups if backup.backup in current}
+     for item in patch.placed:
+         if item.path not in current or item.path in keep:
+diff --git a/py_modules/deckyscaler/infrastructure/game_directory.py b/py_modules/deckyscaler/infrastructure/game_directory.py
+index 1d2866f..e794dcc 100755
+--- a/py_modules/deckyscaler/infrastructure/game_directory.py
++++ b/py_modules/deckyscaler/infrastructure/game_directory.py
+@@ -44,7 +44,8 @@ def game_path(directory: Path, name: str) -> Path:
+ def current_state(directory: Path, patch: patch_record.PatchRecord) -> dict[str, str | None]:
+     """The identity now of every file a recorded patch placed or backed up that is still there: a symlink's
+     target (even a dangling one), a file's sha256."""
+-    paths = [item.path for item in patch.placed] + [backup.backup for backup in patch.backups]
++    paths = list(dict.fromkeys([item.path for item in patch.placed]
++                              + [name for backup in patch.backups for name in (backup.original, backup.backup)]))
+     state: dict[str, str | None] = {}
+     for path in paths:
+         full = game_path(directory, path)
