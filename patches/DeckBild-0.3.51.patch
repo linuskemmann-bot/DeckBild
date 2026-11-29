@@ -1,0 +1,182 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -252,6 +252,9 @@
+ .dbx-main .dbx-summary-foot{color:#abb5bf;font-size:11px;margin:8px 0 0}
+ .dbx-main .dbx-btn button,.dbx-main .dbx-btn [role=button]{min-height:44px;background:#293642;border-color:#52616e}
+ .dbx-main .dbx-btn-primary button,.dbx-main .dbx-btn-primary [role=button]{background:#a6d1c1;color:#172c29;border-color:#c3e0d4}
++.dbx-main .dbx-btn-updates button,.dbx-main .dbx-btn-updates [role=button]{min-height:58px;justify-content:space-between;text-align:left;padding:11px 14px;background:#293642;border:0;border-radius:11px;color:#f6f8fa;font-size:16px;font-weight:650}
++.dbx-main .dbx-btn-updates svg{width:20px;height:20px}
++.dbx-main .dbx-btn-updates button span{flex:1}
+ .dbx-main :is(button,select,input,[tabindex]):focus-visible,.dbx-main .gpfocus,.dbx-main .dbx-btn:focus-within button,.dbx-main .dbx-input:focus-within > :first-child{outline-color:#f6f8fa;box-shadow:0 0 0 3px #5a8f86}
+ @container(max-width:220px){.dbx-main .dbx-summary-row{grid-template-columns:1fr}.dbx-main .dbx-nav{grid-template-columns:1fr}}
+ `;
+@@ -377,13 +380,12 @@
+   const measured = (value) => Number.isFinite(value) ? `${value} FPS` : "Nicht messbar";
+   return h("section", { className: "dbx-summary", "aria-label": "Live-Diagnose" },
+     h("h3", null, glyph("details", 17), " Live-Diagnose"),
+-    h("div", { className: "dbx-summary-row" }, h("span", null, "Spiel"), h("span", null, signal("game"))),
+     h("div", { className: "dbx-summary-row" }, h("span", null, "Upscaling"), h("span", null, signal("upscaling"))),
+     h("div", { className: "dbx-summary-row" }, h("span", null, "Frame Generation"), h("span", null, signal("frame_generation"))),
+     ready && profile.phase === "done" && h("p", { className: "dbx-summary-foot" },
+-      `Gemessen: nativ ${measured(live?.fps?.native)} · Ausgabe ${measured(live?.fps?.output)}`),
+-    h("p", { className: "dbx-summary-foot" },
+-      "XR-Auflösung und 120 Hz in SteamOS bzw. der Brille einstellen; DeckBild bestätigt den Ausgabemodus nicht."));
++      Number.isFinite(live?.fps?.native) || Number.isFinite(live?.fps?.output)
++        ? `Gemessen: nativ ${measured(live?.fps?.native)} · Ausgabe ${measured(live?.fps?.output)}`
++        : "Native und Ausgabe-FPS derzeit nicht verlässlich messbar."));
+ }
+ function modelCard(model, busy, build, cancel, refresh) {
+   const message = model.ready
+@@ -1173,31 +1175,15 @@
+           )),
+     feedback(statusHint, pending ? "warn" : profile.phase === "done" && !dirty && live?.kind === "active" ? "success" : "info"),
+     id && summaryCard(live, profile, ready),
+-    h(
+-      DFL.Focusable,
+-      { className: "dbx-nav", "flow-children": "grid" },
+-      button(
+-        "Updates",
+-        () => {
+-          setMessage("");
+-          setPage("updates");
+-        },
+-        !!busy,
+-        "",
+-        "updates",
+-      ),
+-      id &&
+-        button(
+-          "Diagnose",
+-          () => {
+-            setMessage("");
+-            setDiagnosis(null);
+-            setPage("details");
+-          },
+-          !!busy || !ready,
+-          "",
+-          "details",
+-        ),
++    button(
++      "Wartung & Updates",
++      () => {
++        setMessage("");
++        setPage("updates");
++      },
++      !!busy,
++      "updates",
++      "component",
+     ),
+   );
+ }
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# DeckBild 0.3.50 – Release Candidate 2
++# DeckBild 0.3.51 – Release Candidate 3
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
++
++## Release Candidate 0.3.51
++
++Nach dem Praxistest von 0.3.50 wurde die doppelte Spielstatus-Zeile in der Live-Diagnose entfernt und der lange XR-Hinweis von der Startseite genommen. Die Live-Karte zeigt nur noch die beiden Grafiksignale und gegebenenfalls tatsächlich gemessene FPS. Der separate Diagnose-Knopf und die damit verbundenen zusätzlichen Hinweise wurden auf der Startseite ausgeblendet; ihre Implementierung bleibt im Quellcode. „Wartung & Updates“ steht nun als eigene große Kachel unter der Live-Diagnose. XR-Auflösung und 120 Hz bleiben Einstellungen von SteamOS bzw. Brille; das Plugin behauptet keinen Nachweis für deren Aktivität.
+ 
+ ## Release Candidate 0.3.50
+ 
+@@ -44,7 +48,7 @@
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.50.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.51.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+@@ -57,7 +61,7 @@
+ 
+ Für *The Witcher 3* mit dem bewährten FSR des Spiels und zusätzlicher MAKO-Frame-Generation wählst du **Spielstandard → MAKO FG · 2×**. Im Spiel DX12 starten, FSR auf Qualität stellen und die spieleigene Frame Generation ausschalten. Hast du schon einen anderen Mod-Manager für dieses Spiel verwendet, stelle dort zuerst den Originalzustand wieder her.
+ 
+-Die Diagnose bleibt vollständig geöffnet. Jeder sichtbare Hinweis ist mit dem Steuerkreuz einzeln erreichbar; der Fokus soll das Steam-Menü beim Weitergehen bis zum unteren Ende scrollen. Die kurzen Spielhinweise werden über die volle Kachelbreite angezeigt. Ein früherer Witcher-3-HDR-Vergleichshinweis wurde aus „Im Spiel einstellen“ entfernt, da er keine Einrichtungsvorgabe ist. Die fertige HLX-DLSS-Modellkarte im Update-Menü kann ebenfalls angewählt und mit **A** erneut geprüft werden.
++Die Startseite zeigt die wesentlichen Live-Signale direkt in ihrer Live-Diagnose-Kachel; der frühere zusätzliche Diagnose-Einstieg ist in 0.3.51 ausgeblendet. Der zugehörige Code bleibt für eine spätere gezielte Fehleranalyse erhalten. Die fertige HLX-DLSS-Modellkarte im Update-Menü kann angewählt und mit **A** erneut geprüft werden.
+ 
+ ## Einfügen-Menü
+ 
+diff --git a/RELEASE-ABNAHME.md b/RELEASE-ABNAHME.md
+--- a/RELEASE-ABNAHME.md
++++ b/RELEASE-ABNAHME.md
+@@ -1,4 +1,7 @@
+-# DeckBild 0.3.50 – RC2 / Abnahme vor 1.0
++# DeckBild 0.3.51 – RC3 / Abnahme vor 1.0
++
++## Rückmeldung zum RC2
++Linus prüfte 0.3.50 auf dem Steam Deck und sandte Fotos der Startseite, Live-Diagnose, Updates und separaten Diagnose. Farben und kompaktere Breite gefielen; die Live-Karte war durch den wiederholten Spielstatus und den langen XR-/FPS-Text zu groß. Er wünscht eine große Update-Kachel unmittelbar darunter und keinen zusätzlichen Diagnoseknopf auf der Startseite. RC3 setzt diese sichtbare Korrektur um; ihre Darstellung auf dem Deck ist noch offen.
+ 
+ ## Stand und kurze RC2-Prüfung
+ - 0.3.49 wurde über den integrierten Updateweg auf Linus' Steam Deck OLED angeboten und installiert; normale Nutzung ohne erkennbaren Fehler gemeldet. Das ist keine Einzelabnahme aller Profil- und Spielkombinationen.
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.50","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.51","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
+diff --git a/tests/test_update_package.py b/tests/test_update_package.py
+--- a/tests/test_update_package.py
++++ b/tests/test_update_package.py
+@@ -17,7 +17,7 @@
+         self.archive = Path(temp.name) / 'update.zip'
+         self.plugin = main.Plugin()
+ 
+-    def write(self, *, version='0.3.50', omit=(), extra=None, name='DeckBild'):
++    def write(self, *, version='0.3.51', omit=(), extra=None, name='DeckBild'):
+         with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+             for path in ROOT.rglob('*'):
+                 if not path.is_file() or path.suffix == '.pyc' or '__pycache__' in path.parts:
+@@ -40,36 +40,36 @@
+     def test_complete_archive_digest_and_install_request(self):
+         path = self.write()
+         digest = hashlib.sha256(path.read_bytes()).hexdigest()
+-        result = self.plugin._update_request(path, '0.3.49', '0.3.50', digest)
+-        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.50', digest])
++        result = self.plugin._update_request(path, '0.3.50', '0.3.51', digest)
++        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.51', digest])
+ 
+     def test_missing_backend_or_tools_rejected(self):
+         for missing in ('py_modules/deckbild_runtime.py', 'py_modules/deckyscaler/application/patcher.py', 'tools/7zzs'):
+             with self.subTest(missing=missing):
+                 with self.assertRaisesRegex(ValueError, 'Fehlende Pflichtdateien'):
+-                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.49')
++                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.50')
+ 
+     def test_wrong_digest_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Prüfsumme'):
+-            self.plugin._update_request(self.write(), '0.3.49', digest='0'*64)
++            self.plugin._update_request(self.write(), '0.3.50', digest='0'*64)
+ 
+     def test_old_equal_or_wrong_release_rejected(self):
+-        for version in ('0.3.48','0.3.49'):
++        for version in ('0.3.49','0.3.50'):
+             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'bereits DeckBild'):
+-                self.plugin._update_request(self.write(version=version), '0.3.49')
++                self.plugin._update_request(self.write(version=version), '0.3.50')
+         with self.assertRaisesRegex(ValueError, 'Release-Version'):
+-            self.plugin._update_request(self.write(), '0.3.49', expected='0.3.51')
++            self.plugin._update_request(self.write(), '0.3.50', expected='0.3.52')
+ 
+     def test_wrong_plugin_name_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Plugin-Name'):
+-            self.plugin._update_request(self.write(name='Other'), '0.3.49')
++            self.plugin._update_request(self.write(name='Other'), '0.3.50')
+ 
+     def test_path_escape_and_symlink_rejected(self):
+         link = zipfile.ZipInfo('DeckBild/link')
+         link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
+         for extra in (('DeckBild/../outside','x'), (link, '/tmp/other')):
+             with self.subTest(extra=extra[0]), self.assertRaisesRegex(ValueError, 'Ungültiger Inhalt'):
+-                self.plugin._update_request(self.write(extra=extra), '0.3.49')
++                self.plugin._update_request(self.write(extra=extra), '0.3.50')
+ 
+ if __name__ == '__main__':
+     unittest.main()
