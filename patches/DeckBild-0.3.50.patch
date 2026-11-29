@@ -1,0 +1,231 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -228,6 +228,32 @@
+ .dbx .dbx-info-hint{color:#b2c6ca;font-size:12px;line-height:1.4}
+ .dbx .dbx-check-focus:focus-visible,.dbx .dbx-check-focus.gpfocus{outline:2px solid #d8eff1;outline-offset:-2px}
+ @container(max-width:210px){.dbx .dbx-hero h2{font-size:20px;max-width:100%}.dbx .dbx-hero .dbx-sub{margin-right:0}.dbx .dbx-nav{grid-template-columns:1fr}}
++/* The game page follows the compact 1.0 mock-up without changing Decky's controls. */
++.dbx.dbx-main{--ink:#f6f8fa;--mute:#abb5bf;--line:#45525e;--accent:#82bea4;--dark:#19202b;gap:9px;background:#19202b;border:1px solid #46515c;border-radius:15px;padding:12px;line-height:1.4}
++.dbx-main .dbx-hero{background:none;border:0;border-radius:0;padding:0 1px 4px;overflow:visible}
++.dbx-main .dbx-hero:after{display:none}
++.dbx-main .dbx-hero h2{font-size:23px;max-width:none;letter-spacing:-.025em;margin:0}
++.dbx-main .dbx-hero .dbx-sub{margin:2px 0 0;color:#abb5bf;font-size:12px}
++.dbx-main .dbx-game-card,.dbx-main .dbx-choice,.dbx-main .dbx-summary{background:#293642;border:0;border-radius:11px;padding:11px 12px;min-width:0}
++.dbx-main .dbx-game-card .dbx-choice{background:transparent;border:0;padding:0}
++.dbx-main .dbx-fields{display:grid;gap:9px;background:transparent;border:0;padding:0}
++.dbx-main .dbx-choice+.dbx-choice{border:0}
++.dbx-main .dbx-inline-label{color:#f6f8fa;font-size:15px;font-weight:650}
++.dbx-main .dbx-inline-label svg{color:#f6f8fa}
++.dbx-main .dbx-choice-trigger{min-height:44px;margin-top:5px;border:1px solid #586976;border-radius:8px;background:#354552;font-size:15px;line-height:1.4;padding:8px 10px}
++.dbx-main .dbx-choice-trigger span:first-child{white-space:normal;overflow-wrap:anywhere}
++.dbx-main .dbx-game-card .dbx-inline-label{color:#abb5bf;font-weight:500;font-size:13px}
++.dbx-main .dbx-game-card .dbx-choice-trigger{font-size:17px;font-weight:650}
++.dbx-main .dbx-game-state{color:#c4d5d6;margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}
++.dbx-main .dbx-summary h3{font:inherit;font-size:16px;font-weight:650;color:#f6f8fa;margin:0 0 7px}
++.dbx-main .dbx-summary-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:6px;padding:5px 0;border-top:1px solid #42515d;font-size:12px;overflow-wrap:anywhere}
++.dbx-main .dbx-summary-row span:first-child{color:#abb5bf}
++.dbx-main .dbx-summary-row span:last-child{color:#eaf3f3}
++.dbx-main .dbx-summary-foot{color:#abb5bf;font-size:11px;margin:8px 0 0}
++.dbx-main .dbx-btn button,.dbx-main .dbx-btn [role=button]{min-height:44px;background:#293642;border-color:#52616e}
++.dbx-main .dbx-btn-primary button,.dbx-main .dbx-btn-primary [role=button]{background:#a6d1c1;color:#172c29;border-color:#c3e0d4}
++.dbx-main :is(button,select,input,[tabindex]):focus-visible,.dbx-main .gpfocus,.dbx-main .dbx-btn:focus-within button,.dbx-main .dbx-input:focus-within > :first-child{outline-color:#f6f8fa;box-shadow:0 0 0 3px #5a8f86}
++@container(max-width:220px){.dbx-main .dbx-summary-row{grid-template-columns:1fr}.dbx-main .dbx-nav{grid-template-columns:1fr}}
+ `;
+ function infoControl(label, onClick, ...children) {
+   return h(DFL.DialogButton, { className: "dbx-info-control", "aria-label": label, onClick }, ...children);
+@@ -345,6 +371,20 @@
+       h("p", { className: "dbx-live-foot" }, live?.fps?.reason || "Keine verifizierte FPS-Messquelle.")),
+   );
+ }
++function summaryCard(live, profile, ready) {
++  const signal = (key) => live?.signals?.[key]?.text ||
++    (live?.kind === "unknown" ? "Prüfung nicht verfügbar" : "Wird geprüft …");
++  const measured = (value) => Number.isFinite(value) ? `${value} FPS` : "Nicht messbar";
++  return h("section", { className: "dbx-summary", "aria-label": "Live-Diagnose" },
++    h("h3", null, glyph("details", 17), " Live-Diagnose"),
++    h("div", { className: "dbx-summary-row" }, h("span", null, "Spiel"), h("span", null, signal("game"))),
++    h("div", { className: "dbx-summary-row" }, h("span", null, "Upscaling"), h("span", null, signal("upscaling"))),
++    h("div", { className: "dbx-summary-row" }, h("span", null, "Frame Generation"), h("span", null, signal("frame_generation"))),
++    ready && profile.phase === "done" && h("p", { className: "dbx-summary-foot" },
++      `Gemessen: nativ ${measured(live?.fps?.native)} · Ausgabe ${measured(live?.fps?.output)}`),
++    h("p", { className: "dbx-summary-foot" },
++      "XR-Auflösung und 120 Hz in SteamOS bzw. der Brille einstellen; DeckBild bestätigt den Ausgabemodus nicht."));
++}
+ function modelCard(model, busy, build, cancel, refresh) {
+   const message = model.ready
+     ? "Modell bereit · HLX DLSS kann ausgewählt werden."
+@@ -385,7 +425,7 @@
+   if (scale === "helix-dlss") return "DLSS bevorzugt.";
+   if (id === "292030") return scale === "helix-fsr"
+     ? "AMD FSR → Qualität."
+-    : "XeSS → Qualität wählen und Spielstand laden.";
++    : "AMD FSR oder XeSS → Qualität wählen und Spielstand laden; Eingang im OptiScaler-Menü prüfen.";
+   if (scale === "helix-fsr" || id === "1174180") return "AMD FSR wählen.";
+   return "DLSS 2+, FSR 2+ oder XeSS wählen.";
+ }
+@@ -440,6 +480,8 @@
+   );
+ }
+ function section(...children) {
++  const main = children[0] === "main";
++  if (main) children.shift();
+   return h(
+     DFL.PanelSection,
+     null,
+@@ -448,7 +490,7 @@
+       null,
+       h(
+         DFL.Focusable,
+-        { className: "dbx", "flow-children": "column" },
++        { className: main ? "dbx dbx-main" : "dbx", "flow-children": "column" },
+         h("style", null, css),
+         ...children,
+       ),
+@@ -1064,8 +1106,13 @@
+                 ? "Keine installierten Spiele in der Steam-Bibliothek gefunden."
+                 : "Spiele werden geladen …";
+   return section(
++    "main",
+     hero(
+-      "Spielprofil",
++      "DeckBild",
++      h("p", { className: "dbx-sub" }, "Bildprofil · Steam Deck OLED und XR"),
++      true,
++    ),
++    h("div", { className: "dbx-game-card" },
+       select(
+         "Spiel",
+         games.map((g) => [String(g.appid), g.name]),
+@@ -1082,7 +1129,8 @@
+         !!busy || !libraryLoaded || !games.length,
+         null,
+       ),
+-      true,
++      id && h("p", { className: "dbx-game-state" }, live?.signals?.game?.text ||
++        (live?.kind === "unknown" ? "Spielprozess nicht prüfbar" : "Spielstatus wird geprüft …")),
+     ),
+     id &&
+       fields(
+@@ -1124,6 +1172,7 @@
+             resetChoice ? "reset" : "apply",
+           )),
+     feedback(statusHint, pending ? "warn" : profile.phase === "done" && !dirty && live?.kind === "active" ? "success" : "info"),
++    id && summaryCard(live, profile, ready),
+     h(
+       DFL.Focusable,
+       { className: "dbx-nav", "flow-children": "grid" },
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# DeckBild 0.3.49 – Release Candidate 1
++# DeckBild 0.3.50 – Release Candidate 2
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
++
++## Release Candidate 0.3.50
++
++Die Startseite übernimmt die ruhigen Schieferblau-Farben und getrennten Karten des Zielentwurfs. Decky-Bedienelemente, Auswahldialoge und sichere Dateioperationen bleiben erhalten. Die Live-Diagnose zeigt nur gemessene FPS, falls irgendwann eine überprüfte Messquelle verfügbar ist; derzeit stehen dort keine errechneten Zahlen. XR-Brillen mit 1080p/120 Hz verwenden den Ausgabe-Modus von SteamOS und Brille; DeckBild stellt die Bildfrequenz nicht selbst ein und liest sie nicht zuverlässig aus. Die Witcher-3-Hilfe nennt nun auch den praktisch beobachteten AMD-FSR-Eingang mit XeSS-Ausgabe. Dieser Befund ist kein allgemeiner Kompatibilitätsbeweis für jedes Spiel.
+ 
+ ## Release Candidate 0.3.49
+ 
+@@ -40,7 +44,7 @@
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.49.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.50.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+@@ -57,7 +61,7 @@
+ 
+ ## Einfügen-Menü
+ 
+-Nach einem Spielupdate kann Steam Dateien im Spielordner ersetzen, während DeckBild das Profil weiterhin gespeichert hat. Die Diagnose prüft jetzt alle vom Patch erfassten Dateien; bei einer Abweichung das Spiel beenden und dasselbe Profil mit **Anwenden** reparieren. DeckBild überschreibt keine fremde Modifikation absichtlich. Ein geladenes OptiScaler-Menü beweist nur, dass das Modul läuft. Für *The Witcher 3* mit OptiScaler empfiehlt dessen Kompatibilitätsliste XeSS als Eingang im DX12-Spiel; im Spiel **XeSS → Qualität** wählen und einen Spielstand laden. Der direkte HelixSR-FSR-Lite-Pfad hat einen eigenen Eingang. Ein Spielupdate kann auch Grafikeinstellungen zurücksetzen oder die Kompatibilität verändern; DeckBild kann die tatsächliche Ausgabe nicht allein durch die Dateiprüfung bestätigen.
++Nach einem Spielupdate kann Steam Dateien im Spielordner ersetzen, während DeckBild das Profil weiterhin gespeichert hat. Die Diagnose prüft jetzt alle vom Patch erfassten Dateien; bei einer Abweichung das Spiel beenden und dasselbe Profil mit **Anwenden** reparieren. DeckBild überschreibt keine fremde Modifikation absichtlich. Ein geladenes OptiScaler-Menü beweist nur, dass das Modul läuft. Für *The Witcher 3* wurde auf dem Steam Deck OLED mit OptiScaler im DX12-Spiel **AMD FSR → Qualität** als `FFX-DX12`-Eingang und **XeSS 2.0.2** als gewählte Ausgabe im OptiScaler-Menü beobachtet. Die OptiScaler-Kompatibilitätsliste nennt außerdem XeSS als Eingang; der Eingang muss also nicht denselben Namen wie die gewählte Ausgabe haben. Der direkte HelixSR-FSR-Lite-Pfad hat einen eigenen Eingang. Ein Spielupdate kann auch Grafikeinstellungen zurücksetzen oder die Kompatibilität verändern; DeckBild kann die tatsächliche Ausgabe nicht allein durch die Dateiprüfung bestätigen.
+ 
+ Im laufenden Spiel **Einfügen** drücken. Menügröße, Schrift und Farben im Overlay einstellen und **Save Settings** oder **Save INI** wählen. Die Bezeichnung hängt von der OptiScaler-Version ab. DeckBild setzt bei automatischer Menügröße standardmäßig den festen Wert 1.0. Gespeicherte manuelle Werte werden pro Spiel bei Profilwechseln, Komponentenwechseln und nach dem Zurücksetzen übernommen, soweit die Zielversion die jeweilige Option unterstützt. HLX FSR 4 Lite verwendet ab 0.3.40 das Einfügen-Menü des HelixSR Scalers. Ein bereits angewendetes Lite-Profil wechselt bei erneutem Anwenden auf den neuen Pfad. Ein Wechsel der internen Renderauflösung kann weiterhin beeinflussen, wie scharf Text gerendert wird.
+ 
+diff --git a/RELEASE-ABNAHME.md b/RELEASE-ABNAHME.md
+--- a/RELEASE-ABNAHME.md
++++ b/RELEASE-ABNAHME.md
+@@ -1,4 +1,10 @@
+-# DeckBild 0.3.49 – RC1 / Abnahme vor 1.0
++# DeckBild 0.3.50 – RC2 / Abnahme vor 1.0
++
++## Stand und kurze RC2-Prüfung
++- 0.3.49 wurde über den integrierten Updateweg auf Linus' Steam Deck OLED angeboten und installiert; normale Nutzung ohne erkennbaren Fehler gemeldet. Das ist keine Einzelabnahme aller Profil- und Spielkombinationen.
++- Witcher 3 DX12: Im OptiScaler-Menü wurde XeSS 2.0.2 mit `Input: FFX-DX12` bei AMD FSR im Spiel beobachtet. DeckBild zeigte XeSS und XeFG 2× mit bestätigtem DLL-Einstieg, aber zu Recht ohne zugesicherte Ausgabe-FPS. Dies belegt weder FSR4 noch einen Test mit Frame Generation aus.
++- RC2 ändert Oberfläche, Spielhinweis und Dokumentation, keine Grafikdatei-Operationen. Für diesen RC genügt ein kurzer Sichttest der Auswahl, Diagnose und Updates in Decky; bei XR die Lesbarkeit im tatsächlich gewählten 1080p/120-Hz-Modus prüfen. DeckBild kann die Bildwiederholrate der externen Ausgabe nicht selbst bestätigen.
++- Die übrigen Fälle bleiben als dokumentierte Kompatibilitätsgrenzen offen. Ein künftiger Spielupdate-Test kann erst nach einem realen Update stattfinden; er wird nicht simuliert als Praxistest ausgegeben.
+ 
+ ## Offline geprüft
+ - 33 aktive Konfigurationen (5 OptiScaler-Upscaler × 5 FG-Optionen, 2 HelixSR-Upscaler × 3 FG-Optionen, 2 Stock-FG-Profile).
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.49","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.50","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
+diff --git a/tests/test_update_package.py b/tests/test_update_package.py
+--- a/tests/test_update_package.py
++++ b/tests/test_update_package.py
+@@ -17,7 +17,7 @@
+         self.archive = Path(temp.name) / 'update.zip'
+         self.plugin = main.Plugin()
+ 
+-    def write(self, *, version='0.3.49', omit=(), extra=None, name='DeckBild'):
++    def write(self, *, version='0.3.50', omit=(), extra=None, name='DeckBild'):
+         with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+             for path in ROOT.rglob('*'):
+                 if not path.is_file() or path.suffix == '.pyc' or '__pycache__' in path.parts:
+@@ -40,36 +40,36 @@
+     def test_complete_archive_digest_and_install_request(self):
+         path = self.write()
+         digest = hashlib.sha256(path.read_bytes()).hexdigest()
+-        result = self.plugin._update_request(path, '0.3.48', '0.3.49', digest)
+-        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.49', digest])
++        result = self.plugin._update_request(path, '0.3.49', '0.3.50', digest)
++        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.50', digest])
+ 
+     def test_missing_backend_or_tools_rejected(self):
+         for missing in ('py_modules/deckbild_runtime.py', 'py_modules/deckyscaler/application/patcher.py', 'tools/7zzs'):
+             with self.subTest(missing=missing):
+                 with self.assertRaisesRegex(ValueError, 'Fehlende Pflichtdateien'):
+-                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.48')
++                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.49')
+ 
+     def test_wrong_digest_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Prüfsumme'):
+-            self.plugin._update_request(self.write(), '0.3.48', digest='0'*64)
++            self.plugin._update_request(self.write(), '0.3.49', digest='0'*64)
+ 
+     def test_old_equal_or_wrong_release_rejected(self):
+-        for version in ('0.3.47','0.3.48'):
++        for version in ('0.3.48','0.3.49'):
+             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'bereits DeckBild'):
+-                self.plugin._update_request(self.write(version=version), '0.3.48')
++                self.plugin._update_request(self.write(version=version), '0.3.49')
+         with self.assertRaisesRegex(ValueError, 'Release-Version'):
+-            self.plugin._update_request(self.write(), '0.3.48', expected='0.3.50')
++            self.plugin._update_request(self.write(), '0.3.49', expected='0.3.51')
+ 
+     def test_wrong_plugin_name_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Plugin-Name'):
+-            self.plugin._update_request(self.write(name='Other'), '0.3.48')
++            self.plugin._update_request(self.write(name='Other'), '0.3.49')
+ 
+     def test_path_escape_and_symlink_rejected(self):
+         link = zipfile.ZipInfo('DeckBild/link')
+         link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
+         for extra in (('DeckBild/../outside','x'), (link, '/tmp/other')):
+             with self.subTest(extra=extra[0]), self.assertRaisesRegex(ValueError, 'Ungültiger Inhalt'):
+-                self.plugin._update_request(self.write(extra=extra), '0.3.48')
++                self.plugin._update_request(self.write(extra=extra), '0.3.49')
+ 
+ if __name__ == '__main__':
+     unittest.main()
