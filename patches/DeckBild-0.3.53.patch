@@ -1,0 +1,178 @@
+diff --git a/main.py b/main.py
+--- a/main.py
++++ b/main.py
+@@ -69,6 +69,11 @@
+         ("FrameGen", "FGInput", "nofg" if fg == "off" else "upscaler"),
+         ("FrameGen", "FGOutput", FG[fg]),
+     ]
++    # OptiScaler 0.9.x uses the same fsr31 entry for FSR 3.1 and FSR 4.
++    # The FFX backend must be selected independently; auto can choose FSR 4
++    # even when Fsr4Update is false (observed on the Steam Deck OLED).
++    if scale in ("fsr3", "fsr4"):
++        values.append(("FSR", "UpscalerIndex", "1" if scale == "fsr3" else "0"))
+     if scale.startswith("fsr") or config.has_option("FSR", "Fsr4Update"):
+         values.append(("FSR", "Fsr4Update", "true" if scale == "fsr4" else "false"))
+     if scale == "fsr4" or config.has_option("FSR", "Fsr4ForceEnableInt8"):
+@@ -909,8 +914,13 @@
+                         ("FrameGen", "FGInput"): "nofg" if state["fg"] in ("off", "mako", "lsfg") else "upscaler",
+                         ("FrameGen", "FGOutput"): FG.get(state["fg"], "nofg")}
+             if state["scale"] == "fsr4":
++                expected[("FSR", "UpscalerIndex")] = "0"
+                 expected[("FSR", "Fsr4Update")] = "true"
+                 expected[("FSR", "Fsr4ForceEnableInt8")] = "true"
++            elif state["scale"] == "fsr3":
++                expected[("FSR", "UpscalerIndex")] = "1"
++                expected[("FSR", "Fsr4Update")] = "false"
++                expected[("FSR", "Fsr4ForceEnableInt8")] = "false"
+             if state["fg"] == "xe":
+                 expected[("XeFG", "InterpolationCount")] = "1"
+             settings_ok = False
+diff --git a/tests/test_transitions.py b/tests/test_transitions.py
+--- a/tests/test_transitions.py
++++ b/tests/test_transitions.py
+@@ -23,6 +23,7 @@
+ FGInput=nofg
+ FGOutput=nofg
+ [FSR]
++UpscalerIndex=auto
+ Fsr4Update=false
+ Fsr4ForceEnableInt8=false
+ [XeFG]
+@@ -36,6 +37,10 @@
+ 
+ class TransitionTests(unittest.TestCase):
+     appid = "42"
++
++    def test_unsupported_ffx_backend_key_is_rejected(self):
++        with self.assertRaisesRegex(ValueError, 'UpscalerIndex'):
++            main.profile_ini(INI.replace(b'UpscalerIndex=auto\n', b''), 'fsr3', 'off')
+ 
+     def setUp(self):
+         temp = tempfile.TemporaryDirectory()
+@@ -121,6 +126,8 @@
+             self.assertEqual(conf.get('FrameGen','FGOutput'),main.FG[fg] if fg in main.FG else 'nofg')
+             self.assertEqual(conf.getboolean('FSR','Fsr4Update'),scale=='fsr4')
+             self.assertEqual(conf.getboolean('FSR','Fsr4ForceEnableInt8'),scale=='fsr4')
++            if scale in ('fsr3','fsr4'):
++                self.assertEqual(conf.get('FSR','UpscalerIndex'),'1' if scale=='fsr3' else '0')
+         else:
+             self.assertFalse(conf.getboolean('FrameGen','Enabled'))
+             self.assertEqual(conf.getboolean('DLSS','HelixSR'),scale=='helix-dlss')
+@@ -140,6 +147,15 @@
+         for scale,fg in sequence:
+             current=self.apply(scale,fg,current)
+             self.assert_profile(scale,fg,current)
++        self.reset(current)
++
++    def test_fsr4_to_fsr31_overrides_saved_ffx_backend(self):
++        current=self.apply('fsr4','xe',self.original)
++        conf=self.target/'OptiScaler.ini'
++        self.assertIn('UpscalerIndex=0',conf.read_text())
++        current=self.apply('fsr3','xe',current)
++        self.assert_profile('fsr3','xe',current)
++        self.assertIn('UpscalerIndex=1',conf.read_text())
+         self.reset(current)
+ 
+     def test_interrupted_apply_cannot_be_confirmed_and_can_retry(self):
+diff --git a/tests/test_update_package.py b/tests/test_update_package.py
+--- a/tests/test_update_package.py
++++ b/tests/test_update_package.py
+@@ -17,7 +17,7 @@
+         self.archive = Path(temp.name) / 'update.zip'
+         self.plugin = main.Plugin()
+ 
+-    def write(self, *, version='0.3.52', omit=(), extra=None, name='DeckBild'):
++    def write(self, *, version='0.3.53', omit=(), extra=None, name='DeckBild'):
+         with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+             for path in ROOT.rglob('*'):
+                 if not path.is_file() or path.suffix == '.pyc' or '__pycache__' in path.parts:
+@@ -40,36 +40,36 @@
+     def test_complete_archive_digest_and_install_request(self):
+         path = self.write()
+         digest = hashlib.sha256(path.read_bytes()).hexdigest()
+-        result = self.plugin._update_request(path, '0.3.51', '0.3.52', digest)
+-        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.52', digest])
++        result = self.plugin._update_request(path, '0.3.52', '0.3.53', digest)
++        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.53', digest])
+ 
+     def test_missing_backend_or_tools_rejected(self):
+         for missing in ('py_modules/deckbild_runtime.py', 'py_modules/deckyscaler/application/patcher.py', 'tools/7zzs'):
+             with self.subTest(missing=missing):
+                 with self.assertRaisesRegex(ValueError, 'Fehlende Pflichtdateien'):
+-                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.51')
++                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.52')
+ 
+     def test_wrong_digest_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Prüfsumme'):
+-            self.plugin._update_request(self.write(), '0.3.51', digest='0'*64)
++            self.plugin._update_request(self.write(), '0.3.52', digest='0'*64)
+ 
+     def test_old_equal_or_wrong_release_rejected(self):
+-        for version in ('0.3.50','0.3.51'):
++        for version in ('0.3.51','0.3.52'):
+             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'bereits DeckBild'):
+-                self.plugin._update_request(self.write(version=version), '0.3.51')
++                self.plugin._update_request(self.write(version=version), '0.3.52')
+         with self.assertRaisesRegex(ValueError, 'Release-Version'):
+-            self.plugin._update_request(self.write(), '0.3.51', expected='0.3.53')
++            self.plugin._update_request(self.write(), '0.3.52', expected='0.3.54')
+ 
+     def test_wrong_plugin_name_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Plugin-Name'):
+-            self.plugin._update_request(self.write(name='Other'), '0.3.51')
++            self.plugin._update_request(self.write(name='Other'), '0.3.52')
+ 
+     def test_path_escape_and_symlink_rejected(self):
+         link = zipfile.ZipInfo('DeckBild/link')
+         link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
+         for extra in (('DeckBild/../outside','x'), (link, '/tmp/other')):
+             with self.subTest(extra=extra[0]), self.assertRaisesRegex(ValueError, 'Ungültiger Inhalt'):
+-                self.plugin._update_request(self.write(extra=extra), '0.3.51')
++                self.plugin._update_request(self.write(extra=extra), '0.3.52')
+ 
+ if __name__ == '__main__':
+     unittest.main()
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# DeckBild 0.3.52 – Release Candidate 4
++# DeckBild 0.3.53 – Release Candidate 5
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
++
++## Release Candidate 0.3.53
++
++FSR 3.1 und FSR 4 benutzen in OptiScaler 0.9.x denselben Haupt-Upscaler-Eintrag. DeckBild setzt jetzt zusätzlich den FFX-Backend-Index explizit: FSR 3.1 auf den FSR-3.1-Pfad und FSR 4 auf den FSR-4-Pfad. Vorher konnte „auto“ nach dem Umschalten auf FSR 3.1 weiterhin FSR 4.1.2 wählen. Eine unbekannte OptiScaler-Vorlage ohne dieses Feld wird vor Änderungen abgewiesen. Die Diagnose berücksichtigt den Backend-Index. Nach dem Update das gewünschte Profil bei beendetem Spiel erneut **Anwenden**, dann das Spiel neu starten und die tatsächliche OptiScaler-Anzeige prüfen.
+ 
+ ## Release Candidate 0.3.52
+ 
+@@ -52,7 +56,7 @@
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.52.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.53.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+diff --git a/RELEASE-ABNAHME.md b/RELEASE-ABNAHME.md
+--- a/RELEASE-ABNAHME.md
++++ b/RELEASE-ABNAHME.md
+@@ -1,4 +1,7 @@
+-# DeckBild 0.3.52 – RC4 / Abnahme vor 1.0
++# DeckBild 0.3.53 – RC5 / Abnahme vor 1.0
++
++## RC5: FSR 3.1 gegen FSR 4
++Beim Wechsel auf FSR 3.1 zeigte Linus' OptiScaler-Menü weiterhin FSR 4.1.2 und das Wasserzeichen FSR4 Lite. Der FFX-Backend-Index stand zuvor auf auto; RC5 setzt ihn ausdrücklich auf den FSR-3.1-Eintrag. Eine Simulation bestätigt die Konfigurationswerte, keine tatsächliche GPU-Ausgabe. Einmal bei beendetem Witcher 3 FSR 3.1 anwenden, Spiel starten und im OptiScaler-Menü die FFX-Upscaler-Ausgabe prüfen. Bei abweichender Anzeige keine 1.0-Freigabe.
+ 
+ ## RC4: Steuerkreuz und Scrollposition
+ Linus bestätigte, dass ihm die Darstellung nach RC3 gefällt. Beim Hochwandern mit dem Steuerkreuz bleibt der Scrollbereich aber zu tief, selbst wenn der Decky-Zurück-Pfeil bereits angewählt ist. RC4 richtet beim Fokus auf die oberste Spielauswahl den umgebenden Scrollbereich oben aus und benennt die große Kachel in „Updates“ um. Praktisch zu prüfen: ganz nach unten scrollen, dann mit dem Steuerkreuz bis zum Zurück-Pfeil nach oben; DeckBild-Kopf und Spielkachel sollen vollständig sichtbar sein.
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.52","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.53","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
