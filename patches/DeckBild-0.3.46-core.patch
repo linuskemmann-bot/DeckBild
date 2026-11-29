@@ -1,0 +1,187 @@
+diff --git a/main.py b/main.py
+index 785bf70..8e04637 100644
+--- a/main.py
++++ b/main.py
+@@ -20,8 +20,8 @@ import deckbild_addons as addons
+ import deckbild_helix as helix
+ from deckyscaler.application.library import Library
+ from deckyscaler.application.patcher import Patcher
+-from deckyscaler.domain import bundle, exe_target, ini, launch_options, library, marker
+-from deckyscaler.infrastructure import archive, files, github_releases, steam
++from deckyscaler.domain import bundle, exe_target, ini, launch_options, library, marker, patch_record
++from deckyscaler.infrastructure import archive, files, github_releases, steam, game_directory
+ 
+ SCALE = {
+     "fsr2": "fsr22",
+@@ -543,7 +543,7 @@ class Plugin:
+                 "OptiScaler",
+                 "HelixSR",
+                 "HelixSR.ini",
+-                "dxgi.dll",
++                *([] if use_opti and appid == "1174180" else ["dxgi.dll"]),
+             ]
+             if any(helix.exists(target / name) for name in conflicts) or re.search(
+                 r"fgmod|deckyscaler|mako-(?:run|launch)|ENABLE_MAKO|WINEDLLOVERRIDES|lsfg|helixsr",
+@@ -581,14 +581,29 @@ class Plugin:
+             launch = "WINEDLLOVERRIDES=dxgi=n,b " + launch
+             versions.insert(0, "HelixSR " + release.name)
+         elif use_opti:
+-            if opti_proxy == "winmm.dll":
+-                recorded = files.read_json(existing) if state else {}
+-                for dll in target.iterdir():
+-                    if dll.name.lower() != opti_proxy:
+-                        continue
+-                    if (dll.name != opti_proxy or recorded.get("appid") != appid
+-                            or recorded.get("dll_name") != opti_proxy):
+-                        raise ValueError("winmm.dll ist bereits belegt. Prüfe die vorhandene RDR2-Modifikation.")
++            recorded = files.read_json(existing) if state else {}
++            record = patch_record.parse(recorded)
++            if existing.exists() and (record is None or recorded.get("appid") != appid):
++                raise ValueError("OptiScaler-Patchvermerk gehört nicht eindeutig zu diesem Spiel.")
++            for dll in target.iterdir():
++                if dll.name.lower() != opti_proxy:
++                    continue
++                if dll.name != opti_proxy:
++                    raise ValueError("DLL-Namenskonflikt (Groß-/Kleinschreibung): " + dll.name)
++                owned = False
++                if record is not None:
++                    current = game_directory.current_state(target, record)
++                    owned = any(item.path == opti_proxy and item.sha256 is not None
++                                and current.get(item.path) == item.sha256 for item in record.placed)
++                if not owned and state.get("scale") in helix.HELIX:
++                    try:
++                        h = helix.read_profile(self._addons_root(), appid)
++                        owned = (Path(h["directory"]) == target and dll.is_symlink()
++                                 and h["links"].get(dll.name) == os.readlink(dll))
++                    except (OSError, ValueError):
++                        pass
++                if not owned:
++                    raise ValueError(opti_proxy + " ist bereits belegt oder wurde extern ersetzt. Keine automatische Änderung.")
+             entries = library.newest_first(patcher.library.installed())
+             if not entries:
+                 raise ValueError("Öffne Updates und installiere zuerst OptiScaler.")
+@@ -847,6 +862,11 @@ class Plugin:
+             check("success" if installed else "warn",
+                   "OptiScaler-Dateien und Profilwerte stimmen überein."
+                   if installed else "OptiScaler-Dateien oder Profilwerte fehlen bzw. weichen ab. Spiel beenden und Profil erneut anwenden.")
++            if info.get("proxy_replaced"):
++                check("warn", "DLL-Einstieg wurde extern ersetzt. Nicht automatisch überschreiben; Spielordner prüfen.")
++            elif info.get("broken_links"):
++                check("warn", "OptiScaler-Verknüpfungen fehlen oder sind ungültig: "
++                      + ", ".join(info["broken_links"]) + ". Bibliothek prüfen, dann Profil erneut anwenden.")
+             if state["scale"] == "fsr4":
+                 fsr = (info.get("fsr4") or {}).get("state", "")
+                 lines.append(
+diff --git a/py_modules/deckyscaler/application/patcher.py b/py_modules/deckyscaler/application/patcher.py
+index e2ee7c2..9534d8d 100755
+--- a/py_modules/deckyscaler/application/patcher.py
++++ b/py_modules/deckyscaler/application/patcher.py
+@@ -117,6 +117,24 @@ class Patcher:
+                 return _error(NO_VERSION)
+         family = library.FAMILIES[entry.family]
+         source = self.library.version_dir(entry.id) / library.FILES_DIRNAME
++        # Validate before unpatching: a broken local download must not dismantle a working profile.
++        missing = family.required - self.library.files_in(source)
++        if missing:
++            return _error("OptiScaler-Version unvollständig: " + ", ".join(sorted(missing)))
++        if marker_path.exists():
++            previous = patch_record.parse(files.read_json(marker_path))
++            if previous is not None:
++                current = game_directory.current_state(directory, previous)
++                if files.read_json(marker_path).get("optiscaler_version") == entry.id:
++                    for item in previous.placed:
++                        if item.sha256 and item.sha256.startswith(patch_record.LINK_PREFIX):
++                            origin = Path(item.sha256[len(patch_record.LINK_PREFIX):])
++                            if origin.is_relative_to(source.absolute()) and not origin.is_file():
++                                return _error("OptiScaler-Bibliotheksdatei fehlt; Version erneut herunterladen: " + item.path)
++                for item in previous.placed:
++                    if (item.path == dll_name and item.sha256 is not None
++                            and item.path in current and current[item.path] != item.sha256):
++                        return _error("Proxy-DLL wurde extern ersetzt; keine automatische Reparatur: " + dll_name)
+         settings_appid = steam_game.appid if steam_game else settings_appid
+         if unless_current and not reset_ini and self._patched_as(directory, entry.id, dll_name):
+             log.info(f"{directory} is already patched with OptiScaler {entry.id}, {dll_name}")
+@@ -202,6 +220,7 @@ class Patcher:
+             and details.get("complete", True)
+             and marker.describes(details, version_id, dll_name)
+             and patch_record.intact(recorded, game_directory.current_state(directory, recorded))
++            and not game_directory.missing_link_targets(directory, recorded)
+         )
+ 
+     def _is_bundle(self, directory: Path) -> bool:
+@@ -438,15 +457,23 @@ class Patcher:
+                 "target_dir": str(marker_path.parent), "message": PATCHED_BY_DECKY_FRAMEGEN,
+             }
+         dll_name = metadata.get("dll_name", bundle.DEFAULT_PROXY_DLL)
++        if dll_name not in bundle.VALID_DLL_NAMES:
++            return _error("Ungültiger DLL-Einstieg im Patchvermerk.")
+         # The marker sits in the directory it patched; the path written into it can go stale.
+         target_dir = marker_path.parent
+         dll_present = (target_dir / dll_name).exists()
+         recorded = patch_record.parse(metadata)
++        current = game_directory.current_state(target_dir, recorded)
++        broken_links = game_directory.missing_link_targets(target_dir, recorded)
++        proxy_replaced = any(item.path == dll_name and item.sha256 is not None
++                             and item.path in current and current[item.path] != item.sha256
++                             for item in recorded.placed)
+         intact = (
+             dll_present
+             and recorded is not None
+             and metadata.get("complete", True)
+-            and patch_record.intact(recorded, game_directory.current_state(target_dir, recorded))
++            and patch_record.intact(recorded, current)
++            and not broken_links
+         )
+         version = metadata.get("optiscaler_version")
+         if intact:
+@@ -462,6 +489,8 @@ class Patcher:
+             "install_found": True,
+             "patched": dll_present,
+             "intact": intact,
++            "broken_links": list(broken_links),
++            "proxy_replaced": proxy_replaced,
+             "dll_name": dll_name,
+             "target_dir": str(target_dir),
+             "patched_at": metadata.get("patched_at"),
+diff --git a/py_modules/deckyscaler/domain/version_placement.py b/py_modules/deckyscaler/domain/version_placement.py
+index ea70104..85f1e77 100755
+--- a/py_modules/deckyscaler/domain/version_placement.py
++++ b/py_modules/deckyscaler/domain/version_placement.py
+@@ -51,10 +51,13 @@ def plan_patch(entries: frozenset[str], files: frozenset[str], family: Family, r
+         raise PlanError(f"The OptiScaler version lacks {', '.join(sorted(missing))}. Install it again.")
+ 
+     operations: list[Operation] = []
+-    # Another proxy left in the directory would load OptiScaler a second time.
+-    for name in sorted(VALID_DLL_NAMES):
+-        if name in entries and name + BACKUP_SUFFIX not in entries:
+-            operations.append(Move(name, name + BACKUP_SUFFIX))
++    # Never move unrelated proxy DLLs: they may belong to the game or another mod.
++    # Only the selected proxy is backed up by this lower-level patch planner.
++    name = request.dll_name
++    if name in entries and name + BACKUP_SUFFIX in entries:
++        raise PlanError(f"Proxy and backup both exist: {name}. Inspect both files first.")
++    if name in entries:
++        operations.append(Move(name, name + BACKUP_SUFFIX))
+     operations.append(Link(INJECTOR, request.dll_name))
+ 
+     fresh_ini = request.reset_ini or INI_FILENAME not in entries
+diff --git a/py_modules/deckyscaler/infrastructure/game_directory.py b/py_modules/deckyscaler/infrastructure/game_directory.py
+index e794dcc..5ed5063 100755
+--- a/py_modules/deckyscaler/infrastructure/game_directory.py
++++ b/py_modules/deckyscaler/infrastructure/game_directory.py
+@@ -56,6 +56,15 @@ def current_state(directory: Path, patch: patch_record.PatchRecord) -> dict[str,
+     return state
+ 
+ 
++def missing_link_targets(directory: Path, patch: patch_record.PatchRecord) -> tuple[str, ...]:
++    """Broken recorded links, except the optional Proton FSR4 driver fetched on launch."""
++    from deckyscaler.domain import bundle
++    return tuple(item.path for item in patch.placed
++                 if item.sha256 and item.sha256.startswith(patch_record.LINK_PREFIX)
++                 and Path(item.path).name != bundle.FSR4_DRIVER_OVERRIDE_FILENAME
++                 and not game_path(directory, item.path).is_file())
++
++
+ def listing(directory: Path) -> tuple[frozenset[str], frozenset[str]]:
+     """The names in a game directory and in its plugins/ subdirectory (empty when there is none)."""
+     entries = frozenset(entry.name for entry in directory.iterdir())
