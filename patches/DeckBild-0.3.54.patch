@@ -1,0 +1,304 @@
+--- a/FEHLERLISTE.md
++++ b/FEHLERLISTE.md
+@@ -38,6 +38,7 @@
+ 
+ | 25 | Der MAKO-Launch-Builder konnte bei wiederholtem Aufruf mit bereits verwalteten Optionen mehrere eigene Wrapper ineinander verschachteln. | 0.3.45: 10 Wiederholungen, Versionswechsel, identische Duplikate im gespeicherten Profil, Rückbau und fremde Optionen offline geprüft. Ältere/fremde `mako-run`-Befehle werden nicht automatisch entfernt; OLED-Nachtest offen. |
+ | 26 | Der Rückbau konnte eine seit dem Patch ersetzte Spieldatei mit ihrer älteren Sicherung überschreiben. | 0.3.45: Konflikt vor Dateioperationen blockiert; beide Fassungen bleiben erhalten. Offline-Dateitests bestanden; echtes Spielupdate offen. |
++| 27 | Witcher 3 auf Steam Deck OLED (DX12, GE-Proton 10-32): Am westlichen der zwei Nester westlich von Benkelheim wiederholt bis auf 1–4 FPS und ca. 707 ms Frametime, teils Schwarzbild. Beobachtet mit FSR 4 und mit oder ohne XeFG. Laut Nutzer trat das Problem nach neuem Speicherstand und erneut mit DeckBild auf Spielstandard und Frame Generation Aus auf. | Laufzeitursache offen. CD PROJEKT RED hat den Eingang des Fehlerberichts mit Fotos bestätigt. Gegenprobe spricht gegen den DeckBild-Upscaler oder XeFG als notwendige Bedingung. Hardwareabnahme für 1.0 ausstehend. |
+ 
+ ## Prüfstand 0.3.45
+ 
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# DeckBild 0.3.53 – Release Candidate 5
++# DeckBild 0.3.54 – Release Candidate 6
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
++
++## Release Candidate 0.3.54
++
++Dritte Prüfung der Upscalerwahl: Auch FSR 2.2, XeSS und Auto wurden nach einem aktiven FSR-4-Profil mit DXGI und WinMM auf vollständigen Rückbau der FSR-4-Schalter geprüft. OptiScaler 0.9.5 erwartet beim Feld `Fsr4ForceEnableInt8` numerische Werte: DeckBild erkennt das Format der installierten Vorlage und setzt für FSR 4 auf dem Steam Deck `3` (INT8 Lite), sonst `0`. Für 0.9.4 bleibt das ältere boolesche Format erhalten. Die Diagnose meldet bei allen 0.9.x-Upscalern abweichende FSR-4-Schalter. Drei getrennte Offline-Matrizen und echte Konfigurationsvorlagen aus OptiScaler 0.9.4, 0.9.5 und 10.x wurden geprüft. Die tatsächliche Ausgabe auf dem Steam Deck bleibt im Spiel zu bestätigen.
+ 
+ ## Release Candidate 0.3.53
+ 
+@@ -56,7 +60,7 @@
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.53.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.54.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+--- a/RELEASE-ABNAHME.md
++++ b/RELEASE-ABNAHME.md
+@@ -1,4 +1,9 @@
+-# DeckBild 0.3.53 – RC5 / Abnahme vor 1.0
++# DeckBild 0.3.54 – RC6 / Abnahme vor 1.0
++
++**Witcher 3, offener Laufzeitbefund:** Auf dem Steam Deck OLED (DX12, GE-Proton 10-32) wiederholte sich der Einbruch am westlichen von zwei Monsternestern westlich von Benkelheim. Er trat nach Nutzerangabe auch nach dem Wechsel auf Spielstandard und Frame Generation Aus auf. CD PROJEKT RED hat den Eingang des Fehlerberichts mit Karten- und Leistungsfotos bestätigt. Der genaue Auslöser bleibt offen. Der Befund blockiert die Veröffentlichung der separat geprüften Konfigurationskorrektur als RC6 nicht. Die Hardwareabnahme und Freigabe für 1.0 stehen aus.
++
++## RC6: FSR 2.2, FSR 3.1, FSR 4 und XeSS
++Die dritte Offline-Prüfung umfasste OptiScaler 0.9.4, 0.9.5 und 10.x mit jeweils DXGI und WinMM: 6.534 gerichtete Profilwechsel (33 × 33 × 3 × 2). Zusätzlich wurden 15 Auswahlen pro Familie gegen deren echte INI-Vorlagen geprüft und FSR 4 → FSR 2.2 → FSR 4 → XeSS → FSR 4 → Auto gezielt simuliert. Ein Fehler wurde korrigiert: 0.9.5 erwartet beim FSR-4-INT8-Modus einen numerischen Wert statt `true`/`false`. DeckBild erkennt die Vorlage und setzt für FSR 4 auf dem Steam Deck `3` (INT8 Lite), für die übrigen Profile `0`. Alte 0.9.4-Vorlagen behalten `true`/`false`. Die Diagnose prüft FSR-4-Schalter auch bei FSR 2.2, XeSS und Auto. Das belegt Konfigurations- und Dateilogik, nicht die reale GPU-Ausgabe. Für Witcher 3 genügt als gezielter Praxistest FSR 3.1 und FSR 2.2 jeweils nach Anwenden bei beendetem Spiel; die aktive OptiScaler-Ausgabe im Spielmenü ablesen.
+ 
+ ## RC5: FSR 3.1 gegen FSR 4
+ Beim Wechsel auf FSR 3.1 zeigte Linus' OptiScaler-Menü weiterhin FSR 4.1.2 und das Wasserzeichen FSR4 Lite. Der FFX-Backend-Index stand zuvor auf auto; RC5 setzt ihn ausdrücklich auf den FSR-3.1-Eintrag. Eine Simulation bestätigt die Konfigurationswerte, keine tatsächliche GPU-Ausgabe. Einmal bei beendetem Witcher 3 FSR 3.1 anwenden, Spiel starten und im OptiScaler-Menü die FFX-Upscaler-Ausgabe prüfen. Bei abweichender Anzeige keine 1.0-Freigabe.
+--- a/main.py
++++ b/main.py
+@@ -20,7 +20,7 @@
+ import deckbild_helix as helix
+ from deckyscaler.application.library import Library
+ from deckyscaler.application.patcher import Patcher
+-from deckyscaler.domain import bundle, exe_target, ini, launch_options, library, marker, patch_record, patch_plan
++from deckyscaler.domain import bundle, exe_target, ini, ini_schema, launch_options, library, marker, patch_record, patch_plan
+ from deckyscaler.infrastructure import archive, files, github_releases, steam, game_directory
+ 
+ SCALE = {
+@@ -85,7 +85,21 @@
+                          + ", ".join(missing) + ". Unter Updates erneut laden.")
+ 
+ 
+-def profile_ini(data, scale, fg, *, family="0.9", allow_missing=False):
++def fsr4_int8_mode(template):
++    sections = ini_schema.parse(template.decode("utf-8-sig"))
++    setting = next((item for section in sections for item in section.settings
++                    if item.section == "FSR" and item.key == "Fsr4ForceEnableInt8"), None)
++    if setting is None:
++        return None
++    if setting.kind == ini_schema.BOOL:
++        return "bool"
++    if setting.kind == ini_schema.ENUM and {"0", "1", "2", "3"}.issubset(
++            {choice.value for choice in setting.choices}):
++        return "numeric"
++    raise ValueError("Fsr4ForceEnableInt8 dieser OptiScaler-Version ist nicht eindeutig unterstützt.")
++
++
++def profile_ini(data, scale, fg, *, family="0.9", int8_mode="bool", allow_missing=False):
+     config = configparser.RawConfigParser(strict=False)
+     config.optionxform = str
+     text = data.decode("utf-8-sig")
+@@ -104,7 +118,11 @@
+     if family == "0.9" and (scale.startswith("fsr") or config.has_option("FSR", "Fsr4Update")):
+         values.append(("FSR", "Fsr4Update", "true" if scale == "fsr4" else "false"))
+     if family == "0.9" and (scale == "fsr4" or config.has_option("FSR", "Fsr4ForceEnableInt8")):
+-        values.append(("FSR", "Fsr4ForceEnableInt8", "true" if scale == "fsr4" else "false"))
++        if int8_mode not in ("bool", "numeric"):
++            raise ValueError("FSR-4-Modellwahl dieser OptiScaler-Version ist unbekannt.")
++        values.append(("FSR", "Fsr4ForceEnableInt8",
++                       ("3" if scale == "fsr4" else "0") if int8_mode == "numeric" else
++                       ("true" if scale == "fsr4" else "false")))
+     if fg == "xe":
+         values.append(("XeFG", "InterpolationCount", "1"))
+     for section, key, value in values:
+@@ -702,7 +720,8 @@
+                 raise ValueError("OptiScaler-Version ist unvollständig. Unter Updates erneut laden.")
+             profile_libraries(scale, opti_fg, entry.family, patcher.library.files_in(source_dir))
+             template = (source_dir / "OptiScaler.ini").read_bytes()
+-            profile_ini(template, scale, opti_fg, family=entry.family)
++            int8_mode = fsr4_int8_mode(template) if entry.family == "0.9" else None
++            profile_ini(template, scale, opti_fg, family=entry.family, int8_mode=int8_mode)
+             config = target / "OptiScaler.ini"
+             if config.is_symlink():
+                 try:
+@@ -728,6 +747,7 @@
+             fg=fg,
+             version=" + ".join(versions),
+             opti_version=entry.id if entry else None,
++            opti_int8_mode=int8_mode if use_opti else None,
+             phase="apply",
+             files_ready=False,
+             previous=options,
+@@ -778,7 +798,8 @@
+             )
+         # The selected version's template already confirmed these keys are supported.
+         # The carried-over per-game INI can predate them.
+-        data = profile_ini(conf.read_bytes(), scale, opti_fg, family=entry.family, allow_missing=True)
++        data = profile_ini(conf.read_bytes(), scale, opti_fg, family=entry.family,
++                           int8_mode=int8_mode, allow_missing=True)
+         atomic(conf, restore_menu(data, remembered_menu, menu_keys(template)))
+         pending["files_ready"] = True
+         atomic(path, json.dumps(pending).encode())
+@@ -942,16 +963,15 @@
+                         ("FrameGen", "Enabled"): "false" if state["fg"] in ("off", "mako", "lsfg") else "true",
+                         ("FrameGen", "FGInput"): "nofg" if state["fg"] in ("off", "mako", "lsfg") else "upscaler",
+                         ("FrameGen", "FGOutput"): FG.get(state["fg"], "nofg")}
++            if family == "0.9":
++                expected[("FSR", "Fsr4Update")] = "true" if state["scale"] == "fsr4" else "false"
++                expected[("FSR", "Fsr4ForceEnableInt8")] = (
++                    "3" if state["scale"] == "fsr4" else "0") if state.get("opti_int8_mode") == "numeric" else (
++                    "true" if state["scale"] == "fsr4" else "false")
+             if state["scale"] == "fsr4":
+                 expected[("FSR", "UpscalerIndex")] = "0"
+-                if family == "0.9":
+-                    expected[("FSR", "Fsr4Update")] = "true"
+-                    expected[("FSR", "Fsr4ForceEnableInt8")] = "true"
+             elif state["scale"] == "fsr3":
+                 expected[("FSR", "UpscalerIndex")] = "1"
+-                if family == "0.9":
+-                    expected[("FSR", "Fsr4Update")] = "false"
+-                    expected[("FSR", "Fsr4ForceEnableInt8")] = "false"
+             if state["fg"] == "xe":
+                 expected[("XeFG", "InterpolationCount")] = "1"
+             settings_ok = False
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.53","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.54","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
+--- a/tests/test_release_matrix.py
++++ b/tests/test_release_matrix.py
+@@ -20,6 +20,8 @@
+         f = self.fixture(appid)
+         if family=='10':
+             f.use_v10_layout()
++        elif family=='0.9.5':
++            f.use_v095_template()
+         for source, dest in itertools.product(CONFIGS, repeat=2):
+             with self.subTest(appid=appid, source=source, dest=dest):
+                 launch = f.apply(*source, f.original)
+@@ -39,6 +41,12 @@
+ 
+     def test_v10_rdr2_all_1089_transitions(self):
+         self.matrix('1174180','10')
++
++    def test_v095_dxgi_all_1089_transitions(self):
++        self.matrix('42','0.9.5')
++
++    def test_v095_rdr2_all_1089_transitions(self):
++        self.matrix('1174180','0.9.5')
+ 
+     def test_rejected_selections_leave_profile_and_files_unchanged(self):
+         f = self.fixture('42')
+--- a/tests/test_transitions.py
++++ b/tests/test_transitions.py
+@@ -26,6 +26,7 @@
+ [FSR]
+ UpscalerIndex=auto
+ Fsr4Update=false
++; true or false - Default (auto) is false
+ Fsr4ForceEnableInt8=false
+ [XeFG]
+ InterpolationCount=1
+@@ -42,6 +43,16 @@
+     def test_unsupported_ffx_backend_key_is_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'UpscalerIndex'):
+             main.profile_ini(INI.replace(b'UpscalerIndex=auto\n', b''), 'fsr3', 'off')
++
++    def test_fsr4_int8_format_follows_installed_template(self):
++        source=INI.replace(b'; true or false - Default (auto) is false\nFsr4ForceEnableInt8=false',
++                           b'; 0 = Disabled | 1 = Force INT8 | 2 = Force INT8 RDNA2 | 3 = Force INT8 Lite\nFsr4ForceEnableInt8=auto')
++        self.assertEqual(main.fsr4_int8_mode(INI),'bool')
++        self.assertEqual(main.fsr4_int8_mode(source),'numeric')
++        for scale,expected in [('fsr4','3'),('fsr3','0'),('fsr2','0')]:
++            result=main.profile_ini(source,scale,'off',int8_mode='numeric')
++            conf=configparser.RawConfigParser();conf.read_string(result.decode())
++            self.assertEqual(conf.get('FSR','Fsr4ForceEnableInt8'),expected)
+ 
+     def setUp(self):
+         temp = tempfile.TemporaryDirectory()
+@@ -105,6 +116,14 @@
+         ini_file.write_bytes(INI.replace(b'Fsr4Update=false\n',b'').replace(b'Fsr4ForceEnableInt8=false\n',b''))
+         files.write_json(source.parent/library.ENTRY_FILENAME,library.entry_json(self.entry))
+ 
++    def use_v095_template(self):
++        self.entry=replace(self.entry,version='0.9.5')
++        source=self.patcher.library.version_dir(self.entry.id)/library.FILES_DIRNAME
++        content=INI.replace(b'; true or false - Default (auto) is false\nFsr4ForceEnableInt8=false',
++                            b'; 0 = Disabled | 1 = Force INT8 | 2 = Force INT8 RDNA2 | 3 = Force INT8 Lite\n; 0 - 3 - Default (auto) is 3 for AMD APUs\nFsr4ForceEnableInt8=auto')
++        (source/'OptiScaler.ini').write_bytes(content)
++        files.write_json(source.parent/library.ENTRY_FILENAME,library.entry_json(self.entry))
++
+     def reset(self, current):
+         result = self.plugin._reset(self.appid,current)
+         self.assertTrue(result['files_ready'])
+@@ -141,7 +160,9 @@
+             self.assertEqual(conf.get('FrameGen','FGOutput'),main.FG[fg] if fg in main.FG else 'nofg')
+             if self.entry.family=='0.9':
+                 self.assertEqual(conf.getboolean('FSR','Fsr4Update'),scale=='fsr4')
+-                self.assertEqual(conf.getboolean('FSR','Fsr4ForceEnableInt8'),scale=='fsr4')
++                self.assertEqual(conf.get('FSR','Fsr4ForceEnableInt8'),
++                                 ('3' if scale=='fsr4' else '0') if self.entry.version=='0.9.5'
++                                 else ('true' if scale=='fsr4' else 'false'))
+             else:
+                 self.assertFalse(conf.has_option('FSR','Fsr4Update'))
+             if scale in ('fsr3','fsr4'):
+@@ -180,6 +201,19 @@
+         current=self.apply('fsr3','xe',current)
+         self.assert_profile('fsr3','xe',current)
+         self.assertIn('UpscalerIndex=1',conf.read_text())
++        self.reset(current)
++
++    def test_v095_fsr4_to_fsr22_xess_and_auto_clears_upgrade(self):
++        self.use_v095_template()
++        current = self.original
++        for scale in ('fsr4', 'fsr2', 'fsr4', 'xess', 'fsr4', 'auto'):
++            current = self.apply(scale, 'xe', current)
++            self.assert_profile(scale, 'xe', current)
++            conf = configparser.RawConfigParser()
++            conf.read(self.target / 'OptiScaler.ini')
++            self.assertEqual(conf.get('FSR', 'Fsr4ForceEnableInt8'),
++                             '3' if scale == 'fsr4' else '0')
++            self.assertEqual(conf.getboolean('FSR', 'Fsr4Update'), scale == 'fsr4')
+         self.reset(current)
+ 
+     def test_v10_ffx_route_and_missing_libraries(self):
+--- a/tests/test_update_package.py
++++ b/tests/test_update_package.py
+@@ -17,7 +17,7 @@
+         self.archive = Path(temp.name) / 'update.zip'
+         self.plugin = main.Plugin()
+ 
+-    def write(self, *, version='0.3.53', omit=(), extra=None, name='DeckBild'):
++    def write(self, *, version='0.3.54', omit=(), extra=None, name='DeckBild'):
+         with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+             for path in ROOT.rglob('*'):
+                 if not path.is_file() or path.suffix == '.pyc' or '__pycache__' in path.parts:
+@@ -40,36 +40,36 @@
+     def test_complete_archive_digest_and_install_request(self):
+         path = self.write()
+         digest = hashlib.sha256(path.read_bytes()).hexdigest()
+-        result = self.plugin._update_request(path, '0.3.52', '0.3.53', digest)
+-        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.53', digest])
++        result = self.plugin._update_request(path, '0.3.53', '0.3.54', digest)
++        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.54', digest])
+ 
+     def test_missing_backend_or_tools_rejected(self):
+         for missing in ('py_modules/deckbild_runtime.py', 'py_modules/deckyscaler/application/patcher.py', 'tools/7zzs'):
+             with self.subTest(missing=missing):
+                 with self.assertRaisesRegex(ValueError, 'Fehlende Pflichtdateien'):
+-                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.52')
++                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.53')
+ 
+     def test_wrong_digest_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Prüfsumme'):
+-            self.plugin._update_request(self.write(), '0.3.52', digest='0'*64)
++            self.plugin._update_request(self.write(), '0.3.53', digest='0'*64)
+ 
+     def test_old_equal_or_wrong_release_rejected(self):
+-        for version in ('0.3.51','0.3.52'):
++        for version in ('0.3.52','0.3.53'):
+             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'bereits DeckBild'):
+-                self.plugin._update_request(self.write(version=version), '0.3.52')
++                self.plugin._update_request(self.write(version=version), '0.3.53')
+         with self.assertRaisesRegex(ValueError, 'Release-Version'):
+-            self.plugin._update_request(self.write(), '0.3.52', expected='0.3.54')
++            self.plugin._update_request(self.write(), '0.3.53', expected='0.3.55')
+ 
+     def test_wrong_plugin_name_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Plugin-Name'):
+-            self.plugin._update_request(self.write(name='Other'), '0.3.52')
++            self.plugin._update_request(self.write(name='Other'), '0.3.53')
+ 
+     def test_path_escape_and_symlink_rejected(self):
+         link = zipfile.ZipInfo('DeckBild/link')
+         link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
+         for extra in (('DeckBild/../outside','x'), (link, '/tmp/other')):
+             with self.subTest(extra=extra[0]), self.assertRaisesRegex(ValueError, 'Ungültiger Inhalt'):
+-                self.plugin._update_request(self.write(extra=extra), '0.3.52')
++                self.plugin._update_request(self.write(extra=extra), '0.3.53')
+ 
+ if __name__ == '__main__':
+     unittest.main()
