@@ -1,0 +1,764 @@
+diff --git a/FEHLERLISTE.md b/FEHLERLISTE.md
+index d62ba59..e9ac0db 100644
+--- a/FEHLERLISTE.md
++++ b/FEHLERLISTE.md
+@@ -79,3 +79,11 @@ Auch bei unverändertem Wasserzeichen kann sich die tatsächliche Ausgabe geänd
+ - Abschluss erst nach bestätigten Dateioperationen und Steam-Startoptionen; Wiederholungsversuche nach simulierten Unterbrechungen getestet.
+ - FSR-4-Einstellungen werden beim Wechsel zu anderen OptiScaler-Upscalern deaktiviert.
+ - Ausstehend: reale SteamOS/GPU/Spielupdate-Tests; Laufzeit-FPS-Messung, HDR und Standby nicht durch diese Tests verifiziert.
++
++## Prüfstand 0.3.48
++
++- 46 Offline-Regressionstests bestanden (18 neue Tests für Laufzeitdiagnose; synthetische /proc-Daten), Python- und JavaScript-Syntaxprüfung bestanden.
++- Ersetzte Dateien am gleichen Pfad, gelöschte Mappings, fremde Proxy-DLLs und widersprüchliche Steam-App-IDs werden nicht als sichere Modulnachweise behandelt.
++- MAKO-Aktivmeldungen erfordern passenden PID-/Startzeitbezug und nachgewiesenes eigenes Renderer-Modul im selben Prozess. Widersprüche ergeben keinen Aktivnachweis.
++- Getrennte FPS-Felder liefern ohne verifizierte Messquelle keine Zahlen.
++- Offen: Abnahme auf SteamOS mit echten MAKO-/LSFG-/OptiScaler-/HelixSR-Laufzeitdaten; Ermittlung einer geeigneten FPS-Messschnittstelle, Frischegarantie der MAKO-Statusdateien, HDR und Standby.
+diff --git a/README.md b/README.md
+index a0971f7..44948fa 100644
+--- a/README.md
++++ b/README.md
+@@ -1,9 +1,17 @@
+-# DeckBild 0.3.47
++# DeckBild 0.3.48
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
+ 
++## Stabilisierung 0.3.48
++
++Live-Diagnose: Prozesszuordnung anhand der Steam-App-ID und Prozess-Startzeit; widersprüchliche App-IDs und nicht lesbare oder zwischenzeitlich beendete Prozesse liefern keinen Aktivitätsnachweis. Bibliotheken werden anhand von Gerät und Inode ihrer aktuellen Datei geprüft, nicht allein über einen Dateinamen. OptiScaler- und HelixSR-Einstiege müssen zusätzlich mit dem Installationsvermerk übereinstimmen. Bei MAKO und LSFG-VK müssen Profil und ausgewählte Rendererdatei aus dem privaten Komponentenverzeichnis stammen. Ein geladener Renderer beweist keine tatsächliche Ausgabe.
++
++MAKO-Status: Nur eine Meldung mit passender PID, Startzeit, Profil und einer geladenen MAKO-Bibliothek im selben Prozess zählt; widersprüchliche gültige Meldungen ergeben keinen Aktivnachweis. Der Status bleibt eine Selbstauskunft des Renderers, kein gemessener Bildstrom; eine Frischegarantie für Statusdateien im selben Prozess ist nicht verifiziert. Ältere reguläre (nicht verknüpfte) Proxy-Dateien werden in der Live-Prüfung nicht als eindeutig zugeordnet behandelt. Die statische Diagnose bleibt davon unabhängig. Die Live-Karte zeigt gespeichertes Profil, den geprüften DLL-/Renderer-Einstieg und Laufzeitsignal getrennt an; bei verborgenem Dokument wird die Live-Abfrage pausiert.
++
++Native FPS und Ausgabe-FPS haben getrennte Felder, bleiben ohne bestätigte Messschnittstelle aber ausdrücklich „Nicht messbar“. Weder der 2×-Multiplikator noch eine geladene Bibliothek werden zur Schätzung einer tatsächlichen Bildrate verwendet. Die Steam-Leistungsanzeige ist nicht als getrennte Messquelle integriert. 46 Offline-Regressionstests (18 neue Laufzeittests mit synthetischen /proc-Daten), Python- und JavaScript-Syntaxprüfung bestanden. Laufzeit-, GPU-, Suspend- und UI-Praxistests auf dem Steam Deck bleiben offen.
++
+ ## Stabilisierung 0.3.47
+ 
+ Komponentenwechsel und Rückbau: beide Installationsvermerke werden vor dem Abbau geprüft. Fremde/ersetzte Dateien, fehlende Originalbackups und nicht eindeutig zugehörige Vermerke führen zu einem Abbruch ohne Rückbau. HelixSR-Zieldateien und die private Konfiguration werden vor dem Wechsel geprüft. Nicht leere fremde Verzeichnisse werden nicht gelöscht. Beim Wechsel von FSR 4 auf FSR 2/3, XeSS oder Auto werden vorhandene FSR-4-Schalter deaktiviert.
+@@ -28,14 +36,14 @@ Offline-Regressionstests: `python -m unittest discover -s tests -v`. Steam Deck
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.47.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.48.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+ 
+ Die Auswahl für Spiel, Upscaling, Frame Generation, Komponente und Version öffnet jeweils einen eigenen Steam-Dialog außerhalb der Kachel. A übernimmt die Auswahl, B oder Abbrechen schließt den Dialog. Die Spielauswahl bleibt während des Ladens gesperrt und enthält ausschließlich installierte Spiele, keinen auswählbaren Platzhalter. Nach dem erneuten Aufbau des Panels erscheint die zuletzt geladene Spielliste sofort. Beim Schließen bleiben Seite und bereits getroffene Auswahl erhalten. Während desselben Spiels bleibt auch eine bewusst abweichende Spielauswahl erhalten; wenn ein anderes Spiel gestartet wird, schlägt DeckBild dessen Profil vor. Die Diagnose zeigt drei regelmäßig aktualisierte Laufzeitsignale, knappe, mit dem Steuerkreuz erreichbare Spielhinweise und nur konkrete Probleme. Spielnamen und App-IDs kommen aus der installierten Steam-Bibliothek; es gibt keine heruntergeladene Spieledatenbank. Falls im laufenden Spiel Grafikmodule geladen sind, zeigt DeckBild ein vorsichtiges DX11-, DX12- oder Vulkan-Indiz. Mehrdeutige oder fehlende Module ergeben „nicht erkannt“. DeckBild kann die aktuelle Wahl im Grafikmenü des Spiels nicht automatisch auslesen. Änderungen über DeckBild benötigen Spielende, Anwenden und einen Neustart.
+ 
+-Die Live-Diagnose zeigt das angewendete Profil und markiert abweichende Auswahlen als vorgemerkt. Sie zeigt geladene Module und meldet Aktivität nur bei einer bestätigten MAKO-Meldung des aktuellen Spielprozesses. Für gerenderte und ausgegebene FPS fehlt in den eingebundenen Schnittstellen eine verlässliche Messquelle. Die Steam-Leistungsanzeige kann als Orientierung dienen. Welche Bilder ein FPS-Zähler erfasst, hängt bei Vulkan-FG auch von seiner Position in der Layerkette ab.
++Die Live-Diagnose zeigt das angewendete Profil und markiert abweichende Auswahlen als vorgemerkt. Sie zeigt geladene Module und zeigt MAKO-Aktivität nur als Selbstauskunft einer zugeordneten MAKO-Meldung bei gleichzeitig nachgewiesener Rendererbibliothek. Für gerenderte und ausgegebene FPS fehlt in den eingebundenen Schnittstellen eine verlässliche Messquelle. Die Steam-Leistungsanzeige kann als Orientierung dienen. Welche Bilder ein FPS-Zähler erfasst, hängt bei Vulkan-FG auch von seiner Position in der Layerkette ab.
+ 
+ Du kannst während eines Spiels eine neue Auswahl vorbereiten. Zum **Anwenden**, erneuten Anwenden oder **Zurücksetzen** muss das Spiel vollständig beendet sein. Auch bei einem Spiel ohne vorhandenes Profil prüft DeckBild erst den Spielprozess, bevor **Anwenden** verfügbar wird. Bei einem abgewiesenen Vorgang nennt DeckBild den konkreten Fehler statt der allgemeinen Python-Exception-Meldung.
+ 
+@@ -61,7 +69,7 @@ Im laufenden Spiel **Einfügen** drücken. Menügröße, Schrift und Farben im O
+ | LSFG-VK · 2× | Privates LSFG-VK-2-Profil pro Spiel. Steam-App **Lossless Scaling** im Zweig **lsfg-vk** installieren. Die Versionsliste nennt die Version des Distributionspakets, Diagnose die Version des Renderers. |
+ | XeFG oder FSR Frame Generation · 2× | Ausgänge von OptiScaler für kompatible Spiele. Nutzt den Upscaler als Eingang. XeFG wird auf ein zusätzliches Bild gesetzt. |
+   
+-Ein gespeichertes Profil bestätigt die geschriebenen Dateien und die von Steam zurückgelesenen Startoptionen. Die Live-Karte prüft bei geöffneter Diagnose ungefähr alle vier Sekunden den Spielprozess sowie Upscaling und Frame Generation getrennt. **MAKO meldet Frame Generation aktiv** setzt eine MAKO-Laufzeitmeldung mit passender Prozesskennung voraus. **Modul geladen** belegt bei OptiScaler, HelixSR und LSFG-VK nur das Laden einer Bibliothek, nicht die tatsächliche Bildverarbeitung. **In OptiScaler eingestellt** ist für XeFG und FSR Frame Generation ebenfalls keine Bestätigung der Bildausgabe. Falls das Steam-Spiel über seine Prozessumgebung nicht erkannt werden kann, erscheint keine Aktivmeldung. **Diagnose** prüft die Steam-Startoptionen, den Patch, die gewählten OptiScaler-Profilwerte und bei FSR 4 den üblichen Treiberpfad im Proton-Präfix. Ein fehlender Fund an diesem Pfad bedeutet nicht, dass FSR 4 aus ist; maßgeblich ist das Wasserzeichen im laufenden Spiel. **Erneut prüfen** aktualisiert die statischen Prüfpunkte, der Laufzeitstatus wird automatisch aktualisiert. Bei XeFG ist die Bildausgabe mit der Debugansicht im OptiScaler-Menü im Spiel zu prüfen. Der Multiplikator beschreibt die angeforderte Zwischenbild-Erzeugung. Die erreichte Bildrate hängt auch vom Spiel und seiner Basisbildrate ab.
++Ein gespeichertes Profil bestätigt die geschriebenen Dateien und die von Steam zurückgelesenen Startoptionen. Die Live-Karte prüft bei geöffneter Diagnose ungefähr alle vier Sekunden den Spielprozess sowie Upscaling und Frame Generation getrennt. **MAKO meldet Frame Generation aktiv** setzt eine konsistente MAKO-Laufzeitmeldung mit passender PID, Startzeit und nachgewiesener Rendererbibliothek im selben Prozess voraus; sie ist keine verifizierte Bildmessung. **Modul geladen** belegt bei OptiScaler, HelixSR und LSFG-VK nur das Laden einer Bibliothek, nicht die tatsächliche Bildverarbeitung. **In OptiScaler eingestellt** ist für XeFG und FSR Frame Generation ebenfalls keine Bestätigung der Bildausgabe. Falls das Steam-Spiel über seine Prozessumgebung nicht erkannt werden kann, erscheint keine Aktivmeldung. **Diagnose** prüft die Steam-Startoptionen, den Patch, die gewählten OptiScaler-Profilwerte und bei FSR 4 den üblichen Treiberpfad im Proton-Präfix. Ein fehlender Fund an diesem Pfad bedeutet nicht, dass FSR 4 aus ist; maßgeblich ist das Wasserzeichen im laufenden Spiel. **Erneut prüfen** aktualisiert die statischen Prüfpunkte, der Laufzeitstatus wird automatisch aktualisiert. Bei XeFG ist die Bildausgabe mit der Debugansicht im OptiScaler-Menü im Spiel zu prüfen. Der Multiplikator beschreibt die angeforderte Zwischenbild-Erzeugung. Die erreichte Bildrate hängt auch vom Spiel und seiner Basisbildrate ab.
+ 
+ ## Updates
+ 
+diff --git a/dist/index.js b/dist/index.js
+index e566772..cac2426 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -334,10 +334,15 @@ function liveCard(live, profile, scale, fg, ready) {
+           h("span", null,
+             savedLabel && h("strong", { className: "dbx-live-profile" }, `Profil · ${savedLabel}`),
+             signal.text,
++            signal.installation && h("span", { className: "dbx-live-draft" }, signal.installation),
+             draft && h("span", { className: "dbx-live-draft" }, `Vorgemerkt · ${draft}`))));
+     }),
+-    live?.signals?.game?.state === "active" && h("p", { className: "dbx-live-foot" },
+-      "Gerenderte und ausgegebene FPS hier nicht messbar."),
++    live?.kind && ["active", "loaded", "running"].includes(live.kind) && h("div", null,
++      ...[["Native FPS", live?.fps?.native], ["Ausgabe-FPS", live?.fps?.output]].map(([label, value]) =>
++        h("div", { className: "dbx-live-row", key: label },
++          h("span", { className: "dbx-live-name" }, label),
++          h("span", null, Number.isFinite(value) ? String(value) : "Nicht messbar"))),
++      h("p", { className: "dbx-live-foot" }, live?.fps?.reason || "Keine verifizierte FPS-Messquelle.")),
+   );
+ }
+ function modelCard(model, busy, build, cancel, refresh) {
+@@ -641,7 +646,7 @@ function Panel() {
+     let alive = true;
+     let pending = false;
+     const refresh = async () => {
+-      if (pending) return;
++      if (pending || window.document?.hidden) return;
+       pending = true;
+       try {
+         const result = await rpc.runtime(id);
+diff --git a/main.py b/main.py
+index af17cda..227c4db 100644
+--- a/main.py
++++ b/main.py
+@@ -841,7 +841,7 @@ class Plugin:
+         return await self._run(lambda: json.loads(package.read_text())["version"])
+ 
+     def _runtime(self, appid):
+-        return runtime.evidence(self._addons_root(), appid, self._read(appid))
++        return runtime.evidence(self._addons_root(), appid, self._read(appid), self._mako_root())
+ 
+     async def runtime(self, appid):
+         self._file(appid)  # Validate the Steam app ID before reading process information.
+diff --git a/package.json b/package.json
+index c1066a4..a91856a 100644
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.47","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.48","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
+diff --git a/py_modules/deckbild_runtime.py b/py_modules/deckbild_runtime.py
+index 605ab0d..4555cb8 100644
+--- a/py_modules/deckbild_runtime.py
++++ b/py_modules/deckbild_runtime.py
+@@ -1,4 +1,4 @@
+-"""Read live renderer evidence from Steam game processes without changing them."""
++"""Read-only runtime evidence. Loading a module never proves rendered output."""
+ 
+ import json
+ import os
+@@ -8,15 +8,18 @@ from pathlib import Path
+ 
+ import deckbild_helix as helix
+ from deckbild_addons import SR_DLL
++from deckyscaler.domain import bundle, patch_record
++from deckyscaler.infrastructure import files
+ 
+ APP_KEYS = (b"SteamAppId", b"SteamGameId", b"STEAM_COMPAT_APP_ID")
++API_NAMES = {b"d3d11.dll": "dx11", b"d3d12.dll": "dx12", b"vulkan-1.dll": "vulkan"}
+ 
+ 
+ def launch_value(launch, name):
+     try:
+         return next((part.split("=", 1)[1] for part in shlex.split(launch)
+                      if part.startswith(name + "=")), None)
+-    except ValueError:
++    except (ValueError, TypeError):
+         return None
+ 
+ 
+@@ -25,8 +28,20 @@ def lsfg_layer(launch):
+             or launch_value(launch, "VK_IMPLICIT_LAYER_PATH"))
+ 
+ 
++def matches_app(process, appid):
++    values = (process / "environ").read_bytes().split(b"\0")
++    ids = {value.split(b"=", 1)[1] for value in values
++           if any(value.startswith(key + b"=") for key in APP_KEYS)} - {b"", b"0"}
++    # Conflicting nonzero Steam IDs are not safe to attribute to this game.
++    return ids == {appid.encode()}
++
++
+ def processes(appid):
+-    """Only processes whose Steam environment names this exact game."""
++    """All readable processes attributed to the app (also used by mutation guards).
++
++    Keep the conservative old guard for conflicting IDs: a possible game process
++    still prevents modifications; only strict attribution is used as live evidence.
++    """
+     matches = []
+     for entry in Path("/proc").iterdir():
+         if not entry.name.isdecimal():
+@@ -35,74 +50,176 @@ def processes(appid):
+             values = (entry / "environ").read_bytes().split(b"\0")
+             if any(key + b"=" + appid.encode() in values for key in APP_KEYS):
+                 matches.append(entry)
+-        except (OSError, PermissionError):
++        except OSError:
+             continue
+     return matches
+ 
+ 
+-def mapped(processes_for_game, files):
+-    """A mapped library proves loading, while leaving image production unverified."""
+-    paths = set()
+-    for file in files:
+-        if file:
+-            path = Path(file)
+-            paths.update((os.fsencode(path), os.fsencode(path.resolve())))
+-    if not paths:
+-        return False
+-    for process in processes_for_game:
+-        try:
+-            with (process / "maps").open("rb") as stream:
+-                for line in stream:
+-                    # /proc maps ends with the mapped filename. Keep it exact.
+-                    if b"/" in line and line.rstrip().split(None, 5)[-1] in paths:
+-                        return True
+-        except OSError:
+-            continue
+-    return False
++def start_ticks(process):
++    try:
++        line = (process / "stat").read_text()
++        end = line.rfind(")")
++        if end < 0:
++            return None
++        return int(line[end + 2:].split()[19])
++    except (OSError, ValueError, IndexError):
++        return None
+ 
+ 
+-def graphics_api(processes_for_game):
+-    """Return a module hint, never infer a renderer from a game title.
++def process_start_ticks(pid):
++    return start_ticks(Path("/proc") / str(pid))
+ 
+-    A game can load several APIs (for example for an overlay). Conflicting
+-    evidence is deliberately reported as unknown.
+-    """
+-    found = set()
+-    names = {b"d3d11.dll": "dx11", b"d3d12.dll": "dx12",
+-             b"vulkan-1.dll": "vulkan"}
++
++def read_mappings(process):
++    """Read maps once. Use device/inode, not basename or a replaceable filename."""
++    identities = set()
++    apis = set()
++    with (process / "maps").open("rb") as stream:
++        for line in stream:
++            parts = line.rstrip().split(None, 5)
++            if len(parts) != 6 or not parts[5].startswith(b"/") or parts[5].endswith(b" (deleted)"):
++                continue
++            try:
++                major, minor = (int(value, 16) for value in parts[3].split(b":"))
++                inode = int(parts[4])
++            except (ValueError, IndexError):
++                continue
++            if inode <= 0:
++                continue
++            identities.add((major, minor, inode))
++            hint = API_NAMES.get(parts[5].rsplit(b"/", 1)[-1].lower())
++            if hint:
++                apis.add(hint)
++    return identities, apis
++
++
++def snapshot(processes_for_game, appid):
++    """PID + start time + app ID must remain stable around the maps read."""
++    samples = {}
+     for process in processes_for_game:
+         try:
+-            with (process / "maps").open("rb") as stream:
+-                for line in stream:
+-                    if b"/" in line:
+-                        name = line.rstrip().split(None, 5)[-1].rsplit(b"/", 1)[-1].lower()
+-                        if name in names:
+-                            found.add(names[name])
+-        except OSError:
++            ticks = start_ticks(process)
++            if ticks is None or not matches_app(process, appid):
++                continue
++            identities, apis = read_mappings(process)
++            if start_ticks(process) == ticks and matches_app(process, appid):
++                samples[int(process.name)] = (process, ticks, identities, apis)
++        except (OSError, ValueError):
+             continue
++    return samples
++
++
++def file_identity(path):
++    try:
++        info = Path(path).stat()
++        if stat.S_ISREG(info.st_mode):
++            return os.major(info.st_dev), os.minor(info.st_dev), info.st_ino
++    except (OSError, ValueError):
++        pass
++    return None
++
++
++def mapped_pids(samples, paths):
++    ids = {file_identity(path) for path in paths if path} - {None}
++    return {pid for pid, (_, _, mapped_ids, _) in samples.items() if ids & mapped_ids}
++
++
++def graphics_api(samples):
++    found = set().union(*(sample[3] for sample in samples.values()))
+     directx = found - {"vulkan"}
+     if len(directx) == 1:
+         return next(iter(directx))
+     return "vulkan" if not directx and "vulkan" in found else None
+ 
+ 
+-def process_start_ticks(pid):
+-    try:
+-        line = (Path("/proc") / str(pid) / "stat").read_text()
+-        fields = line[line.rfind(")") + 2:].split()
+-        return int(fields[19])
+-    except (OSError, ValueError, IndexError):
++def owned_proxy(target, appid, state):
++    """The current file must still be the recorded OptiScaler symlink.
++
++    Legacy regular-file entries are deliberately not treated as verified here.
++    """
++    proxy = state.get("opti_proxy", "dxgi.dll")
++    if proxy not in bundle.VALID_DLL_NAMES:
+         return None
++    path = target / proxy
++    try:
++        marker = target / bundle.MARKER_FILENAME
++        if marker.is_symlink():
++            return None
++        record = files.read_json(marker)
++        if (record.get("appid") != appid or record.get("target_dir") != str(target)
++                or record.get("dll_name") != proxy or record.get("complete") is not True
++                or record.get("optiscaler_version") != state.get("opti_version")):
++            return None
++        parsed = patch_record.parse(record)
++        if parsed is not None and path.is_symlink() and path.is_file():
++            identity = patch_record.LINK_PREFIX + os.readlink(path)
++            if any(item.path == proxy and item.sha256 == identity for item in parsed.placed):
++                return path
++    except (OSError, ValueError):
++        pass
++    return None
++
++
++def owned_helix(root, target, appid, state):
++    try:
++        if helix.record_file(root, appid).is_symlink():
++            return None
++        record = helix.read_profile(root, appid)
++        direct = state.get("scale") == "helix-fsr" and state.get("helix_route") != "scaler"
++        name = SR_DLL if direct else "dxgi.dll"
++        path = target / name
++        if (Path(record["directory"]) == target and (record.get("backup") is True) == direct
++                and path.is_symlink() and path.is_file()
++                and record["links"].get(name) == os.readlink(path)):
++            return path
++    except (OSError, ValueError, KeyError):
++        pass
++    return None
+ 
+ 
+-def mako_activity(launch, processes_for_game):
+-    config = launch_value(launch, "MAKO_CONFIG")
+-    if not config:
++def private_path(path, root):
++    try:
++        return path.is_absolute() and path.resolve().is_relative_to(root.resolve())
++    except (OSError, RuntimeError, ValueError):
++        return False
++
++
++def external_files(root, mako_root, appid, launch, fg):
++    """Only use files from the renderer/profile selected by this launch configuration."""
++    if fg == "mako":
++        raw = launch_value(launch, "MAKO_CONFIG")
++        if raw and launch_value(launch, "MAKO_PROFILE") == "DeckBild":
++            config = Path(raw)
++            renderer = config.parent
++            if (config.name == "deckbild.toml" and private_path(config, mako_root)
++                    and config.is_file()):
++                return config, [path for path in (renderer / "lib/libmako-render.so", renderer / "lib32/libmako-render.so")
++                                if private_path(path, mako_root)]
++    elif fg == "lsfg":
++        raw, layer = launch_value(launch, "LSFGVK_CONFIG"), lsfg_layer(launch)
++        if raw and layer:
++            config, layer = Path(raw), Path(layer)
++            if (private_path(config, root / "lsfg-profiles") and config.is_file()
++                    and config.name.startswith(appid + "-") and private_path(layer, root / "lsfg")
++                    and layer.parts[-3:] == ("share", "vulkan", "implicit_layer.d")):
++                lib = layer.parent.parent.parent / "lib"
++                if (layer / "VkLayer_LSFGVK_frame_generation.json").is_file():
++                    return config, [path for path in (lib / "liblsfg-vk-layer.so", lib / "liblsfg-vk-layer.x86.so")
++                                    if private_path(path, root / "lsfg")]
++    return None, []
++
++
++def mako_activity(config, samples, loaded_pids):
++    """Current-process MAKO self-report, not a measured frame counter.
++
++    Ignore stale PID/start identities and reject conflicting or ambiguous reports.
++    The schema in use has no verified heartbeat/freshness contract.
++    """
++    if config is None or not loaded_pids:
+         return None
+-    directory = Path(config).parent / "runtime-state"
+-    if not directory.is_dir():
++    directory = config.parent / "runtime-state"
++    if directory.is_symlink() or not directory.is_dir():
+         return None
+-    pids = {int(process.name) for process in processes_for_game}
+     states = set()
+     for path in directory.glob("*.json"):
+         try:
+@@ -116,117 +233,85 @@ def mako_activity(launch, processes_for_game):
+                 continue
+             record = json.loads(payload)
+             pid = record.get("pid")
+-            start_ticks = record.get("process_start_ticks")
+-            if (record.get("schema_version") == 5 and type(pid) is int and pid in pids
+-                    and type(start_ticks) is int and start_ticks == process_start_ticks(pid)
+-                    and record.get("role") == "frame-generation"
+-                    and record.get("applied", {}).get("name") == "DeckBild"):
+-                phase = record.get("phase")
+-                flag = record.get("frame_generation_active")
+-                if phase == "active" and flag is True:
+-                    return "active"
+-                states.add("inactive" if phase == "inactive" and flag is False else "unknown")
++            ticks = record.get("process_start_ticks")
++            if (record.get("schema_version") != 5 or type(pid) is not int or pid not in loaded_pids
++                    or type(ticks) is not int or ticks != samples[pid][1]
++                    or start_ticks(samples[pid][0]) != ticks
++                    or record.get("role") != "frame-generation"
++                    or record.get("applied", {}).get("name") != "DeckBild"):
++                continue
++            phase, flag = record.get("phase"), record.get("frame_generation_active")
++            states.add("active" if phase == "active" and flag is True else
++                       "inactive" if phase == "inactive" and flag is False else "unknown")
+         except (OSError, ValueError, TypeError, AttributeError):
+             continue
+-    return "inactive" if states == {"inactive"} else None
++    return next(iter(states)) if states in ({"active"}, {"inactive"}) else None
++
+ 
++def signal(state, text, installation=None):
++    return {"state": state, "text": text, "installation": installation}
+ 
+-def evidence(root, appid, state):
++
++def evidence(root, appid, state, mako_root=None):
++    mako_root = mako_root or root.parent / "mako"
+     game_processes = processes(appid)
+-    api_hint = graphics_api(game_processes)
+-    game_signal = {
+-        "state": "active" if game_processes else "idle",
+-        "text": "Spielprozess erkannt" if game_processes else "Spiel nicht gestartet",
+-    }
++    samples = snapshot(game_processes, appid)
++    running = bool(game_processes)
++    api_hint = graphics_api(samples)
++    game_signal = signal("active" if samples else "unverified" if running else "idle",
++                         "Spielprozess erkannt" if samples else
++                         "Möglicher Spielprozess · Zuordnung/Module nicht geprüft" if running else
++                         "Kein Steam-Spielprozess erkannt")
++    # FPS are a separate measurement, not inferred from a loaded DLL or multiplier.
++    fps = {"native": None, "output": None, "source": None,
++           "reason": "Keine verifizierte Messquelle für gerenderte und ausgegebene Bilder."}
+     if not state or state.get("phase") != "done":
+-        running = bool(game_processes)
+-        return {
+-            "kind": "running" if running else "none",
+-            "graphics_api": api_hint,
+-            "label": "Spiel läuft. Vor dem Anwenden beenden." if running else "Kein aktives DeckBild-Profil.",
+-            "signals": {
+-                "game": game_signal,
+-                "upscaling": {"state": "off", "text": "Kein abgeschlossenes DeckBild-Profil"},
+-                "frame_generation": {"state": "off", "text": "Kein abgeschlossenes DeckBild-Profil"},
+-            },
+-        }
+-    fg = state.get("fg")
+-    scale = state.get("scale")
+-    signals = {
+-        "game": game_signal,
+-        "upscaling": {"state": "idle", "text": "Bereit · Prüfung beim Spielstart"},
+-        "frame_generation": {"state": "idle", "text": "Bereit · Prüfung beim Spielstart"},
+-    }
++        return {"kind": "running" if running else "none", "graphics_api": api_hint,
++                "label": "Spiel läuft möglicherweise. Vor dem Anwenden beenden." if running else "Kein abgeschlossenes DeckBild-Profil.",
++                "signals": {"game": game_signal,
++                            "upscaling": signal("unverified", "Profil nicht abgeschlossen · Laufzeit unbekannt"),
++                            "frame_generation": signal("unverified", "Profil nicht abgeschlossen · Laufzeit unbekannt")},
++                "fps": fps}
++    fg, scale = state.get("fg"), state.get("scale")
++    target, launch = Path(state["target"]), state["launch"]
++    proxy = (owned_proxy(target, appid, state) if scale in ("auto", "fsr2", "fsr3", "fsr4", "xess") else
++             owned_helix(root, target, appid, state) if scale in ("helix-dlss", "helix-fsr") else None)
++    up_loaded = bool(mapped_pids(samples, [proxy]))
++    installed = "DLL-Einstieg bestätigt" if proxy else "DLL-Einstieg fehlt oder nicht eindeutig zugeordnet"
+     if scale == "stock":
+-        signals["upscaling"] = {"state": "game", "text": "Spielintern · nicht durch DeckBild messbar"}
++        up = signal("game", "Spielintern · Ausgabe nicht messbar")
++    else:
++        up = signal("loaded" if up_loaded else "idle" if proxy and not running else "unverified",
++                    "Modul geladen · Upscaler-Ausgabe unbestätigt" if up_loaded else
++                    "Gespeichert · Prüfung beim Spielstart" if proxy and not running else
++                    "Eigenes Modul im Spielprozess nicht nachgewiesen", installed)
++    config, fg_paths = external_files(root, mako_root, appid, launch, fg)
++    fg_pids = mapped_pids(samples, fg_paths)
++    activity = mako_activity(config, samples, fg_pids) if fg == "mako" else None
+     if fg == "off":
+-        signals["frame_generation"] = {"state": "off", "text": "Über DeckBild ausgeschaltet"}
+-    if not game_processes:
+-        return {"kind": "idle", "label": "Kein Spielprozess erkannt.",
+-                "graphics_api": None, "signals": signals}
+-    target = Path(state["target"])
+-    launch = state["launch"]
+-    upscaler_files = []
+-    if scale in ("auto", "fsr2", "fsr3", "fsr4", "xess"):
+-        proxy = "winmm.dll" if state.get("opti_proxy") == "winmm.dll" else "dxgi.dll"
+-        upscaler_files.append(target / proxy)
+-    elif (scale == "helix-dlss"
+-            or (scale == "helix-fsr" and state.get("helix_route") == "scaler")):
+-        upscaler_files.append(target / "dxgi.dll")
+-    elif scale == "helix-fsr":
+-        try:
+-            record = helix.read_profile(root, appid)
+-            if record.get("backup") is True:
+-                upscaler_files.append(Path(record["directory"]) / SR_DLL)
+-        except (OSError, ValueError):
+-            pass
+-    upscaler_loaded = bool(upscaler_files) and mapped(game_processes, upscaler_files)
+-    if scale != "stock":
+-        signals["upscaling"] = (
+-            {"state": "loaded", "text": "Modul geladen · Upscaler-Ausgabe noch unbestätigt"}
+-            if upscaler_loaded else
+-            {"state": "unverified", "text": "Modul im Spielprozess nicht nachgewiesen"}
+-        )
+-    if scale == "helix-fsr" and state.get("helix_route") == "scaler":
+-        if mapped(game_processes, [target / "OptiScaler" / SR_DLL]):
+-            signals["upscaling"] = {"state": "loaded", "text": "HLX-DLL geladen · Ausgabe mit Einfügen prüfen"}
+-            upscaler_loaded = True
+-        elif upscaler_loaded:
+-            signals["upscaling"] = {"state": "loaded", "text": "HelixSR Scaler geladen · HLX-Ausgabe unbestätigt"}
+-    fg_files = []
+-    if fg == "lsfg":
+-        layer = lsfg_layer(launch)
+-        if layer:
+-            lib = Path(layer).parent.parent.parent / "lib"
+-            fg_files.extend((lib / "liblsfg-vk-layer.so", lib / "liblsfg-vk-layer.x86.so"))
+-    elif fg == "mako":
+-        config = launch_value(launch, "MAKO_CONFIG")
+-        if config:
+-            renderer = Path(config).parent
+-            fg_files.extend((renderer / "lib/libmako-render.so", renderer / "lib32/libmako-render.so"))
+-    fg_loaded = bool(fg_files) and mapped(game_processes, fg_files)
+-    activity = mako_activity(launch, game_processes) if fg == "mako" else None
+-    active = activity == "active"
+-    if active:
+-        signals["frame_generation"] = {"state": "active", "text": "MAKO meldet Frame Generation aktiv"}
+-    elif activity == "inactive":
+-        signals["frame_generation"] = {"state": "off", "text": "MAKO meldet Frame Generation inaktiv"}
++        frame = signal("off", "DeckBild-FG nicht angefordert · spieleigene FG unbekannt")
+     elif fg in ("mako", "lsfg"):
+-        signals["frame_generation"] = (
+-            {"state": "loaded", "text": "Renderer geladen · Zwischenbilder noch unbestätigt"}
+-            if fg_loaded else
+-            {"state": "unverified", "text": "Renderer im Spielprozess nicht nachgewiesen"}
+-        )
+-    elif fg in ("xe", "fsr"):
+-        signals["frame_generation"] = (
+-            {"state": "configured", "text": "OptiScaler geladen · Zwischenbilder noch unbestätigt"}
+-            if upscaler_loaded else
+-            {"state": "unverified", "text": "OptiScaler im Spielprozess nicht nachgewiesen"}
+-        )
+-    kind = "active" if active else "loaded" if upscaler_loaded or fg_loaded else "running"
+-    label = (
+-        "MAKO meldet Frame Generation aktiv." if active else
+-        "Grafikmodul im Spielprozess geladen. Bildausgabe im Spiel prüfen." if kind == "loaded" else
+-        "Spiel läuft. Grafikmodul noch nicht nachgewiesen."
+-    )
+-    return {"kind": kind, "label": label, "graphics_api": api_hint, "signals": signals}
++        external_install = ("Rendererdatei und Profil vorhanden" if config and any(file_identity(p) for p in fg_paths)
++                            else "Rendererdatei oder Profil fehlt / nicht zugeordnet")
++        if activity == "active":
++            frame = signal("active", "MAKO meldet FG aktiv · Bildausgabe nicht gemessen", external_install)
++        elif activity == "inactive":
++            frame = signal("off", "MAKO meldet FG inaktiv", external_install)
++        else:
++            frame = signal("loaded" if fg_pids else "idle" if config and not running else "unverified",
++                           "Renderer geladen · Zwischenbilder unbestätigt" if fg_pids else
++                           "Gespeichert · Prüfung beim Spielstart" if config and not running else
++                           "Eigener Renderer im Spielprozess nicht nachgewiesen", external_install)
++    else:
++        frame = signal("configured" if up_loaded else "idle" if proxy and not running else "unverified",
++                       "OptiScaler geladen · FG-Ausgabe unbestätigt" if up_loaded else
++                       "Gespeichert · Prüfung beim Spielstart" if proxy and not running else
++                       "Eigener OptiScaler im Spielprozess nicht nachgewiesen", installed)
++    kind = ("active" if activity == "active" else "loaded" if up_loaded or fg_pids else
++            "running" if running else "idle")
++    label = {"active": "MAKO meldet Frame Generation aktiv.",
++             "loaded": "Grafikmodul geladen. Bildausgabe im Spiel prüfen.",
++             "running": "Möglicher Spielprozess. Grafikmodul nicht nachgewiesen.",
++             "idle": "Kein Steam-Spielprozess erkannt."}[kind]
++    return {"kind": kind, "label": label, "graphics_api": api_hint,
++            "signals": {"game": game_signal, "upscaling": up, "frame_generation": frame}, "fps": fps}
+diff --git a/tests/test_runtime.py b/tests/test_runtime.py
+new file mode 100644
+index 0000000..d008bf3
+--- /dev/null
++++ b/tests/test_runtime.py
+@@ -0,0 +1,175 @@
++"""Synthetic /proc fixtures: no GPU, no SteamOS. Verify evidence, not rendering."""
++import json
++import os
++import tempfile
++import unittest
++from pathlib import Path
++from unittest.mock import patch
++
++from test_stabilization import main, bundle, patch_record, files
++import deckbild_runtime as rt
++
++
++class RuntimeTests(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.home = Path(temp.name)
++        self.root = self.home / 'components'
++        self.target = self.home / 'game'
++        self.target.mkdir()
++        self.proc = self.home / 'proc' / '123'
++        self.proc.mkdir(parents=True)
++        self.ticks = 321
++        self.proc.joinpath('stat').write_text('123 (game name ) here) S ' + ' '.join(['0']*18+[str(self.ticks)]))
++        self.proc.joinpath('environ').write_bytes(b'SteamAppId=42\0SteamGameId=42\0')
++        self.proc.joinpath('maps').write_bytes(b'')
++        self.install = self.home / 'library' / 'OptiScaler.dll'
++        self.install.parent.mkdir(); self.install.write_bytes(b'fake library')
++        self.proxy = self.target / 'dxgi.dll'; self.proxy.symlink_to(self.install)
++        record = patch_record.PatchRecord((patch_record.Placed('dxgi.dll','link:'+str(self.install)),),(),())
++        files.write_json(self.target / bundle.MARKER_FILENAME, {
++            **patch_record.to_json(record,True), 'appid':'42','target_dir':str(self.target),
++            'dll_name':'dxgi.dll','optiscaler_version':'test-1'})
++        self.state = {'phase':'done','scale':'fsr4','fg':'xe','target':str(self.target),
++                      'opti_proxy':'dxgi.dll','opti_version':'test-1','launch':'%command%'}
++        self.mako_root = self.home / 'mako'
++        self.config = self.mako_root / '5.0.1' / 'deckbild.toml'
++        self.config.parent.mkdir(parents=True); self.config.write_text('test')
++        self.renderer = self.config.parent / 'lib/libmako-render.so'
++        self.renderer.parent.mkdir(); self.renderer.write_bytes(b'fake renderer')
++        self.records = self.config.parent / 'runtime-state'; self.records.mkdir()
++        m = patch.object(rt, 'processes', return_value=[self.proc]); m.start(); self.addCleanup(m.stop)
++
++    def map_file(self,path, display=None, deleted=False):
++        major, minor, inode = rt.file_identity(path)
++        with self.proc.joinpath('maps').open('ab') as stream:
++            stream.write(f'1000-2000 r-xp 00000000 {major:02x}:{minor:02x} {inode} {display or path}'.encode() + (b' (deleted)' if deleted else b'') + b'\n')
++
++    def evidence(self):
++        return rt.evidence(self.root,'42',self.state,self.mako_root)
++
++    def mako_profile(self):
++        self.state.update(scale='stock',fg='mako',launch=f'env MAKO_CONFIG={self.config} MAKO_PROFILE=DeckBild %command%')
++
++    def report(self, name='active', **kwargs):
++        data = dict(schema_version=5,pid=123,process_start_ticks=self.ticks,
++                    role='frame-generation',applied={'name':'DeckBild'},phase='active',frame_generation_active=True)
++        data.update(kwargs)
++        self.records.joinpath(name+'.json').write_text(json.dumps(data))
++
++    def test_owned_proxy_loaded_not_output(self):
++        self.map_file(self.install)
++        result = self.evidence()
++        self.assertEqual(result['signals']['upscaling']['state'],'loaded')
++        self.assertEqual(result['signals']['frame_generation']['state'],'configured')
++        self.assertIsNone(result['fps']['native']); self.assertIsNone(result['fps']['output'])
++
++    def test_same_path_replaced_inode_not_loaded(self):
++        self.map_file(self.install)
++        # Keep old inode allocated while a new file takes the same name.
++        self.install.rename(self.install.with_suffix('.old'))
++        self.install.write_bytes(b'new library')
++        self.assertEqual(self.evidence()['signals']['upscaling']['state'],'unverified')
++
++    def test_foreign_proxy_not_attributed(self):
++        self.proxy.unlink(); self.proxy.write_bytes(b'foreign')
++        self.map_file(self.proxy)
++        self.assertEqual(self.evidence()['signals']['upscaling']['state'],'unverified')
++
++    def test_deleted_mapping_not_attributed(self):
++        self.map_file(self.install,deleted=True)
++        self.assertEqual(self.evidence()['kind'],'running')
++
++    def test_conflicting_app_ids_not_attributed_but_running_guarded(self):
++        self.map_file(self.install)
++        self.proc.joinpath('environ').write_bytes(b'SteamAppId=42\0SteamGameId=43\0')
++        result = self.evidence()
++        self.assertEqual(result['kind'],'running')
++        self.assertEqual(result['signals']['game']['state'],'unverified')
++
++    def test_unreadable_maps_do_not_imply_stopped(self):
++        self.proc.joinpath('maps').unlink()
++        self.assertEqual(self.evidence()['kind'],'running')
++
++    def test_pid_reuse_during_snapshot_discarded(self):
++        self.map_file(self.install)
++        with patch.object(rt,'start_ticks',side_effect=[321,322]):
++            self.assertEqual(self.evidence()['kind'],'running')
++
++    def test_mako_current_report_and_mapping(self):
++        self.mako_profile(); self.map_file(self.renderer); self.report()
++        result = self.evidence()
++        self.assertEqual(result['kind'],'active')
++        self.assertIsNone(result['fps']['output'])
++
++    def test_mako_no_mapping_or_old_start_ticks(self):
++        self.mako_profile(); self.report()
++        self.assertEqual(self.evidence()['kind'],'running')
++        self.map_file(self.renderer); self.report(process_start_ticks=999)
++        self.assertEqual(self.evidence()['kind'],'loaded')
++
++    def test_mako_conflict_does_not_claim_active(self):
++        self.mako_profile(); self.map_file(self.renderer); self.report()
++        self.report('inactive',phase='inactive',frame_generation_active=False)
++        self.assertEqual(self.evidence()['kind'],'loaded')
++
++    def test_mako_inactive_report(self):
++        self.mako_profile(); self.map_file(self.renderer)
++        self.report(phase='inactive',frame_generation_active=False)
++        self.assertEqual(self.evidence()['signals']['frame_generation']['state'],'off')
++
++    def test_foreign_mako_config_rejected(self):
++        self.mako_profile(); self.map_file(self.renderer); self.report()
++        self.state['launch']=self.state['launch'].replace(str(self.mako_root),str(self.home/'foreign'))
++        self.assertEqual(self.evidence()['kind'],'running')
++
++    def test_malformed_report_ignored(self):
++        self.mako_profile(); self.map_file(self.renderer)
++        self.records.joinpath('bad.json').write_text('[]')
++        self.assertEqual(self.evidence()['kind'],'loaded')
++
++    def test_stopped_and_pending_profiles_do_not_claim_disabled_runtime(self):
++        with patch.object(rt,'processes',return_value=[]):
++            self.assertEqual(self.evidence()['signals']['upscaling']['state'],'idle')
++        self.state['phase']='apply'
++        self.assertEqual(self.evidence()['signals']['frame_generation']['state'],'unverified')
++
++    def test_lsfg_module_is_not_active_output(self):
++        release = self.root/'lsfg'/'2.0.14'
++        layer = release/'share/vulkan/implicit_layer.d'; layer.mkdir(parents=True)
++        (layer/'VkLayer_LSFGVK_frame_generation.json').write_text('{}')
++        dll = release/'lib/liblsfg-vk-layer.x86.so'; dll.parent.mkdir(); dll.write_bytes(b'fake')
++        config = self.root/'lsfg-profiles/42-test.toml'; config.parent.mkdir(); config.write_text('test')
++        self.state.update(scale='stock',fg='lsfg',launch=f'LSFGVK_CONFIG={config} VK_IMPLICIT_LAYER_PATH={layer} %command%')
++        self.map_file(dll)
++        self.assertEqual(self.evidence()['signals']['frame_generation']['state'],'loaded')
++        self.assertIsNone(self.evidence()['fps']['output'])
++        config.unlink()
++        self.assertEqual(self.evidence()['signals']['frame_generation']['state'],'unverified')
++
++    def test_helix_owned_proxy_not_output(self):
++        self.state.update(scale='helix-dlss',fg='off',helix_route='scaler')
++        record = rt.helix.record_file(self.root,'42'); record.parent.mkdir(parents=True)
++        record.write_text(json.dumps({'directory':str(self.target),'backup':False,'links':{
++            'dxgi.dll':str(self.install),'HelixSR':str(self.home/'h'),
++            'OptiScaler':str(self.home/'o'),'OptiScaler.ini':str(self.home/'i')}}))
++        self.map_file(self.install)
++        self.assertEqual(self.evidence()['signals']['upscaling']['state'],'loaded')
++        self.state['scale']='helix-fsr'; self.state['helix_route']='legacy'
++        self.assertEqual(self.evidence()['signals']['upscaling']['state'],'unverified')
++
++    def test_mako_symlink_to_foreign_renderer_rejected(self):
++        self.mako_profile()
++        foreign=self.home/'foreign.so'; self.renderer.rename(foreign); self.renderer.symlink_to(foreign)
++        self.map_file(foreign); self.report()
++        self.assertEqual(self.evidence()['kind'],'running')
++
++    def test_graphics_api_conflicting_modules_unknown(self):
++        for name in ('d3d11.dll','d3d12.dll'):
++            path=self.home/name; path.write_bytes(b'fake'); self.map_file(path)
++        self.assertIsNone(self.evidence()['graphics_api'])
++
++
++if __name__ == '__main__':
++    unittest.main()
