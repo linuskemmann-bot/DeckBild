@@ -1,0 +1,147 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -498,6 +498,23 @@
+       ),
+     ),
+   );
++}
++
++function scrollGamePanelToTop(event) {
++  const root = event.currentTarget.closest(".dbx-main");
++  if (!root) return;
++  // The Decky back button sits outside this component. Align the nearest
++  // scrollable panel while the first game control is focused, before Up moves
++  // focus to that button.
++  requestAnimationFrame(() => {
++    for (let node = root.parentElement; node; node = node.parentElement) {
++      const overflow = getComputedStyle(node).overflowY;
++      if (/(auto|scroll)/.test(overflow) && node.scrollHeight > node.clientHeight + 1) {
++        node.scrollTop = 0;
++        return;
++      }
++    }
++  });
+ }
+ 
+ const componentNames = [
+@@ -1114,7 +1131,7 @@
+       h("p", { className: "dbx-sub" }, "Bildprofil · Steam Deck OLED und XR"),
+       true,
+     ),
+-    h("div", { className: "dbx-game-card" },
++    h("div", { className: "dbx-game-card", onFocusCapture: scrollGamePanelToTop },
+       select(
+         "Spiel",
+         games.map((g) => [String(g.appid), g.name]),
+@@ -1176,7 +1193,7 @@
+     feedback(statusHint, pending ? "warn" : profile.phase === "done" && !dirty && live?.kind === "active" ? "success" : "info"),
+     id && summaryCard(live, profile, ready),
+     button(
+-      "Wartung & Updates",
++      "Updates",
+       () => {
+         setMessage("");
+         setPage("updates");
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# DeckBild 0.3.51 – Release Candidate 3
++# DeckBild 0.3.52 – Release Candidate 4
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
++
++## Release Candidate 0.3.52
++
++Beim Fokus auf die oberste Spielauswahl wird der umgebende Decky-Scrollbereich wieder ganz an den Anfang gesetzt. So bleibt die DeckBild-Überschrift sichtbar, wenn anschließend mit dem Steuerkreuz der Zurück-Pfeil angewählt wird. Der große Einstieg unter der Live-Diagnose heißt jetzt schlicht „Updates“, passend zum geöffneten Menü. Farben und übrige Bedienelemente bleiben gleich. Die Scrollkorrektur muss noch am Steam Deck bestätigt werden.
+ 
+ ## Release Candidate 0.3.51
+ 
+@@ -48,7 +52,7 @@
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.51.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.52.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+diff --git a/RELEASE-ABNAHME.md b/RELEASE-ABNAHME.md
+--- a/RELEASE-ABNAHME.md
++++ b/RELEASE-ABNAHME.md
+@@ -1,4 +1,7 @@
+-# DeckBild 0.3.51 – RC3 / Abnahme vor 1.0
++# DeckBild 0.3.52 – RC4 / Abnahme vor 1.0
++
++## RC4: Steuerkreuz und Scrollposition
++Linus bestätigte, dass ihm die Darstellung nach RC3 gefällt. Beim Hochwandern mit dem Steuerkreuz bleibt der Scrollbereich aber zu tief, selbst wenn der Decky-Zurück-Pfeil bereits angewählt ist. RC4 richtet beim Fokus auf die oberste Spielauswahl den umgebenden Scrollbereich oben aus und benennt die große Kachel in „Updates“ um. Praktisch zu prüfen: ganz nach unten scrollen, dann mit dem Steuerkreuz bis zum Zurück-Pfeil nach oben; DeckBild-Kopf und Spielkachel sollen vollständig sichtbar sein.
+ 
+ ## Rückmeldung zum RC2
+ Linus prüfte 0.3.50 auf dem Steam Deck und sandte Fotos der Startseite, Live-Diagnose, Updates und separaten Diagnose. Farben und kompaktere Breite gefielen; die Live-Karte war durch den wiederholten Spielstatus und den langen XR-/FPS-Text zu groß. Er wünscht eine große Update-Kachel unmittelbar darunter und keinen zusätzlichen Diagnoseknopf auf der Startseite. RC3 setzt diese sichtbare Korrektur um; ihre Darstellung auf dem Deck ist noch offen.
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.51","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.52","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
+diff --git a/tests/test_update_package.py b/tests/test_update_package.py
+--- a/tests/test_update_package.py
++++ b/tests/test_update_package.py
+@@ -17,7 +17,7 @@
+         self.archive = Path(temp.name) / 'update.zip'
+         self.plugin = main.Plugin()
+ 
+-    def write(self, *, version='0.3.51', omit=(), extra=None, name='DeckBild'):
++    def write(self, *, version='0.3.52', omit=(), extra=None, name='DeckBild'):
+         with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
+             for path in ROOT.rglob('*'):
+                 if not path.is_file() or path.suffix == '.pyc' or '__pycache__' in path.parts:
+@@ -40,36 +40,36 @@
+     def test_complete_archive_digest_and_install_request(self):
+         path = self.write()
+         digest = hashlib.sha256(path.read_bytes()).hexdigest()
+-        result = self.plugin._update_request(path, '0.3.50', '0.3.51', digest)
+-        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.51', digest])
++        result = self.plugin._update_request(path, '0.3.51', '0.3.52', digest)
++        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.52', digest])
+ 
+     def test_missing_backend_or_tools_rejected(self):
+         for missing in ('py_modules/deckbild_runtime.py', 'py_modules/deckyscaler/application/patcher.py', 'tools/7zzs'):
+             with self.subTest(missing=missing):
+                 with self.assertRaisesRegex(ValueError, 'Fehlende Pflichtdateien'):
+-                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.50')
++                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.51')
+ 
+     def test_wrong_digest_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Prüfsumme'):
+-            self.plugin._update_request(self.write(), '0.3.50', digest='0'*64)
++            self.plugin._update_request(self.write(), '0.3.51', digest='0'*64)
+ 
+     def test_old_equal_or_wrong_release_rejected(self):
+-        for version in ('0.3.49','0.3.50'):
++        for version in ('0.3.50','0.3.51'):
+             with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'bereits DeckBild'):
+-                self.plugin._update_request(self.write(version=version), '0.3.50')
++                self.plugin._update_request(self.write(version=version), '0.3.51')
+         with self.assertRaisesRegex(ValueError, 'Release-Version'):
+-            self.plugin._update_request(self.write(), '0.3.50', expected='0.3.52')
++            self.plugin._update_request(self.write(), '0.3.51', expected='0.3.53')
+ 
+     def test_wrong_plugin_name_rejected(self):
+         with self.assertRaisesRegex(ValueError, 'Plugin-Name'):
+-            self.plugin._update_request(self.write(name='Other'), '0.3.50')
++            self.plugin._update_request(self.write(name='Other'), '0.3.51')
+ 
+     def test_path_escape_and_symlink_rejected(self):
+         link = zipfile.ZipInfo('DeckBild/link')
+         link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
+         for extra in (('DeckBild/../outside','x'), (link, '/tmp/other')):
+             with self.subTest(extra=extra[0]), self.assertRaisesRegex(ValueError, 'Ungültiger Inhalt'):
+-                self.plugin._update_request(self.write(extra=extra), '0.3.50')
++                self.plugin._update_request(self.write(extra=extra), '0.3.51')
+ 
+ if __name__ == '__main__':
+     unittest.main()
