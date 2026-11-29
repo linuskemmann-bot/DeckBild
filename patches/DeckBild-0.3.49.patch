@@ -1,0 +1,360 @@
+diff --git a/FEHLERLISTE.md b/FEHLERLISTE.md
+index e9ac0db..1de7e11 100644
+--- a/FEHLERLISTE.md
++++ b/FEHLERLISTE.md
+@@ -87,3 +87,10 @@ Auch bei unverändertem Wasserzeichen kann sich die tatsächliche Ausgabe geänd
+ - MAKO-Aktivmeldungen erfordern passenden PID-/Startzeitbezug und nachgewiesenes eigenes Renderer-Modul im selben Prozess. Widersprüche ergeben keinen Aktivnachweis.
+ - Getrennte FPS-Felder liefern ohne verifizierte Messquelle keine Zahlen.
+ - Offen: Abnahme auf SteamOS mit echten MAKO-/LSFG-/OptiScaler-/HelixSR-Laufzeitdaten; Ermittlung einer geeigneten FPS-Messschnittstelle, Frischegarantie der MAKO-Statusdateien, HDR und Standby.
++
++## Prüfstand 0.3.49 (RC1)
++
++- Vollständige Offline-Konfigurationsmatrix: 2.178 gerichtete Übergänge einschließlich Wiederanwendung, DXGI und RDR2/WinMM, mit anschließendem Rückbau.
++- Update-Archiv verlangt zusätzliche zentrale Backenddateien und Hilfswerkzeuge. Kein vollständiger Nachweis aller transitiven Abhängigkeiten.
++- 55 automatisierte Tests einschließlich 3 Matrix-Testmethoden und 6 ZIP-Testmethoden; echte SteamOS-/GPU-Abnahme bleibt offen.
++- Kein offizieller 1.0-Release; separate FPS-Messung weiterhin nicht verfügbar.
+diff --git a/README.md b/README.md
+index 44948fa..432e868 100644
+--- a/README.md
++++ b/README.md
+@@ -1,9 +1,13 @@
+-# DeckBild 0.3.48
++# DeckBild 0.3.49 – Release Candidate 1
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
+ 
++## Release Candidate 0.3.49
++
++Die numerische Versionsnummer bleibt mit DeckBild-Updates kompatibel. RC1 ist ein Teststand, keine Freigabe als Version 1.0. Die Offline-Matrix deckt alle 33 aktiven Konfigurationen und alle 1.089 gerichteten Paare einschließlich Wiederanwendung jeweils mit DXGI und der RDR2-App-ID/WinMM ab (2.178 Übergänge). Die sieben vom Apply-Backend nicht unterstützten Auswahlen werden vor Änderungen abgewiesen; Spielstandard + FG aus ist die separate Reset-Aktion. Mock-Steam und synthetische Rendererdateien erlauben keine Aussage über echte GPU-Kompatibilität. ZIP-Prüfung verlangt zusätzlich zentrale Backend-Module und Hilfswerkzeuge, prüft aber nicht die Vollständigkeit jeder transitiven Abhängigkeit. Siehe RELEASE-ABNAHME.md für offene Praxistests.
++
+ ## Stabilisierung 0.3.48
+ 
+ Live-Diagnose: Prozesszuordnung anhand der Steam-App-ID und Prozess-Startzeit; widersprüchliche App-IDs und nicht lesbare oder zwischenzeitlich beendete Prozesse liefern keinen Aktivitätsnachweis. Bibliotheken werden anhand von Gerät und Inode ihrer aktuellen Datei geprüft, nicht allein über einen Dateinamen. OptiScaler- und HelixSR-Einstiege müssen zusätzlich mit dem Installationsvermerk übereinstimmen. Bei MAKO und LSFG-VK müssen Profil und ausgewählte Rendererdatei aus dem privaten Komponentenverzeichnis stammen. Ein geladener Renderer beweist keine tatsächliche Ausgabe.
+@@ -36,7 +40,7 @@ Offline-Regressionstests: `python -m unittest discover -s tests -v`. Steam Deck
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.48.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.49.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+diff --git a/RELEASE-ABNAHME.md b/RELEASE-ABNAHME.md
+new file mode 100644
+index 0000000..e0591c1
+--- /dev/null
++++ b/RELEASE-ABNAHME.md
+@@ -0,0 +1,30 @@
++# DeckBild 0.3.49 – RC1 / Abnahme vor 1.0
++
++## Offline geprüft
++- 33 aktive Konfigurationen (5 OptiScaler-Upscaler × 5 FG-Optionen, 2 HelixSR-Upscaler × 3 FG-Optionen, 2 Stock-FG-Profile).
++- 1.089 gerichtete Übergänge pro Einstiegsroute, einschließlich 33 Wiederanwendungen, jeweils mit Prüfung von Startparametern, Proxy, INI und abschließendem Rückbau. 2.178 für Standard-DXGI und RDR2-App-ID/WinMM insgesamt. HelixSR nutzt weiterhin DXGI. Keine echten Grafikbibliotheken, kein Steam-Prozess, keine GPU.
++- 7 nicht zugelassene Apply-Auswahlen inklusive Stock/Off (separate Reset-Aktion), jeweils ohne Profil und bei aktivem Profil getestet.
++- ZIP-Prüfung: vollständiges Testpaket, fehlende zentrale Dateien, falscher Digest, alte/gleiche/falsche Version, falscher Name, Pfadtraversal und Symlink. Keine Garantie über alle Laufzeitabhängigkeiten oder Decky-Installation.
++
++## Praxistest (Steam Deck OLED)
++Vorher vorhandenes Plugin, Spielversion, Proton-Version und Startoptionen notieren. Nur im Einzelspieler testen; keine fremden Grafikmods parallel. Spiel vor Profilwechsel beenden. Im Konfliktfall nicht Dateien auf Verdacht löschen, sondern Diagnose und Pfade sichern. Nicht jede Option muss mit jedem Spiel laufen.
++
++| ID | Spiel/Umgebung | Aufgabe | Akzeptanzkriterium | Ergebnis |
++|---|---|---|---|---|
++| P01 | Decky | ZIP 0.3.49 über bestehenden Stand installieren | Plugin startet; vorhandene Profile bleiben vorhanden | OFFEN |
++| P02 | Witcher 3 DX12 | FSR 4 + XeFG (Spiel mit FSR-Einstellung) | Spiel startet; Bild stabil; Diagnose widerspruchsfrei | OFFEN |
++| P03 | Witcher 3 DX12 | FSR 4 → XeSS, FG aus | Keine alten FSR4-Flags; Neustart erfolgreich | OFFEN |
++| P04 | Fallout 4 | Spielstandard + MAKO, zehnmal anwenden | Ein Wrapper; Spiel startet; keine doppelte FG-Injektion | OFFEN |
++| P05 | Fallout 4 | MAKO → aus / Profil zurücksetzen | Originale Startoptionen und Dateien wiederhergestellt | OFFEN |
++| P06 | RDR2 Einzelspieler | OptiScaler mit WinMM und geeigneter Spiel-API | Nur vorgesehener Proxy; Start/Spiel stabil oder klar inkompatibel | OFFEN |
++| P07 | Unterstütztes DX12-Spiel | HelixSR FSR-Lite → HLX DLSS → OptiScaler | Nur wenn Modelle/Komponenten vorhanden; keine verwaisten Links | OFFEN |
++| P08 | Unterstütztes Spiel | LSFG-VK mit vorhandener Lossless-Scaling-Lizenz | Layer startet; kein MAKO-/internes FG gleichzeitig | OFFEN |
++| P09 | Witcher 3 / XR | 1080p/120 Hz soweit verfügbar; HDR an/aus, Standby/Wakeup | Keine dauerhafte Unschärfe, Helligkeitssprünge oder Ausfälle | OFFEN |
++| P10 | Spielupdate | Nach nächstem realen Update Diagnose und Reparatur | Fehlende Datei erkannt; bei fremdem Ersatz sicherer Konfliktabbruch | OFFEN |
++| P11 | Alle | Spiel beendet/laufend, Diagnose und Profilwechsel | Zustand korrekt; kein Anwenden während laufendem Spiel; keine falsche Aktivitätszusage | OFFEN |
++| P12 | Decky | Wiederherstellung und normaler Plugin-Updateweg | Keine ungewollten Spieldateien oder verlorenen Einstellungen | OFFEN |
++
++Ergebnis je Fall: PASS / FAIL / BLOCKIERT / NICHT ANWENDBAR, Spiel-/Proton-/Komponentenversion, Fehlerwortlaut und bei Bedarf Screenshot. Eine fehlende Komponente ist BLOCKIERT, nicht PASS. Separate FPS-Messung ohne nachgewiesene Quelle bleibt nicht verfügbar und wird nicht als gemessen ausgewiesen.
++
++## Freigabekriterien
++Keine offenen kritischen Fehler bei Start, Dateiintegrität, Profilwechsel, Rückbau oder Plugin-Update. Dokumentierte Spiel-/API-/Komponenten-Kompatibilität für tatsächlich getestete Kombinationen; klare Grenzen bei nicht getesteten Kombinationen. Keine neue Funktion vor Abschluss der Abnahme. Version 1.0 erst nach tatsächlicher Praxistest-Abnahme und verifiziertem Release-Archiv mit SHA-256 auf GitHub. Eine erfolgreiche Offline-Matrix ist allein keine Freigabe.
+diff --git a/main.py b/main.py
+index 227c4db..cfce52a 100644
+--- a/main.py
++++ b/main.py
+@@ -1047,10 +1047,23 @@ class Plugin:
+                 "DeckBild/package.json",
+                 "DeckBild/main.py",
+                 "DeckBild/dist/index.js",
++                "DeckBild/py_modules/deckbild_mako.py",
++                "DeckBild/py_modules/deckbild_runtime.py",
++                "DeckBild/py_modules/deckbild_addons.py",
++                "DeckBild/py_modules/deckbild_helix.py",
++                "DeckBild/py_modules/deckyscaler/__init__.py",
++                "DeckBild/py_modules/deckyscaler/application/patcher.py",
++                "DeckBild/py_modules/deckyscaler/application/library.py",
++                "DeckBild/py_modules/deckyscaler/domain/patch_record.py",
++                "DeckBild/py_modules/deckyscaler/infrastructure/game_directory.py",
++                "DeckBild/tools/7zzs",
++                "DeckBild/tools/helix-native.sh",
+             }
+-            if not required <= files:
++            missing = required - files
++            if missing:
+                 raise ValueError(
+-                    "Bitte ein vollständiges DeckBild-Plugin-ZIP auswählen."
++                    "Unvollständiges DeckBild-ZIP. Fehlende Pflichtdateien: "
++                    + ", ".join(sorted(missing))
+                 )
+             manifest = json.loads(archive.read("DeckBild/plugin.json"))
+             version = json.loads(archive.read("DeckBild/package.json")).get(
+diff --git a/package.json b/package.json
+index a91856a..6545bb6 100644
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.48","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.49","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
+diff --git a/tests/test_release_matrix.py b/tests/test_release_matrix.py
+new file mode 100644
+index 0000000..d7853c4
+--- /dev/null
++++ b/tests/test_release_matrix.py
+@@ -0,0 +1,56 @@
++"""Release-gate tests: exhaustive configured transitions, not GPU compatibility."""
++import itertools
++import unittest
++import test_transitions as fixtures
++
++SCALES = ('stock','auto','fsr2','fsr3','fsr4','xess','helix-fsr','helix-dlss')
++FGS = ('off','mako','lsfg','xe','fsr')
++CONFIGS = tuple(itertools.product(('auto','fsr2','fsr3','fsr4','xess'), FGS)) + tuple(itertools.product(('helix-fsr','helix-dlss'), ('off','mako','lsfg'))) + (('stock','mako'),('stock','lsfg'))
++REJECTED = tuple(c for c in itertools.product(SCALES,FGS) if c not in CONFIGS)
++
++class ReleaseMatrixTests(unittest.TestCase):
++    def fixture(self, appid):
++        fixture = fixtures.TransitionTests()
++        fixture.appid = appid
++        self.addCleanup(fixture.doCleanups)
++        fixture.setUp()
++        return fixture
++
++    def matrix(self, appid):
++        f = self.fixture(appid)
++        for source, dest in itertools.product(CONFIGS, repeat=2):
++            with self.subTest(appid=appid, source=source, dest=dest):
++                launch = f.apply(*source, f.original)
++                f.assert_profile(*source, launch)
++                launch = f.apply(*dest, launch)
++                f.assert_profile(*dest, launch)
++                f.reset(launch)
++
++    def test_dxgi_all_1089_transitions(self):
++        self.matrix('42')
++
++    def test_rdr2_all_1089_transitions(self):
++        self.matrix('1174180')
++
++    def test_rejected_selections_leave_profile_and_files_unchanged(self):
++        f = self.fixture('42')
++        self.assertEqual(len(CONFIGS),33)
++        self.assertEqual(len(REJECTED),7)
++        for scale, fg in REJECTED:
++            with self.subTest(scale=scale,fg=fg):
++                with self.assertRaisesRegex(ValueError,'nicht unterstützt'):
++                    f.plugin._apply(f.appid,scale,fg,f.original)
++                self.assertFalse(f.profile.exists())
++                self.assertEqual(set(p.name for p in f.target.iterdir()),{'game.exe','libxess.dll'})
++        old = f.apply('fsr4','xe',f.original)
++        before=f.profile.read_bytes()
++        for scale,fg in REJECTED:
++            with self.subTest(active=True,scale=scale,fg=fg):
++                with self.assertRaisesRegex(ValueError,'nicht unterstützt'):
++                    f.plugin._apply(f.appid,scale,fg,old)
++                self.assertEqual(f.profile.read_bytes(),before)
++                f.assert_profile('fsr4','xe',old)
++        f.reset(old)
++
++if __name__ == '__main__':
++    unittest.main()
+diff --git a/tests/test_transitions.py b/tests/test_transitions.py
+index ce735c5..014b5ac 100644
+--- a/tests/test_transitions.py
++++ b/tests/test_transitions.py
+@@ -35,6 +35,8 @@ FfxDx12SRPath=auto
+ 
+ 
+ class TransitionTests(unittest.TestCase):
++    appid = "42"
++
+     def setUp(self):
+         temp = tempfile.TemporaryDirectory()
+         self.addCleanup(temp.cleanup)
+@@ -77,21 +79,21 @@ class TransitionTests(unittest.TestCase):
+             stack.enter_context(patch.object(obj,attr,return_value=result))
+ 
+     def apply(self, scale, fg, current):
+-        result = self.plugin._apply('42',scale,fg,current)
++        result = self.plugin._apply(self.appid,scale,fg,current)
+         self.assertTrue(result['files_ready'])
+-        self.plugin._finish('42',result['launch'])
+-        self.assertEqual(self.plugin._read('42')['phase'],'done')
++        self.plugin._finish(self.appid,result['launch'])
++        self.assertEqual(self.plugin._read(self.appid)['phase'],'done')
+         return result['launch']
+ 
+     def reset(self, current):
+-        result = self.plugin._reset('42',current)
++        result = self.plugin._reset(self.appid,current)
+         self.assertTrue(result['files_ready'])
+         self.assertEqual(result['original'],self.original)
+-        self.plugin._finish('42',self.original)
++        self.plugin._finish(self.appid,self.original)
+         self.assertFalse(self.profile.exists())
+         self.assertEqual(set(p.name for p in self.target.iterdir()),{'game.exe','libxess.dll'})
+         self.assertEqual((self.target/'libxess.dll').read_bytes(),b'original runtime')
+-        self.assertFalse(main.helix.record_file(self.root,'42').exists())
++        self.assertFalse(main.helix.record_file(self.root,self.appid).exists())
+ 
+     def assert_profile(self, scale, fg, launch):
+         self.assertEqual(launch.count('%command%'),1)
+@@ -101,12 +103,17 @@ class TransitionTests(unittest.TestCase):
+         self.assertTrue(launch.endswith(' -foo "two words"'))
+         self.assertTrue('MANGOHUD=1  gamemoderun ' in launch)
+         self.assertEqual((self.target/bundle.MARKER_FILENAME).exists(),scale in main.SCALE)
+-        self.assertEqual(main.helix.record_file(self.root,'42').exists(),scale in main.helix.HELIX)
++        self.assertEqual(main.helix.record_file(self.root,self.appid).exists(),scale in main.helix.HELIX)
+         if scale=='stock':
+             self.assertFalse(os.path.lexists(self.target/'dxgi.dll'))
++            self.assertFalse(os.path.lexists(self.target/'winmm.dll'))
+             self.assertEqual((self.target/'libxess.dll').read_bytes(),b'original runtime')
+             return
+-        self.assertTrue((self.target/'dxgi.dll').is_symlink())
++        proxy = 'winmm.dll' if self.appid == '1174180' and scale in main.SCALE else 'dxgi.dll'
++        other = 'dxgi.dll' if proxy == 'winmm.dll' else 'winmm.dll'
++        self.assertTrue((self.target/proxy).is_symlink())
++        self.assertFalse(os.path.lexists(self.target/other))
++        self.assertIn('WINEDLLOVERRIDES='+proxy[:-4]+'=n,b', launch)
+         conf=configparser.RawConfigParser();conf.read(self.target/'OptiScaler.ini')
+         if scale in main.SCALE:
+             self.assertEqual(conf.get('Upscalers','Dx12Upscaler'),main.SCALE[scale])
+@@ -149,10 +156,10 @@ class TransitionTests(unittest.TestCase):
+     def test_interrupted_reset_cannot_discard_recovery_record(self):
+         current=self.apply('fsr3','off',self.original)
+         with patch.object(self.patcher,'unpatch_directory',side_effect=OSError('simulated interruption')):
+-            with self.assertRaises(OSError): self.plugin._reset('42',current)
++            with self.assertRaises(OSError): self.plugin._reset(self.appid,current)
+         state=self.plugin._read('42');self.assertEqual(state['phase'],'reset'); self.assertFalse(state['files_ready'])
+         with self.assertRaisesRegex(ValueError,'Dateioperationen nicht bestätigt'):
+-            self.plugin._finish('42',self.original)
++            self.plugin._finish(self.appid,self.original)
+         self.reset(current)
+ 
+     def test_foreign_marker_blocks_switch_and_reset(self):
+@@ -162,7 +169,7 @@ class TransitionTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError,'Patchvermerk'):
+             self.plugin._apply('42','stock','mako',current)
+         with self.assertRaisesRegex(ValueError,'Patchvermerk'):
+-            self.plugin._reset('42',current)
++            self.plugin._reset(self.appid,current)
+         self.assertEqual(self.profile.read_bytes(),before)
+         self.assertTrue((self.target/'dxgi.dll').is_symlink())
+         self.assertEqual(files.read_json(marker)['appid'],'99')
+@@ -174,7 +181,7 @@ class TransitionTests(unittest.TestCase):
+         with self.assertRaisesRegex(ValueError,'extern ersetzt'):
+             self.plugin._apply('42','helix-fsr','off',current)
+         with self.assertRaisesRegex(ValueError,'extern ersetzt'):
+-            self.plugin._reset('42',current)
++            self.plugin._reset(self.appid,current)
+         self.assertEqual(self.profile.read_bytes(),before);self.assertEqual(proxy.read_bytes(),b'foreign')
+ 
+     def test_missing_original_backup_blocks_reset(self):
+@@ -182,7 +189,7 @@ class TransitionTests(unittest.TestCase):
+         (self.target/'libxess.dll.b').unlink()
+         before=self.profile.read_bytes()
+         with self.assertRaisesRegex(ValueError,'Originaldatei fehlt'):
+-            self.plugin._reset('42',current)
++            self.plugin._reset(self.appid,current)
+         self.assertEqual(self.profile.read_bytes(),before)
+         self.assertTrue((self.target/'libxess.dll').is_symlink())
+ 
+diff --git a/tests/test_update_package.py b/tests/test_update_package.py
+new file mode 100644
+index 0000000..b869949
+--- /dev/null
++++ b/tests/test_update_package.py
+@@ -0,0 +1,75 @@
++"""Check staged update rejection/acceptance without installing a plugin."""
++import hashlib
++import json
++from pathlib import Path
++import stat
++import tempfile
++import unittest
++import zipfile
++from test_stabilization import main
++
++ROOT = Path(__file__).resolve().parents[1]
++
++class UpdatePackageTests(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.archive = Path(temp.name) / 'update.zip'
++        self.plugin = main.Plugin()
++
++    def write(self, *, version='0.3.49', omit=(), extra=None, name='DeckBild'):
++        with zipfile.ZipFile(self.archive, 'w', compression=zipfile.ZIP_DEFLATED) as z:
++            for path in ROOT.rglob('*'):
++                if not path.is_file() or path.suffix == '.pyc' or '__pycache__' in path.parts:
++                    continue
++                rel = path.relative_to(ROOT).as_posix()
++                if rel in omit:
++                    continue
++                data = path.read_bytes()
++                if rel == 'package.json':
++                    manifest = json.loads(data); manifest['version'] = version
++                    data = json.dumps(manifest).encode()
++                if rel == 'plugin.json':
++                    manifest = json.loads(data); manifest['name'] = name
++                    data = json.dumps(manifest).encode()
++                z.writestr('DeckBild/' + rel, data)
++            if extra:
++                z.writestr(*extra)
++        return self.archive
++
++    def test_complete_archive_digest_and_install_request(self):
++        path = self.write()
++        digest = hashlib.sha256(path.read_bytes()).hexdigest()
++        result = self.plugin._update_request(path, '0.3.48', '0.3.49', digest)
++        self.assertEqual(result['request'][:4], [path.as_uri(), 'DeckBild', '0.3.49', digest])
++
++    def test_missing_backend_or_tools_rejected(self):
++        for missing in ('py_modules/deckbild_runtime.py', 'py_modules/deckyscaler/application/patcher.py', 'tools/7zzs'):
++            with self.subTest(missing=missing):
++                with self.assertRaisesRegex(ValueError, 'Fehlende Pflichtdateien'):
++                    self.plugin._update_request(self.write(omit=(missing,)), '0.3.48')
++
++    def test_wrong_digest_rejected(self):
++        with self.assertRaisesRegex(ValueError, 'Prüfsumme'):
++            self.plugin._update_request(self.write(), '0.3.48', digest='0'*64)
++
++    def test_old_equal_or_wrong_release_rejected(self):
++        for version in ('0.3.47','0.3.48'):
++            with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'bereits DeckBild'):
++                self.plugin._update_request(self.write(version=version), '0.3.48')
++        with self.assertRaisesRegex(ValueError, 'Release-Version'):
++            self.plugin._update_request(self.write(), '0.3.48', expected='0.3.50')
++
++    def test_wrong_plugin_name_rejected(self):
++        with self.assertRaisesRegex(ValueError, 'Plugin-Name'):
++            self.plugin._update_request(self.write(name='Other'), '0.3.48')
++
++    def test_path_escape_and_symlink_rejected(self):
++        link = zipfile.ZipInfo('DeckBild/link')
++        link.create_system = 3; link.external_attr = (stat.S_IFLNK | 0o777) << 16
++        for extra in (('DeckBild/../outside','x'), (link, '/tmp/other')):
++            with self.subTest(extra=extra[0]), self.assertRaisesRegex(ValueError, 'Ungültiger Inhalt'):
++                self.plugin._update_request(self.write(extra=extra), '0.3.48')
++
++if __name__ == '__main__':
++    unittest.main()
