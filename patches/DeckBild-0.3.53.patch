@@ -1,36 +1,120 @@
 diff --git a/main.py b/main.py
 --- a/main.py
 +++ b/main.py
-@@ -69,6 +69,11 @@
+@@ -58,20 +58,52 @@
+     return call
+ 
+ 
+-def profile_ini(data, scale, fg, *, allow_missing=False):
++def dx12_upscaler(scale, family):
++    if family not in library.FAMILIES:
++        raise ValueError("Unbekannte OptiScaler-Konfigurationsfamilie.")
++    return "ffx" if family == "10" and scale in ("fsr3", "fsr4") else SCALE[scale]
++
++
++def profile_libraries(scale, fg, family, available):
++    """Reject a selection whose renderer is absent before changing any game files."""
++    prefix = "OptiScaler/" if family == "10" else ""
++    has = lambda name: prefix + name in available
++    required = []
++    if scale == "xess" or (scale == "auto" and family == "0.9"):
++        required.append("libxess.dll")
++    if fg == "xe":
++        required.extend(("libxess_fg.dll", "libxell.dll"))
++        if family == "0.9":
++            required.append("fakenvapi.dll")
++    missing = [name for name in required if not has(name)]
++    if fg == "fsr" and not (has("amd_fidelityfx_dx12.dll") or
++                            (has("amd_fidelityfx_loader_dx12.dll") and
++                             has("amd_fidelityfx_framegeneration_dx12.dll"))):
++        missing.append("FSR-FG-Bibliothek")
++    if missing:
++        raise ValueError("OptiScaler-Version enthält nicht alle Dateien für diese Auswahl: "
++                         + ", ".join(missing) + ". Unter Updates erneut laden.")
++
++
++def profile_ini(data, scale, fg, *, family="0.9", allow_missing=False):
+     config = configparser.RawConfigParser(strict=False)
+     config.optionxform = str
+     text = data.decode("utf-8-sig")
+     config.read_string(text)
+     values = [
+-        ("Upscalers", "Dx12Upscaler", SCALE[scale]),
++        ("Upscalers", "Dx12Upscaler", dx12_upscaler(scale, family)),
+         ("FrameGen", "Enabled", "false" if fg == "off" else "true"),
          ("FrameGen", "FGInput", "nofg" if fg == "off" else "upscaler"),
          ("FrameGen", "FGOutput", FG[fg]),
      ]
+-    if scale.startswith("fsr") or config.has_option("FSR", "Fsr4Update"):
 +    # OptiScaler 0.9.x uses the same fsr31 entry for FSR 3.1 and FSR 4.
 +    # The FFX backend must be selected independently; auto can choose FSR 4
 +    # even when Fsr4Update is false (observed on the Steam Deck OLED).
 +    if scale in ("fsr3", "fsr4"):
 +        values.append(("FSR", "UpscalerIndex", "1" if scale == "fsr3" else "0"))
-     if scale.startswith("fsr") or config.has_option("FSR", "Fsr4Update"):
++    if family == "0.9" and (scale.startswith("fsr") or config.has_option("FSR", "Fsr4Update")):
          values.append(("FSR", "Fsr4Update", "true" if scale == "fsr4" else "false"))
-     if scale == "fsr4" or config.has_option("FSR", "Fsr4ForceEnableInt8"):
-@@ -909,8 +914,13 @@
+-    if scale == "fsr4" or config.has_option("FSR", "Fsr4ForceEnableInt8"):
++    if family == "0.9" and (scale == "fsr4" or config.has_option("FSR", "Fsr4ForceEnableInt8")):
+         values.append(("FSR", "Fsr4ForceEnableInt8", "true" if scale == "fsr4" else "false"))
+     if fg == "xe":
+         values.append(("XeFG", "InterpolationCount", "1"))
+@@ -668,8 +700,9 @@
+                                             patcher.library.files_in(source_dir))
+             if missing:
+                 raise ValueError("OptiScaler-Version ist unvollständig. Unter Updates erneut laden.")
++            profile_libraries(scale, opti_fg, entry.family, patcher.library.files_in(source_dir))
+             template = (source_dir / "OptiScaler.ini").read_bytes()
+-            profile_ini(template, scale, opti_fg)
++            profile_ini(template, scale, opti_fg, family=entry.family)
+             config = target / "OptiScaler.ini"
+             if config.is_symlink():
+                 try:
+@@ -745,7 +778,7 @@
+             )
+         # The selected version's template already confirmed these keys are supported.
+         # The carried-over per-game INI can predate them.
+-        data = profile_ini(conf.read_bytes(), scale, opti_fg, allow_missing=True)
++        data = profile_ini(conf.read_bytes(), scale, opti_fg, family=entry.family, allow_missing=True)
+         atomic(conf, restore_menu(data, remembered_menu, menu_keys(template)))
+         pending["files_ready"] = True
+         atomic(path, json.dumps(pending).encode())
+@@ -904,13 +937,21 @@
+                 else "OptiScaler-Patch konnte nicht bestätigt werden."
+             )
+             conf = target / "OptiScaler.ini"
+-            expected = {("Upscalers", "Dx12Upscaler"): SCALE[state["scale"]],
++            family = files.read_json(target / bundle.MARKER_FILENAME).get("family", "0.9")
++            expected = {("Upscalers", "Dx12Upscaler"): dx12_upscaler(state["scale"], family),
+                         ("FrameGen", "Enabled"): "false" if state["fg"] in ("off", "mako", "lsfg") else "true",
                          ("FrameGen", "FGInput"): "nofg" if state["fg"] in ("off", "mako", "lsfg") else "upscaler",
                          ("FrameGen", "FGOutput"): FG.get(state["fg"], "nofg")}
              if state["scale"] == "fsr4":
+-                expected[("FSR", "Fsr4Update")] = "true"
+-                expected[("FSR", "Fsr4ForceEnableInt8")] = "true"
 +                expected[("FSR", "UpscalerIndex")] = "0"
-                 expected[("FSR", "Fsr4Update")] = "true"
-                 expected[("FSR", "Fsr4ForceEnableInt8")] = "true"
++                if family == "0.9":
++                    expected[("FSR", "Fsr4Update")] = "true"
++                    expected[("FSR", "Fsr4ForceEnableInt8")] = "true"
 +            elif state["scale"] == "fsr3":
 +                expected[("FSR", "UpscalerIndex")] = "1"
-+                expected[("FSR", "Fsr4Update")] = "false"
-+                expected[("FSR", "Fsr4ForceEnableInt8")] = "false"
++                if family == "0.9":
++                    expected[("FSR", "Fsr4Update")] = "false"
++                    expected[("FSR", "Fsr4ForceEnableInt8")] = "false"
              if state["fg"] == "xe":
                  expected[("XeFG", "InterpolationCount")] = "1"
              settings_ok = False
 diff --git a/tests/test_transitions.py b/tests/test_transitions.py
 --- a/tests/test_transitions.py
 +++ b/tests/test_transitions.py
-@@ -23,6 +23,7 @@
+@@ -6,6 +6,7 @@
+ import struct
+ import tempfile
+ import unittest
++from dataclasses import replace
+ from contextlib import ExitStack
+ from pathlib import Path
+ from types import SimpleNamespace
+@@ -23,6 +24,7 @@
  FGInput=nofg
  FGOutput=nofg
  [FSR]
@@ -38,7 +122,7 @@ diff --git a/tests/test_transitions.py b/tests/test_transitions.py
  Fsr4Update=false
  Fsr4ForceEnableInt8=false
  [XeFG]
-@@ -36,6 +37,10 @@
+@@ -36,6 +38,10 @@
  
  class TransitionTests(unittest.TestCase):
      appid = "42"
@@ -49,20 +133,69 @@ diff --git a/tests/test_transitions.py b/tests/test_transitions.py
  
      def setUp(self):
          temp = tempfile.TemporaryDirectory()
-@@ -121,6 +126,8 @@
+@@ -50,7 +56,10 @@
+         source = self.patcher.library.version_dir(self.entry.id)/library.FILES_DIRNAME
+         source.mkdir(parents=True)
+         files.write_json(source.parent/library.ENTRY_FILENAME,library.entry_json(self.entry))
+-        for name in library.FAMILIES['0.9'].required | {'libxess.dll'}:
++        for name in library.FAMILIES['0.9'].required | {
++            'libxess.dll', 'libxess_fg.dll', 'libxell.dll',
++            'fakenvapi.dll', 'amd_fidelityfx_dx12.dll',
++        }:
+             (source/name).write_bytes(INI if name.endswith('.ini') else b'fake library')
+         self.root = self.patcher.plugin_home/'components'
+         self.release = self.root/'helix'/'3.4.1'
+@@ -85,6 +94,17 @@
+         self.assertEqual(self.plugin._read(self.appid)['phase'],'done')
+         return result['launch']
+ 
++    def use_v10_layout(self):
++        self.entry=replace(self.entry,version='10.0.0',family='10')
++        source=self.patcher.library.version_dir(self.entry.id)/library.FILES_DIRNAME
++        nested=source/'OptiScaler';nested.mkdir()
++        for item in tuple(source.iterdir()):
++            if item.is_file() and item.name not in ('OptiScaler.dll','OptiScaler.ini'):
++                item.rename(nested/item.name)
++        ini_file=source/'OptiScaler.ini'
++        ini_file.write_bytes(INI.replace(b'Fsr4Update=false\n',b'').replace(b'Fsr4ForceEnableInt8=false\n',b''))
++        files.write_json(source.parent/library.ENTRY_FILENAME,library.entry_json(self.entry))
++
+     def reset(self, current):
+         result = self.plugin._reset(self.appid,current)
+         self.assertTrue(result['files_ready'])
+@@ -116,14 +136,25 @@
+         self.assertIn('WINEDLLOVERRIDES='+proxy[:-4]+'=n,b', launch)
+         conf=configparser.RawConfigParser();conf.read(self.target/'OptiScaler.ini')
+         if scale in main.SCALE:
+-            self.assertEqual(conf.get('Upscalers','Dx12Upscaler'),main.SCALE[scale])
++            self.assertEqual(conf.get('Upscalers','Dx12Upscaler'),main.dx12_upscaler(scale,self.entry.family))
+             self.assertEqual(conf.getboolean('FrameGen','Enabled'),fg in ('fsr','xe'))
              self.assertEqual(conf.get('FrameGen','FGOutput'),main.FG[fg] if fg in main.FG else 'nofg')
-             self.assertEqual(conf.getboolean('FSR','Fsr4Update'),scale=='fsr4')
-             self.assertEqual(conf.getboolean('FSR','Fsr4ForceEnableInt8'),scale=='fsr4')
+-            self.assertEqual(conf.getboolean('FSR','Fsr4Update'),scale=='fsr4')
+-            self.assertEqual(conf.getboolean('FSR','Fsr4ForceEnableInt8'),scale=='fsr4')
++            if self.entry.family=='0.9':
++                self.assertEqual(conf.getboolean('FSR','Fsr4Update'),scale=='fsr4')
++                self.assertEqual(conf.getboolean('FSR','Fsr4ForceEnableInt8'),scale=='fsr4')
++            else:
++                self.assertFalse(conf.has_option('FSR','Fsr4Update'))
 +            if scale in ('fsr3','fsr4'):
 +                self.assertEqual(conf.get('FSR','UpscalerIndex'),'1' if scale=='fsr3' else '0')
          else:
              self.assertFalse(conf.getboolean('FrameGen','Enabled'))
              self.assertEqual(conf.getboolean('DLSS','HelixSR'),scale=='helix-dlss')
-@@ -140,6 +147,15 @@
-         for scale,fg in sequence:
++            self.assertEqual(conf.get('Upscalers','Dx12Upscaler'),
++                             'ffx' if scale=='helix-fsr' else 'dlss')
++            if scale=='helix-fsr':
++                self.assertEqual(conf.get('FSR','UpscalerIndex'),'0')
++                self.assertEqual(conf.get('Libraries','FfxDx12SRPath'),'auto')
++                self.assertTrue((self.target/'OptiScaler'/main.addons.SR_DLL).is_file())
+ 
+     def test_all_supported_configurations_roundtrip(self):
+         combinations=list(itertools.product(main.SCALE,('off','fsr','xe','mako','lsfg')))+list(itertools.product(main.helix.HELIX,('off','mako','lsfg')))+[('stock','mako'),('stock','lsfg')]
+@@ -141,6 +172,59 @@
              current=self.apply(scale,fg,current)
              self.assert_profile(scale,fg,current)
-+        self.reset(current)
+         self.reset(current)
 +
 +    def test_fsr4_to_fsr31_overrides_saved_ffx_backend(self):
 +        current=self.apply('fsr4','xe',self.original)
@@ -71,9 +204,82 @@ diff --git a/tests/test_transitions.py b/tests/test_transitions.py
 +        current=self.apply('fsr3','xe',current)
 +        self.assert_profile('fsr3','xe',current)
 +        self.assertIn('UpscalerIndex=1',conf.read_text())
-         self.reset(current)
++        self.reset(current)
++
++    def test_v10_ffx_route_and_missing_libraries(self):
++        newer = INI.replace(b'Fsr4Update=false\n', b'').replace(b'Fsr4ForceEnableInt8=false\n', b'')
++        for scale, expected in [('auto','auto'),('fsr2','fsr22'),
++                                ('fsr3','ffx'),('fsr4','ffx'),('xess','xess')]:
++            with self.subTest(scale=scale):
++                data=main.profile_ini(newer,scale,'xe',family='10')
++                config=configparser.RawConfigParser();config.read_string(data.decode())
++                self.assertEqual(config.get('Upscalers','Dx12Upscaler'),expected)
++                if scale in ('fsr3','fsr4'):
++                    self.assertEqual(config.get('FSR','UpscalerIndex'),
++                                     '1' if scale=='fsr3' else '0')
++                self.assertFalse(config.has_option('FSR','Fsr4Update'))
++        available={f'OptiScaler/{name}' for name in (
++            'libxess.dll','libxess_fg.dll','libxell.dll','amd_fidelityfx_dx12.dll')}
++        for scale,fg in itertools.product(main.SCALE,('off','fsr','xe','mako','lsfg')):
++            main.profile_libraries(scale,fg,'10',available)
++        with self.assertRaisesRegex(ValueError,'libxess_fg.dll'):
++            main.profile_libraries('fsr3','xe','10',available-{'OptiScaler/libxess_fg.dll'})
++        with self.assertRaisesRegex(ValueError,'FSR-FG-Bibliothek'):
++            main.profile_libraries('fsr3','fsr','10',available-{'OptiScaler/amd_fidelityfx_dx12.dll'})
++        alternative=(available-{'OptiScaler/amd_fidelityfx_dx12.dll'}) | {
++            'OptiScaler/amd_fidelityfx_loader_dx12.dll',
++            'OptiScaler/amd_fidelityfx_framegeneration_dx12.dll'}
++        main.profile_libraries('fsr3','fsr','10',alternative)
++        with self.assertRaisesRegex(ValueError,'libxess.dll'):
++            main.profile_libraries('auto','off','0.9',set())
++
++    def test_missing_selected_renderer_rejected_without_game_changes(self):
++        source=self.patcher.library.version_dir(self.entry.id)/library.FILES_DIRNAME
++        for scale,fg,name in [('xess','off','libxess.dll'),
++                              ('fsr3','xe','libxess_fg.dll'),
++                              ('fsr4','fsr','amd_fidelityfx_dx12.dll')]:
++            with self.subTest(scale=scale,fg=fg):
++                file=source/name
++                saved=file.read_bytes();file.unlink()
++                try:
++                    with self.assertRaisesRegex(ValueError,'OptiScaler-Version enthält'):
++                        self.plugin._apply(self.appid,scale,fg,self.original)
++                    self.assertFalse(self.profile.exists())
++                    self.assertEqual(set(p.name for p in self.target.iterdir()),
++                                     {'game.exe','libxess.dll'})
++                finally:
++                    file.write_bytes(saved)
  
      def test_interrupted_apply_cannot_be_confirmed_and_can_retry(self):
+         old=self.apply('stock','mako',self.original)
+diff --git a/tests/test_release_matrix.py b/tests/test_release_matrix.py
+--- a/tests/test_release_matrix.py
++++ b/tests/test_release_matrix.py
+@@ -16,8 +16,10 @@
+         fixture.setUp()
+         return fixture
+ 
+-    def matrix(self, appid):
++    def matrix(self, appid, family='0.9'):
+         f = self.fixture(appid)
++        if family=='10':
++            f.use_v10_layout()
+         for source, dest in itertools.product(CONFIGS, repeat=2):
+             with self.subTest(appid=appid, source=source, dest=dest):
+                 launch = f.apply(*source, f.original)
+@@ -31,6 +33,12 @@
+ 
+     def test_rdr2_all_1089_transitions(self):
+         self.matrix('1174180')
++
++    def test_v10_dxgi_all_1089_transitions(self):
++        self.matrix('42','10')
++
++    def test_v10_rdr2_all_1089_transitions(self):
++        self.matrix('1174180','10')
+ 
+     def test_rejected_selections_leave_profile_and_files_unchanged(self):
+         f = self.fixture('42')
 diff --git a/tests/test_update_package.py b/tests/test_update_package.py
 --- a/tests/test_update_package.py
 +++ b/tests/test_update_package.py
@@ -145,7 +351,7 @@ diff --git a/README.md b/README.md
 +
 +## Release Candidate 0.3.53
 +
-+FSR 3.1 und FSR 4 benutzen in OptiScaler 0.9.x denselben Haupt-Upscaler-Eintrag. DeckBild setzt jetzt zusätzlich den FFX-Backend-Index explizit: FSR 3.1 auf den FSR-3.1-Pfad und FSR 4 auf den FSR-4-Pfad. Vorher konnte „auto“ nach dem Umschalten auf FSR 3.1 weiterhin FSR 4.1.2 wählen. Eine unbekannte OptiScaler-Vorlage ohne dieses Feld wird vor Änderungen abgewiesen. Die Diagnose berücksichtigt den Backend-Index. Nach dem Update das gewünschte Profil bei beendetem Spiel erneut **Anwenden**, dann das Spiel neu starten und die tatsächliche OptiScaler-Anzeige prüfen.
++FSR 3.1 und FSR 4 benutzen innerhalb derselben OptiScaler-Familie denselben Haupt-Upscaler-Eintrag. DeckBild setzt jetzt zusätzlich den FFX-Backend-Index explizit: FSR 3.1 auf den FSR-3.1-Pfad und FSR 4 auf den FSR-4-Pfad. Vorher konnte „auto“ nach dem Umschalten auf FSR 3.1 weiterhin FSR 4.1.2 wählen. Der Haupteintrag heißt in OptiScaler 0.9.x `fsr31`, in 10.x `ffx`; beide Familien werden getrennt geprüft. Fehlen für XeSS, XeFG oder FSR-FG die zugehörigen Bibliotheken in der installierten OptiScaler-Version, bricht DeckBild vor Änderungen mit einer Fehlermeldung ab. „Automatisch“ übernimmt die Entscheidung von OptiScaler: 0.9.x verwendet für DX12 standardmäßig XeSS, 10.x eine vom GPU-Pfad abhängige Auswahl. Eine unbekannte Vorlage ohne den nötigen FFX-Index wird abgewiesen. Die Diagnose berücksichtigt Familie und Backend-Index. Nach dem Update das gewünschte Profil bei beendetem Spiel erneut **Anwenden**, dann das Spiel neu starten und die tatsächliche OptiScaler-Anzeige prüfen.
  
  ## Release Candidate 0.3.52
  
@@ -161,12 +367,28 @@ diff --git a/README.md b/README.md
 diff --git a/RELEASE-ABNAHME.md b/RELEASE-ABNAHME.md
 --- a/RELEASE-ABNAHME.md
 +++ b/RELEASE-ABNAHME.md
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,23 @@
 -# DeckBild 0.3.52 – RC4 / Abnahme vor 1.0
 +# DeckBild 0.3.53 – RC5 / Abnahme vor 1.0
 +
 +## RC5: FSR 3.1 gegen FSR 4
 +Beim Wechsel auf FSR 3.1 zeigte Linus' OptiScaler-Menü weiterhin FSR 4.1.2 und das Wasserzeichen FSR4 Lite. Der FFX-Backend-Index stand zuvor auf auto; RC5 setzt ihn ausdrücklich auf den FSR-3.1-Eintrag. Eine Simulation bestätigt die Konfigurationswerte, keine tatsächliche GPU-Ausgabe. Einmal bei beendetem Witcher 3 FSR 3.1 anwenden, Spiel starten und im OptiScaler-Menü die FFX-Upscaler-Ausgabe prüfen. Bei abweichender Anzeige keine 1.0-Freigabe.
++
++## Offline-Audit aller Auswahlen
++OptiScaler 0.9.5 (`v0.9.5`-Konfigurationsvorlage) und die 10.x-Konfigurationsfamilie wurden separat gegen die Schlüsselnamen und erlaubten DX12-Ausgaben abgeglichen. Die 33 vorgesehenen aktiven Profile und 1.089 gerichteten Wechsel wurden jeweils für DXGI und RDR2/WinMM sowie beide OptiScaler-Familien simuliert (4.356 Übergänge). HelixSR und Spielstandard mit externen FG-Renderern sind in der Matrix enthalten. Fehlende XeSS-, XeFG- und FSR-FG-Dateien werden vor Spieländerungen abgewiesen. Diese Prüfungen simulieren Dateizustände und INI-Werte; sie können weder den tatsächlich gewählten Grafikpfad des Spiels noch GPU-Ausgabe, Frame Generation, HDR und XR-Bildfrequenz messen.
++
++| Auswahl | OptiScaler 0.9.x | OptiScaler 10.x | zusätzlicher Eintrag |
++| --- | --- | --- | --- |
++| Spielstandard | kein Upscaler-Patch | kein Upscaler-Patch | nur MAKO/LSFG optional |
++| Automatisch | `auto` (DX12-Standard XeSS) | `auto` (GPU-abhängig) | tatsächliche Ausgabe offen |
++| FSR 2.2 | `fsr22` | `fsr22` | kein FFX-Index |
++| FSR 3.1 | `fsr31` | `ffx` | `[FSR] UpscalerIndex=1` |
++| FSR 4 | `fsr31` | `ffx` | `[FSR] UpscalerIndex=0` |
++| XeSS | `xess` | `xess` | `libxess.dll` nötig |
++| HLX FSR 4 Lite | `ffx` im separaten HelixSR-Scaler | unabhängig vom installierten OptiScaler | eigener Lite-Upscaler und Index 0 |
++| HLX DLSS | `dlss` im separaten HelixSR-Scaler | unabhängig vom installierten OptiScaler | gebautes Modell nötig |
++
++MAKO und LSFG-VK verwenden externe Startwrapper. XeFG und FSR-FG nutzen OptiScaler mit `FGInput=upscaler` und der passenden `FGOutput`-Bibliothek; die Helix- und Spielstandard-Profile erlauben nur externe FG-Renderer oder FG aus. Ein Spiel muss einen von OptiScaler abfangbaren Eingang liefern. `FSR 3.1` in DeckBild bedeutet nicht, dass im Spielmenü zwingend dieselbe Bezeichnung stehen muss. Diese Grenze und das reale Laufzeitverhalten sind nur im Spiel prüfbar.
  
  ## RC4: Steuerkreuz und Scrollposition
  Linus bestätigte, dass ihm die Darstellung nach RC3 gefällt. Beim Hochwandern mit dem Steuerkreuz bleibt der Scrollbereich aber zu tief, selbst wenn der Decky-Zurück-Pfeil bereits angewählt ist. RC4 richtet beim Fokus auf die oberste Spielauswahl den umgebenden Scrollbereich oben aus und benennt die große Kachel in „Updates“ um. Praktisch zu prüfen: ganz nach unten scrollen, dann mit dem Steuerkreuz bis zum Zurück-Pfeil nach oben; DeckBild-Kopf und Spielkachel sollen vollständig sichtbar sein.
