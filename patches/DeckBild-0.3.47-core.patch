@@ -1,0 +1,217 @@
+diff --git a/main.py b/main.py
+index 8e04637..af17cda 100644
+--- a/main.py
++++ b/main.py
+@@ -20,7 +20,7 @@ import deckbild_addons as addons
+ import deckbild_helix as helix
+ from deckyscaler.application.library import Library
+ from deckyscaler.application.patcher import Patcher
+-from deckyscaler.domain import bundle, exe_target, ini, launch_options, library, marker, patch_record
++from deckyscaler.domain import bundle, exe_target, ini, launch_options, library, marker, patch_record, patch_plan
+ from deckyscaler.infrastructure import archive, files, github_releases, steam, game_directory
+ 
+ SCALE = {
+@@ -69,10 +69,10 @@ def profile_ini(data, scale, fg, *, allow_missing=False):
+         ("FrameGen", "FGInput", "nofg" if fg == "off" else "upscaler"),
+         ("FrameGen", "FGOutput", FG[fg]),
+     ]
+-    if scale.startswith("fsr"):
++    if scale.startswith("fsr") or config.has_option("FSR", "Fsr4Update"):
+         values.append(("FSR", "Fsr4Update", "true" if scale == "fsr4" else "false"))
+-    if scale == "fsr4":
+-        values.append(("FSR", "Fsr4ForceEnableInt8", "true"))
++    if scale == "fsr4" or config.has_option("FSR", "Fsr4ForceEnableInt8"):
++        values.append(("FSR", "Fsr4ForceEnableInt8", "true" if scale == "fsr4" else "false"))
+     if fg == "xe":
+         values.append(("XeFG", "InterpolationCount", "1"))
+     for section, key, value in values:
+@@ -505,6 +505,51 @@ class Plugin:
+             raise ValueError("Spielpfad liegt außerhalb der Installation.")
+         return patcher, game, target
+ 
++    def _transition_preflight(self, appid, game, target, state):
++        """Check both ownership records before removing either component."""
++        existing = target / bundle.MARKER_FILENAME
++        removed = set()
++        if helix.exists(existing):
++            if existing.is_symlink() or not existing.is_file() or not state:
++                raise ValueError("OptiScaler-Patchvermerk ist nicht eindeutig DeckBild zugeordnet.")
++            metadata = files.read_json(existing)
++            record = patch_record.parse(metadata)
++            if (record is None or metadata.get("appid") != appid
++                    or metadata.get("target_dir") != str(target)):
++                raise ValueError("OptiScaler-Patchvermerk gehört nicht eindeutig zu diesem Spiel.")
++            current = game_directory.current_state(target, record)
++            # Mutable INIs are allowed to change contents, not file type.
++            for item in record.placed:
++                dest = game_directory.game_path(target, item.path)
++                if helix.exists(dest) and item.path not in current:
++                    raise ValueError("Gepatchte Datei wurde durch einen Ordner ersetzt: " + item.path)
++                if item.path in current and (current[item.path] != item.sha256 if item.sha256 is not None
++                        else dest.is_symlink()):
++                    raise ValueError("Gepatchte Datei wurde extern ersetzt; bitte prüfen: " + item.path)
++            for backup in record.backups:
++                if metadata.get("complete", True) and backup.backup not in current:
++                    raise ValueError("Gesicherte Originaldatei fehlt: " + backup.backup)
++            try:
++                operations = patch_record.plan_unpatch(record, current)
++            except patch_plan.PlanError as exc:
++                raise ValueError(str(exc)) from exc
++            for operation in operations:
++                if isinstance(operation, patch_plan.DeleteFile):
++                    removed.add(target / operation.name)
++                elif isinstance(operation, patch_plan.Move):
++                    removed.add(target / operation.source)
++                    removed.discard(target / operation.destination)
++                elif isinstance(operation, patch_record.RemoveDirIfEmpty):
++                    directory = game_directory.game_path(target, operation.name)
++                    if directory.is_dir() and not directory.is_symlink() and all(
++                            child in removed for child in directory.iterdir()):
++                        removed.add(directory)
++        if helix.exists(helix.record_file(self._addons_root(), appid)):
++            if not state:
++                raise ValueError("HelixSR-Profilsicherung ohne DeckBild-Profil; bitte prüfen.")
++            removed.update(helix.unlink_profile(self._addons_root(), appid, game, dry_run=True))
++        return removed
++
+     def _apply(self, appid, scale, fg, options):
+         path = self._file(appid)
+         external_fg = fg in ("mako", "lsfg")
+@@ -528,6 +573,7 @@ class Plugin:
+             raise ValueError("Spielpfad oder Startoptionen wurden extern geändert.")
+         if state.get("phase") == "reset":
+             raise ValueError("Bitte zuerst die Wiederherstellung abschließen.")
++        removed = self._transition_preflight(appid, game, target, state)
+         original = state.get("original", options)
+         if original.count("%command%") > 1:
+             raise ValueError("Die Steam-Startoptionen enthalten mehrere Spielbefehle. Bitte zuerst vereinfachen.")
+@@ -578,6 +624,12 @@ class Plugin:
+                 )
+             if scale == "helix-fsr" and not (release / helix.SCALER_FSR).is_file():
+                 raise ValueError("Der HLX-FSR-4-Lite-Upscaler für HelixSR Scaler fehlt. HelixSR unter Updates aktualisieren.")
++            for name in ("OptiScaler.ini", "OptiScaler", "HelixSR", "dxgi.dll"):
++                dest = target / name
++                if helix.exists(dest) and dest not in removed:
++                    raise ValueError("HelixSR-Wechsel würde auf eine vorhandene Datei treffen: " + name)
++            # Prepare and validate the new private layout before unpatching the old one.
++            helix.prepare_scaler(self._addons_root(), appid, release, scale)
+             launch = "WINEDLLOVERRIDES=dxgi=n,b " + launch
+             versions.insert(0, "HelixSR " + release.name)
+         elif use_opti:
+@@ -644,6 +696,7 @@ class Plugin:
+             version=" + ".join(versions),
+             opti_version=entry.id if entry else None,
+             phase="apply",
++            files_ready=False,
+             previous=options,
+         )
+         if use_helix:
+@@ -665,6 +718,8 @@ class Plugin:
+                     data = config.read_bytes()
+                     supported = menu_keys((release / "helixsr-scaler/OptiScaler.ini").read_bytes())
+                     atomic(config, restore_menu(data, remembered_menu, supported))
++            pending["files_ready"] = True
++            atomic(path, json.dumps(pending).encode())
+             return pending
+         if (
+             not existing.exists()
+@@ -692,6 +747,8 @@ class Plugin:
+         # The carried-over per-game INI can predate them.
+         data = profile_ini(conf.read_bytes(), scale, opti_fg, allow_missing=True)
+         atomic(conf, restore_menu(data, remembered_menu, menu_keys(template)))
++        pending["files_ready"] = True
++        atomic(path, json.dumps(pending).encode())
+         return pending
+ 
+     async def apply(self, appid, scale, fg, options):
+@@ -719,12 +776,16 @@ class Plugin:
+         )
+         if str(target) != state["target"]:
+             raise ValueError("Der Spielordner hat sich seit dem Anwenden geändert.")
++        self._transition_preflight(appid, game, target, state)
+         self._menu_preferences(appid, state, target)
+         state["phase"] = "reset"
++        state["files_ready"] = False
+         atomic(self._file(appid), json.dumps(state).encode())
+         helix.unlink_profile(self._addons_root(), appid, game)
+         if (target / bundle.MARKER_FILENAME).exists():
+             checked(patcher.unpatch_directory(target))
++        state["files_ready"] = True
++        atomic(self._file(appid), json.dumps(state).encode())
+         return state
+ 
+     async def reset(self, appid, options):
+@@ -740,6 +801,8 @@ class Plugin:
+         state = self._read(appid)
+         if not state:
+             raise ValueError("Kein offenes DeckBild-Profil zum Abschließen gefunden.")
++        if state.get("files_ready") is not True:
++            raise ValueError("Dateioperationen nicht bestätigt. Profil erneut anwenden oder zurücksetzen.")
+         if state["phase"] == "reset" and options == state["original"]:
+             self._file(appid).unlink()
+         elif state["phase"] == "apply" and options == state["launch"]:
+@@ -801,6 +864,8 @@ class Plugin:
+                 if state["phase"] == "reset" else
+                 "Profil nicht abgeschlossen. Anwenden wiederholen oder Profil zurücksetzen."
+             )
++            if state.get("files_ready") is not True:
++                message += " Dateioperationen sind noch nicht bestätigt."
+             lines.append(message)
+             check("warn", message)
+         else:
+diff --git a/py_modules/deckbild_helix.py b/py_modules/deckbild_helix.py
+index c7b9473..57ea68d 100644
+--- a/py_modules/deckbild_helix.py
++++ b/py_modules/deckbild_helix.py
+@@ -252,10 +252,12 @@ def save(path, data):
+     os.replace(fp.name, path)
+ 
+ 
+-def unlink_profile(root, appid, game):
++def unlink_profile(root, appid, game, *, dry_run=False):
+     rec = record_file(root, appid)
+-    if not rec.exists():
++    if not exists(rec):
+         return
++    if rec.is_symlink() or not rec.is_file():
++        raise ValueError("HelixSR-Profilsicherung wurde extern verändert.")
+     data = read_profile(root, appid)
+     directory = Path(data["directory"])
+     if not directory.resolve().is_relative_to(game.install_path.resolve()):
+@@ -285,6 +287,8 @@ def unlink_profile(root, appid, game):
+         raise ValueError(
+             "Die gesicherte AMD-Originaldatei fehlt. Bitte den Spielordner prüfen."
+         )
++    if dry_run:
++        return {dest for dest in owned if not (direct and dest == directory / SR_DLL and exists(backup))}
+     for dest in owned:
+         dest.unlink()
+     if direct and exists(backup):
+@@ -344,6 +348,18 @@ def private_scaler(root, appid, release, mode="helix-dlss"):
+     return base
+ 
+ 
++def prepare_scaler(root, appid, release, mode):
++    """Prepare private settings before touching any existing game patch."""
++    base = private_scaler(root, appid, release, mode)
++    if (not (base / "OptiScaler.ini").is_file()
++            or not (base / "OptiScaler").is_dir()
++            or not (base / "HelixSR/helixsr.dll").is_file()
++            or not (release / "helixsr-scaler/OptiScaler.dll").is_file()
++            or (mode == "helix-fsr" and not (base / "OptiScaler" / SR_DLL).is_file())):
++        raise ValueError("Private HelixSR-Dateien sind unvollständig. Bitte Komponente prüfen.")
++    return base
++
++
+ def apply(root, appid, mode, release, game, target):
+     if mode == "helix-dlss" and not network_ready(release):
+         raise ValueError(
+@@ -354,7 +370,7 @@ def apply(root, appid, mode, release, game, target):
+         if exists(target / name):
+             raise ValueError("Vorhandene Datei im Spielordner: " + name)
+ 
+-    base = private_scaler(root, appid, release, mode)
++    base = prepare_scaler(root, appid, release, mode)
+     links = {name: str(base / name) for name in names[:-1]}
+     links["dxgi.dll"] = str(release / "helixsr-scaler/OptiScaler.dll")
+     save(record_file(root, appid), {"directory": str(target), "backup": False, "links": links})
