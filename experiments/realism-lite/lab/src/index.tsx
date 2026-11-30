@@ -1,4 +1,4 @@
-import { ButtonItem, PanelSection, PanelSectionRow, ToggleField, staticClasses } from "@decky/ui";
+import { ButtonItem, PanelSection, PanelSectionRow, ToggleField, TextField, staticClasses } from "@decky/ui";
 import { callable, definePlugin, toaster } from "@decky/api";
 import { useState, useEffect } from "react";
 import { FaFlask } from "react-icons/fa";
@@ -13,60 +13,135 @@ const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const adapterLaunch=callable<[],string>("adapter_launch_option");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
+type Page = "home" | "performance" | "graphics" | "sync" | "connect";
+const note={fontSize:12,lineHeight:"1.45",opacity:.78,overflowWrap:"anywhere" as const,minWidth:0};
+function Metric({label,value}:{label:string;value:string|number}) {
+  return <div style={{display:"flex",alignItems:"baseline",justifyContent:"space-between",gap:8,width:"100%",minWidth:0,fontSize:13,lineHeight:"1.45"}}><span style={{opacity:.75,minWidth:0,overflowWrap:"anywhere"}}>{label}</span><span style={{textAlign:"right",minWidth:0,overflowWrap:"anywhere",fontWeight:600}}>{value}</span></div>;
+}
+const fmt=(v:number|null|undefined,unit="",digits=0)=>typeof v==="number"&&Number.isFinite(v)?v.toFixed(digits)+unit:"–";
+const yes=(v:boolean|undefined)=>v===undefined?"–":v?"Ja":"Nein";
+const errorText=(e:string|null|undefined)=>({gamescope_unavailable:"Gamescope-Messung nicht verfügbar",gamescope_disconnected:"Gamescope getrennt",worker_timeout:"Messdienst antwortet nicht",worker_restart:"Messdienst startet neu",collector_error:"Messdienstfehler",invalid_worker_data:"Ungültige Messdaten",sync_failed:"Upload fehlgeschlagen",decoder_unavailable:"Bilddecoder fehlt",capture_unavailable:"Bildaufnahme nicht verfügbar",capture_timeout:"Bildaufnahme abgelaufen",focus_changed:"Spielfokus gewechselt",capture_runtime_unavailable:"Temporärer Speicher fehlt",invalid_capture:"Ungültige Aufnahme",unsupported_capture:"Bildformat nicht unterstützt",invalid_dimensions:"Ungültige Bildgröße"}[e??""]??(e?"Diagnosefehler":""));
 function Content() {
   const [s,setS]=useState<Status|null>(null);
+  const [page,setPage]=useState<Page>("home");
   const [error,setError]=useState("");
+  const [offline,setOffline]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [repo,setRepo]=useState("linuskemmann-bot/DeckBild-Lab-Data");
+  const [token,setToken]=useState("");
+  const [launch,setLaunch]=useState("");
   const [report,setReport]=useState("");
-  const [repo,setRepo]=useState("");const [token,setToken]=useState("");const [setup,setSetup]=useState(false);const [syncBusy,setSyncBusy]=useState(false);
   useEffect(()=>{
-    let mounted=true;
-    const refresh=async()=>{try{const next=await status();if(mounted){setS(next);setError("");}}catch{if(mounted)setError("Backend nicht erreichbar");}};
+    let mounted=true,running=false;
+    const refresh=async()=>{if(running)return;running=true;try{const next=await status();if(mounted){setS(next);setOffline(false);}}catch{if(mounted)setOffline(true);}finally{running=false;}};
     void refresh();const timer=setInterval(()=>void refresh(),2000);
     return ()=>{mounted=false;clearInterval(timer);};
   },[]);
-  const toggle=async(v:boolean)=>{setBusy(true);try{setS(await setRecording(v));}catch{setError("Aufzeichnung konnte nicht geändert werden");}finally{setBusy(false);}};
-  const exportNow=async()=>{try{const result=await exportReports();setReport(result);try{await navigator.clipboard.writeText(result);toaster.toast({title:"DeckBild Lab",body:"Bericht kopiert"});}catch{toaster.toast({title:"DeckBild Lab",body:"Bericht lokal verfügbar; Zwischenablage nicht unterstützt"});}}catch{setError("Export fehlgeschlagen");}};
-  const connect=async()=>{setSyncBusy(true);try{const result=await configureUpload(repo.trim(),token.trim());setToken("");if(result.ok){setSetup(false);setS(await status());}else setError(result.error??"Verbindung fehlgeschlagen");}catch{setToken("");setError("Verbindung fehlgeschlagen");}finally{setSyncBusy(false);}};
-  const disconnect=async()=>{setSyncBusy(true);try{await disableUpload();setS(await status());}catch{setError("Deaktivierung fehlgeschlagen");}finally{setSyncBusy(false);}};
-  const t=s?.session;
-  const a=s?.graphics?.latest_adapter;
-  const [launch,setLaunch]=useState("");
-  const copyLaunch=async()=>{try{const v=await adapterLaunch();setLaunch(v);try{await navigator.clipboard.writeText(v);}catch{}}catch{setError("Adapterpfad nicht verfügbar");}};
+  const navigate=(p:Page)=>{setError("");setToken("");setLaunch("");setReport("");setPage(p);};
+  const action=async(fn:()=>Promise<void>)=>{setBusy(true);setError("");try{await fn();}catch{setError("Aktion fehlgeschlagen. Bitte erneut versuchen.");}finally{setBusy(false);}};
+  const toggle=(v:boolean)=>void action(async()=>setS(await setRecording(v)));
+  const toggleImage=(v:boolean)=>void action(async()=>setS(await setImageAnalysis(v)));
+  const copy=async(value:string)=>{try{await navigator.clipboard.writeText(value);toaster.toast({title:"DeckBild Lab",body:"Kopiert"});return true;}catch{return false;}};
+  const exportNow=()=>void action(async()=>{const v=await exportReports();if(!await copy(v))setReport(v);});
+  const copyLaunch=()=>void action(async()=>{const v=await adapterLaunch();if(!await copy(v))setLaunch(v);});
+  const connect=()=>void action(async()=>{
+    const result=await configureUpload(repo.trim(),token.trim());setToken("");
+    if(result.ok){setS(await status());navigate("sync");toaster.toast({title:"DeckBild Lab",body:"Privates Repository verbunden"});}
+    else setError("Verbindung fehlgeschlagen. Repository, Token und Berechtigungen prüfen.");
+  });
+  const disconnect=()=>void action(async()=>{await disableUpload();setS(await status());});
+  const marker=(kind:string)=>void action(async()=>{const ok=await markIssue(kind);toaster.toast({title:"DeckBild Lab",body:ok?"Markierung gespeichert":"Keine aktive Sitzung oder Limit erreicht"});});
+  const t=s?.session,h=s?.hardware,g=s?.graphics,a=g?.latest_adapter;
+  const connected=s?.upload==="private_github";
+  const btn=(label:string,onClick:()=>void,disabled=false)=><PanelSectionRow><ButtonItem layout="below" disabled={disabled} onClick={onClick}>{label}</ButtonItem></PanelSectionRow>;
+  const metric=(label:string,value:string|number)=><PanelSectionRow><Metric label={label} value={value}/></PanelSectionRow>;
+  const info=(message:string)=><PanelSectionRow><div style={note}>{message}</div></PanelSectionRow>;
   return <>
-    <PanelSection title="Datensammlung">
-      <PanelSectionRow><ToggleField label="Automatische Aufzeichnung (auch nach Neustart)" checked={s?.recording??false} disabled={busy||!s} onChange={v=>void toggle(v)}/></PanelSectionRow>
-      <PanelSectionRow><div>{error||s?.error||(s?.recording?(t?"Aufzeichnung läuft":"Warte auf fokussiertes Spiel"):"Aus")}</div></PanelSectionRow>
-      <PanelSectionRow><div>Steam-App: {t?.app_id??"–"} · {t?.duration_s??0} s<br/>FPS aus Messwerten: {t?.recent_fps??"–"}<br/>P95-Frametime (1-ms-Klasse): {t?.p95_ms_upper_bin??"–"}<br/>Messwerte: {t?.sample_count??0} · über 50 ms: {t?.over_50ms??0}</div></PanelSectionRow>
-      <PanelSectionRow><div>GPU: {s?.hardware?.gpu_busy_pct??"–"} % · {s?.hardware?.gpu_clock_mhz??"–"} MHz · {s?.hardware?.gpu_temp_c??"–"} °C<br/>CPU: {s?.hardware?.cpu_busy_pct??"–"} % · RAM: {s?.hardware?.ram_used_mib??"–"} MiB<br/>Nicht verfügbare Sensoren bleiben leer.</div></PanelSectionRow>
-      <PanelSectionRow><ButtonItem disabled={!t} onClick={()=>void markIssue('stutter')}>Ruckler markieren</ButtonItem></PanelSectionRow>
-      <PanelSectionRow><ButtonItem disabled={!t} onClick={()=>void markIssue('visual_issue')}>Bildfehler markieren</ButtonItem></PanelSectionRow>
-      <PanelSectionRow><div>Lokale Berichte: {s?.saved??0}. {s?.upload==="private_github"?"Private Übertragung aktiv":"Nur lokal"}</div></PanelSectionRow>
-      <PanelSectionRow><ButtonItem layout="below" onClick={()=>void exportNow()}>Berichte anzeigen / kopieren</ButtonItem></PanelSectionRow>
-      {report&&<PanelSectionRow><textarea aria-label="JSON-Bericht" readOnly value={report} style={{width:"100%",height:120}}/></PanelSectionRow>}
-    </PanelSection>
-    <PanelSection title="Private Datenübertragung">
-      <PanelSectionRow><div>{s?.upload==="private_github"?`Aktiv · ${s.sync_count} bestätigt`:"Aus"} {s?.sync_error??""}</div></PanelSectionRow>
-      {s?.upload==="private_github"?<PanelSectionRow><ButtonItem disabled={syncBusy} onClick={()=>void disconnect()}>Übertragung deaktivieren und Token entfernen</ButtonItem></PanelSectionRow>:<PanelSectionRow><ButtonItem onClick={()=>setSetup(!setup)}>Privates GitHub-Repository verbinden</ButtonItem></PanelSectionRow>}
-      {setup&&<>
-        <PanelSectionRow><div>Nur privates Repository. App-ID, Zeit und zusammengefasste Performance- und Hardware-Daten in 10-Minuten-Abschnitten (auch vorhandene Berichte) werden übertragen. Kein öffentliches Repository.</div></PanelSectionRow>
-        <PanelSectionRow><input aria-label="Repository" placeholder="owner/repo" value={repo} onChange={e=>setRepo(e.target.value)} style={{width:"100%"}}/></PanelSectionRow>
-        <PanelSectionRow><input aria-label="GitHub Token" type="password" autoComplete="off" placeholder="Fine-grained Token" value={token} onChange={e=>setToken(e.target.value)} style={{width:"100%"}}/></PanelSectionRow>
-        <PanelSectionRow><ButtonItem disabled={syncBusy||!repo||!token} onClick={()=>void connect()}>Private Übertragung ausdrücklich aktivieren</ButtonItem></PanelSectionRow>
-      </>}
-    </PanelSection>
-    <PanelSection title="Grafikdiagnose">
-      <PanelSectionRow><div>HDR-fähig: {s?.graphics?.display?.hdr_supported===undefined?"–":s.graphics.display.hdr_supported?"Ja":"Nein"} · VRR-fähig: {s?.graphics?.display?.vrr_supported===undefined?"–":s.graphics.display.vrr_supported?"Ja":"Nein"}<br/>Unterstützte Hz: {s?.graphics?.display?.supported_refresh_hz?.join(", ")||"–"}</div></PanelSectionRow>
-      <PanelSectionRow><ToggleField label="Optionale Bildanalyse" checked={s?.image_analysis??false} disabled={!s} onChange={async v=>{try{setS(await setImageAnalysis(v));}catch{setError("Bildanalyse konnte nicht geändert werden");}}}/></PanelSectionRow>
-      <PanelSectionRow><div>Alle zwei Minuten temporäre Spielbildaufnahme; nur Farb-, Helligkeits- und Kantenstatistik. Keine Bilddatei im Bericht. Kann kurz Leistung kosten. {s?.graphics?.error??""}</div></PanelSectionRow>
-      <PanelSectionRow><div>Bildproben: {s?.graphics?.image_samples??0} · Renderadapter-Proben: {s?.graphics?.bridge_samples??0}<br/>Tiefen-, Bewegungs- und Materialdaten benötigen passende Spieladapter.</div></PanelSectionRow>
-      <PanelSectionRow><div>Renderadapter: {a?.producer??"Keine Daten"} · {a?.api??"–"}<br/>Ausgabe: {a?.output_width??"–"} × {a?.output_height??"–"} · Farbraum: {a?.color_encoding??"–"}<br/>Texturgruppen: {s?.graphics?.catalog_count??0}<br/>Tiefenkandidat: {a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?`${a.depth_candidate_width} × ${a.depth_candidate_height} (unbestätigt)`:"Nicht beobachtet"}</div></PanelSectionRow>
-      <PanelSectionRow><ButtonItem onClick={()=>void copyLaunch()}>Adapterpfad / Startoption kopieren</ButtonItem></PanelSectionRow>
-      {launch&&<PanelSectionRow><textarea aria-label="Adapter-Startoption" readOnly value={launch} style={{width:"100%",height:75}}/></PanelSectionRow>}
-    </PanelSection>
-    <PanelSection title="Realism – Experimental">
-      <PanelSectionRow><div>Bildverarbeitung noch nicht im Spiel angebunden. Baseline-Aufzeichnung ohne Effekt. Kein Eingriff in DeckBild, SteamOS oder Startoptionen.</div></PanelSectionRow>
-    </PanelSection>
+    {page!=="home"&&<PanelSection>{btn("Zur Übersicht",()=>navigate("home"),busy)}</PanelSection>}
+    {(offline||error)&&<PanelSection>{info(offline?"Backend nicht erreichbar.":error)}</PanelSection>}
+    {page==="home"&&<>
+      <PanelSection title="Aufzeichnung">
+        <PanelSectionRow><ToggleField label="Automatisch erfassen" checked={s?.recording??false} disabled={busy||!s} onChange={toggle}/></PanelSectionRow>
+        {metric("Status",s?.recording?(t?"Aktiv":"Warte auf Spiel"):"Aus")}
+        {s?.error&&info(errorText(s.error))}
+        {metric("FPS",fmt(t?.recent_fps,"",1))}
+        {metric("GPU",fmt(h?.gpu_busy_pct," %"))}
+        {metric("Berichte",s?.saved??0)}
+        {info("Aufzeichnung bleibt nach Neustart aktiv.")}
+      </PanelSection>
+      <PanelSection title="Diagnose">
+        {btn("Performance",()=>navigate("performance"))}
+        {btn("Grafik",()=>navigate("graphics"))}
+        {btn(connected?"GitHub · verbunden":"GitHub · einrichten",()=>navigate("sync"))}
+      </PanelSection>
+      <PanelSection title="Markierungen">
+        {btn("Ruckler",()=>marker("stutter"),busy||!t)}
+        {btn("Bildfehler",()=>marker("visual_issue"),busy||!t)}
+      </PanelSection>
+      <PanelSection>{info("Realism: noch kein aktiver Spieleffekt. · v0.4.1")}</PanelSection>
+    </>}
+    {page==="performance"&&<PanelSection title="Performance">
+      {metric("Steam-App",t?.app_id??"–")}
+      {metric("Sitzung",fmt(t?.duration_s," s"))}
+      {metric("FPS",fmt(t?.recent_fps,"",1))}
+      {metric("P95 (Obergrenze)",fmt(t?.p95_ms_upper_bin," ms"))}
+      {metric("Messwerte",t?.sample_count??0)}
+      {metric("Über 50 ms",t?.over_50ms??0)}
+      {metric("GPU-Last",fmt(h?.gpu_busy_pct," %"))}
+      {metric("GPU-Takt",fmt(h?.gpu_clock_mhz," MHz"))}
+      {metric("GPU-Temperatur",fmt(h?.gpu_temp_c," °C"))}
+      {metric("CPU-Last",fmt(h?.cpu_busy_pct," %"))}
+      {metric("CPU-Takt",fmt(h?.cpu_freq_mhz," MHz"))}
+      {metric("CPU-Temperatur",fmt(h?.cpu_temp_c," °C"))}
+      {metric("RAM",fmt(h?.ram_used_mib," MiB"))}
+      {metric("VRAM",fmt(h?.vram_used_mib," MiB"))}
+      {metric("GPU-Leistung",fmt(h?.gpu_power_w," W",1))}
+      {metric("Akkuleistung",fmt(h?.battery_power_w," W",1))}
+      {info("FPS aus Gamescope-Messwerten. Nicht verfügbare Sensoren: –.")}
+      {btn("Berichte kopieren",exportNow,busy||!s)}
+      {report&&<PanelSectionRow><div style={{...note,maxHeight:120,overflowY:"auto",userSelect:"text"}}>{report}</div></PanelSectionRow>}
+    </PanelSection>}
+    {page==="graphics"&&<>
+      <PanelSection title="Bildanalyse">
+        <PanelSectionRow><ToggleField label="Bildanalyse" checked={s?.image_analysis??false} disabled={busy||!s} onChange={toggleImage}/></PanelSectionRow>
+        {info("Alle 2 Min. Bildstatistik. Keine Bilddateien im Bericht. Kann kurz Leistung kosten.")}
+        {metric("Bildproben",g?.image_samples??0)}
+        {g?.error&&info(errorText(g.error))}
+        {metric("HDR-fähig",yes(g?.display?.hdr_supported))}
+        {metric("VRR-fähig",yes(g?.display?.vrr_supported))}
+        {metric("Unterstützte Hz",g?.display?.supported_refresh_hz?.join(", ")||"–")}
+      </PanelSection>
+      <PanelSection title="Renderadapter">
+        {metric("Status",a?"Daten erhalten":"Nicht verbunden")}
+        {metric("Proben",g?.bridge_samples??0)}
+        {metric("API",a?.api??"–")}
+        {metric("Ausgabe",a?.output_width&&a?.output_height?`${a.output_width} × ${a.output_height}`:"–")}
+        {metric("Farbraum",a?.color_encoding??"–")}
+        {metric("Texturgruppen",g?.catalog_count??0)}
+        {metric("Tiefenkandidat",a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?"Unbestätigt":"Nicht beobachtet")}
+        {btn("Startoption kopieren",copyLaunch,busy||!s)}
+        {launch&&info(launch)}
+        {info("Separater Spieladapter nötig. Kein automatischer Eingriff.")}
+      </PanelSection>
+    </>}
+    {page==="sync"&&<PanelSection title="GitHub">
+      {metric("Übertragung",connected?"Aktiv":"Aus")}
+      {metric("Bestätigte Uploads",s?.sync_count??0)}
+      {s?.sync_error&&info(errorText(s.sync_error))}
+      {info("Nur private Repositories. Technische Berichte, App-ID und Zeit werden übertragen.")}
+      {connected?btn("Verbindung trennen",disconnect,busy):btn("Repository verbinden",()=>navigate("connect"),busy||!s)}
+      {btn("Berichte kopieren",exportNow,busy||!s)}
+      {report&&<PanelSectionRow><div style={{...note,maxHeight:120,overflowY:"auto",userSelect:"text"}}>{report}</div></PanelSectionRow>}
+    </PanelSection>}
+    {page==="connect"&&<PanelSection title="GitHub verbinden">
+      {info("1. Privates Repository auf GitHub erstellen.")}
+      <PanelSectionRow><TextField label="Repository" value={repo} placeholder="owner/repo" onChange={e=>setRepo(e.target.value)} disabled={busy}/></PanelSectionRow>
+      {info("2. Fine-grained Token nur für dieses Repo erstellen: Contents – Read and write.")}
+      <PanelSectionRow><TextField label="Zugriffstoken" bIsPassword value={token} placeholder="github_pat_…" onChange={e=>setToken(e.target.value)} disabled={busy}/></PanelSectionRow>
+      {info("3. Verbinden. Token bleibt lokal. Vorhandene Berichte werden ebenfalls übertragen.")}
+      {btn(busy?"Prüfe Verbindung …":"Verbinden",connect,busy||!repo.trim()||!token.trim())}
+      {btn("Abbrechen",()=>navigate("sync"),busy)}
+    </PanelSection>}
   </>;
 }
 export default definePlugin(()=>({name:"DeckBild Lab",titleView:<div className={staticClasses.Title}>DeckBild Lab</div>,content:<Content/>,icon:<FaFlask/>}));
