@@ -1,0 +1,55 @@
+#version 450
+// Low-resolution temporal residual reference. FP32 SSBOs for portability.
+// cur/prev: RGB residual + validity (1). geo: current depth, expected previous
+// depth, current-to-previous motion X/Y in low-resolution pixel units.
+// prevZ: previous linear view depth. Expected previous depth must be reprojected
+// into the previous view, not simply copied from current depth under camera motion.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,set=0,binding=0) readonly buffer Current {vec4 cur[];};
+layout(std430,set=0,binding=1) readonly buffer Previous {vec4 prev[];};
+layout(std430,set=0,binding=2) readonly buffer Geometry {vec4 geo[];};
+layout(std430,set=0,binding=3) readonly buffer PreviousDepth {float prevZ[];};
+layout(std430,set=0,binding=4) writeonly buffer Output {vec4 dst[];};
+layout(push_constant) uniform Settings {uint width;uint height;uint flags;float weight;} cfg;
+// flags: bit0 confirmed inputs, bit1 reset, bit2 generated frame.
+bool finite1(float x){return !isnan(x)&&!isinf(x);}
+bool residualOK(vec4 v){return v.a==1.0&&!any(isnan(v.rgb))&&!any(isinf(v.rgb))&&all(lessThanEqual(abs(v.rgb),vec3(.150001)));}
+bool depthOK(float z,float target){return finite1(z)&&z>0&&abs(z-target)<=max(.02,.015*target);}
+uint indexOf(ivec2 p){return uint(p.y)*cfg.width+uint(p.x);}
+void main(){
+    uvec2 p=gl_GlobalInvocationID.xy;
+    if(p.x>=cfg.width||p.y>=cfg.height)return;
+    uint i=p.y*cfg.width+p.x;
+    if(i>=uint(dst.length()))return;
+    if(i>=uint(cur.length())){dst[i]=vec4(0);return;}
+    vec4 c=cur[i];
+    if(!residualOK(c)){dst[i]=vec4(0);return;}
+    dst[i]=c;
+    if(cfg.flags!=1u||!finite1(cfg.weight)||cfg.weight<=0.0)return;
+    uint count=cfg.width*cfg.height;
+    if(uint(cur.length())!=count||uint(prev.length())!=count||uint(geo.length())!=count||uint(prevZ.length())!=count||uint(dst.length())!=count)return;
+    vec4 g=geo[i];
+    if(any(isnan(g))||any(isinf(g))||g.x<=0||g.y<=0)return;
+    vec2 uv=vec2(p)+g.zw;
+    ivec2 size=ivec2(cfg.width,cfg.height);
+    if(any(lessThan(uv,vec2(0)))||any(greaterThan(uv,vec2(size-1))))return;
+    ivec2 b=ivec2(floor(uv));vec2 f=fract(uv);
+    vec3 history=vec3(0);
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        float a=(x==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
+        if(a==0)continue;
+        uint j=indexOf(min(b+ivec2(x,y),size-1));
+        if(!residualOK(prev[j])||!depthOK(prevZ[j],g.y))return;
+        history+=a*prev[j].rgb;
+    }
+    vec3 lo=c.rgb,hi=c.rgb;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        ivec2 q=ivec2(p)+ivec2(x,y);
+        if(any(lessThan(q,ivec2(0)))||any(greaterThanEqual(q,size)))continue;
+        uint j=indexOf(q);
+        if(residualOK(cur[j])&&depthOK(geo[j].x,g.x)){lo=min(lo,cur[j].rgb);hi=max(hi,cur[j].rgb);}
+    }
+    vec3 bounded=clamp(history,lo-.005,hi+.005);
+    vec3 a=min(cfg.weight,.75)*max(vec3(0),1-abs(history-c.rgb)/.08);
+    dst[i]=vec4(clamp(mix(c.rgb,bounded,a),vec3(-.15),vec3(.15)),1);
+}
