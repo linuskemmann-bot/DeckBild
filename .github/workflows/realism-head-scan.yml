@@ -1,0 +1,48 @@
+name: Realism head scan experiment
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-head-scan.yml'
+      - 'experiments/realism-lite/teacher/render-head-scan.py'
+permissions:
+  contents: read
+jobs:
+  head-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install 'numpy<2' 'bpy==4.2.0' 'OpenEXR>=3.3,<4' pillow
+      - name: Fetch pinned scan and render four views
+        env:
+          OMP_NUM_THREADS: '2'
+        run: python render-head-scan.py head-output
+      - name: Validate pairs and generate comparison previews
+        run: |
+          for dir in head-output/renders/view-*; do
+            python prepare_tensors.py "$dir/manifest.json" "$dir/pair.npz"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image
+          for p in Path('head-output/renders').glob('view-*/pair.npz'):
+              with np.load(p,allow_pickle=False) as d:
+                  a=np.concatenate([d['input'],d['target']],axis=1)
+                  Image.fromarray(np.uint8(np.clip(a,0,1)*255+.5)).save(p.parent/'comparison.png')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: attributed-head-scan-pairs
+          path: experiments/realism-lite/teacher/head-output/renders/
+          retention-days: 7
