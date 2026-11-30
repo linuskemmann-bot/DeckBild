@@ -70,7 +70,7 @@ class Store:
             self.checkpoint();return True
         return False
     def graphics_status(self):
-        return {'display':self.display,'image_samples':len(self.images),'bridge_samples':len(self.bridge_samples),'error':self.graphics_error}
+        return {'display':self.display,'image_samples':len(self.images),'bridge_samples':len(self.bridge_samples),'latest_adapter':self.bridge_samples[-1]['data'] if self.bridge_samples else None,'error':self.graphics_error}
     def report(self):
         if not self.active:return None
         a=self.active;n=a['sample_count'];out={k:v for k,v in a.items() if k not in ('sum_ms','histogram_ms')}
