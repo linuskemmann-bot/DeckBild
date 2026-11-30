@@ -26,7 +26,7 @@ void CheckKernel(ID3D12Device* device,Log log) noexcept {
     if(kernelAttempted.exchange(true))return;
     try {
         auto prepared=realism::CreateEmbeddedPipelines(device);
-        log("kernel=initialized shaders=5 weights=375 status=diagnostic_only");
+        log("kernel=initialized shaders=6 weights=375 status=diagnostic_only");
     } catch(...) {
         try{log("kernel=initialization_failed status=bypass");}catch(...){}
     }

@@ -245,15 +245,16 @@ struct Test{
     // Exercise the real read-only copy path on a synthetic PRESENT-state texture.
     // Includes invalid-pixel case: the same rejection rules must apply.
     realism::ShadowRecord shadow(dev.Get(),src->GetDesc());
-    auto sl=transfer(shadow.Low(),false),sr=transfer(shadow.Residual(),false),unchanged=transfer(src,false);
+    auto sl=transfer(shadow.Low(),false),sr=transfer(shadow.Residual(),false),pv=transfer(shadow.Preview(),false),unchanged=transfer(src,false);
     OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
     transition(src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_PRESENT);
     if(shadow.Record(cmd.Get(),src.Get(),false,true)||shadow.Record(cmd.Get(),src.Get(),true,false))
         throw std::runtime_error("unverified shadow source accepted");
-    if(!shadow.Record(cmd.Get(),src.Get(),true,true)||shadow.Record(cmd.Get(),src.Get(),true,true))
+    if(!shadow.Record(cmd.Get(),src.Get(),true,true,.35f)||shadow.Record(cmd.Get(),src.Get(),true,true))
         throw std::runtime_error("shadow one-shot failed");
     transition(shadow.Low(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(shadow.Low(),sl,false);
     transition(shadow.Residual(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(shadow.Residual(),sr,false);
+    transition(shadow.Preview(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(shadow.Preview(),pv,false);
     transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(src,unchanged,false);
     transition(src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
     finish();
@@ -263,7 +264,7 @@ struct Test{
     for(UINT y=0;y<h;y++)if(std::memcmp((char*)original+unchanged.fp.Offset+UINT64(y)*unchanged.fp.Footprint.RowPitch,pixels.data()+size_t(y)*w*4,w*16)!=0)identical=false;
     D3D12_RANGE noneWritten{0,0};unchanged.buf->Unmap(0,&noneWritten);
     if(!identical)throw std::runtime_error("shadow modified source texture");
-    save(sl,prefix+"-shadow-low.f16");save(sr,prefix+"-shadow-raw.f16");save(unchanged,prefix+"-shadow-source.f32");
+    save(sl,prefix+"-shadow-low.f16");save(sr,prefix+"-shadow-raw.f16");save(unchanged,prefix+"-shadow-source.f32");save(pv,prefix+"-shadow-preview.f16");
     // Real host-style queue submission, no output consumption or readback.
     realism::ShadowJob job(queue.Get(),src.Get());
     if(job.Submit(false,true)||job.Submit(true,false))throw std::runtime_error("unverified queue job accepted");

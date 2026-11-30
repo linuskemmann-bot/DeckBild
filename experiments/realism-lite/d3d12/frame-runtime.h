@@ -17,7 +17,7 @@ using Microsoft::WRL::ComPtr;
 inline void Check(HRESULT hr){if(FAILED(hr))throw std::runtime_error("Realism D3D12 preparation failed");}
 struct Pipelines {
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite;
+    ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite,presentationPreview;
     ComPtr<ID3D12Resource> weights; // immutable 375 floats, readable on GPU
 };
 class FrameSlot {

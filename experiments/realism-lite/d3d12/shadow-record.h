@@ -9,7 +9,7 @@ namespace realism {
 class ShadowRecord {
     ComPtr<ID3D12Device> device_;
     Pipelines p_;
-    ComPtr<ID3D12Resource> staging_,low_,raw_;
+    ComPtr<ID3D12Resource> staging_,low_,raw_,preview_;
     ComPtr<ID3D12DescriptorHeap> heap_;
     D3D12_RESOURCE_DESC sourceDesc_{};
     UINT lw_=0,lh_=0,step_=0;
@@ -58,16 +58,18 @@ public:
         lw_=static_cast<UINT>((d.Width+3)/4);lh_=(d.Height+3)/4;
         copy.Width=lw_;copy.Height=lh_;copy.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;copy.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         low_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);raw_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;heap.NumDescriptors=10;heap.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        copy.Width=d.Width;copy.Height=d.Height;preview_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;heap.NumDescriptors=15;heap.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         Check(device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&heap_)));step_=device->GetDescriptorHandleIncrementSize(heap.Type);
         for(UINT i=0;i<4;i++)srv(staging_.Get(),i);
         uav(low_.Get(),4);srv(low_.Get(),5);srv(low_.Get(),7);srv(low_.Get(),8);uav(raw_.Get(),9);
         D3D12_SHADER_RESOURCE_VIEW_DESC weights{};weights.Format=DXGI_FORMAT_UNKNOWN;weights.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;
         weights.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;weights.Buffer.NumElements=375;weights.Buffer.StructureByteStride=4;
         device_->CreateShaderResourceView(p_.weights.Get(),&weights,cpu(6));
+        srv(staging_.Get(),10);srv(low_.Get(),11);srv(raw_.Get(),12);srv(staging_.Get(),13);uav(preview_.Get(),14);
     }
     ShadowRecord(const ShadowRecord&)=delete;ShadowRecord& operator=(const ShadowRecord&)=delete;
-    bool Record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,bool presentStateVerified,bool sdrCodeVerified){
+    bool Record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,bool presentStateVerified,bool sdrCodeVerified,float previewStrength=0){
         if(recorded_||!presentStateVerified||!sdrCodeVerified||!sameDevice(list)||!sameDevice(source)||
             list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT)return false;
         auto d=source->GetDesc();
@@ -82,8 +84,16 @@ public:
         barrier(list,low_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         dispatch(list,p_.infer.Get(),5);
         barrier(list,raw_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        UINT bits=0;std::memcpy(&bits,&previewStrength,4);
+        UINT args[8]={1,1,0,bits,0,0,0,0};
+        list->SetPipelineState(p_.presentationPreview.Get());
+        list->SetComputeRootDescriptorTable(0,gpu(10));list->SetComputeRootDescriptorTable(1,gpu(14));
+        list->SetComputeRoot32BitConstants(2,8,args,0);
+        list->Dispatch((static_cast<UINT>(d.Width)+7)/8,(d.Height+7)/8,1);
+        barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         return true;
     }
+    ID3D12Resource* Preview()const{return preview_.Get();}
     ID3D12Resource* Low()const{return low_.Get();}
     ID3D12Resource* Residual()const{return raw_.Get();}
 };

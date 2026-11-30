@@ -34,9 +34,12 @@ public:
         signaled_=SUCCEEDED(queue_->Signal(fence_.Get(),1));
         return true; // work may be queued even when signal failed
     }
-    bool Poll()const{
+    bool Poll(){
         if(!submitted_)return true;
         if(FAILED(device_->GetDeviceRemovedReason()))return true;
+        // A failed signal does not mean the queued work was cancelled. Retry
+        // the same private fence on the same queue; release only on completion.
+        if(!signaled_)signaled_=SUCCEEDED(queue_->Signal(fence_.Get(),1));
         auto value=fence_->GetCompletedValue();
         return signaled_&&value!=UINT64_MAX&&value>=1;
     }
