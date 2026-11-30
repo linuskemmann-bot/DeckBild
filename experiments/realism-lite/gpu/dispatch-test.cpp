@@ -61,9 +61,10 @@ int main(int argc,char** argv){try{
  auto output=c.image(W,H,VK_FORMAT_R16G16B16A16_SFLOAT,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
  auto rb=c.buffer(LW*LH*8,VK_BUFFER_USAGE_TRANSFER_DST_BIT);std::array<Buffer,5> results;for(auto& b:results)b=c.buffer(W*H*8,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
  auto S=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,I=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,B=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
- bool fast=std::getenv("DECKBILD_FAST_COMPOSITE")!=nullptr;
+ bool hybrid=std::getenv("DECKBILD_HYBRID_COMPOSITE")!=nullptr;
+ bool fast=hybrid||std::getenv("DECKBILD_FAST_COMPOSITE")!=nullptr;
  if(fast){for(auto format:{VK_FORMAT_R32G32B32A32_SFLOAT,VK_FORMAT_R16G16B16A16_SFLOAT}){VkFormatProperties fp{};vkGetPhysicalDeviceFormatProperties(c.gpu,format,&fp);if(!(fp.optimalTilingFeatures&VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))throw std::runtime_error("Fast mode requires linear filter support");}}
- auto infer=c.pipeline(build+"/local-infer.spv",{S,B,I},8),comp=c.pipeline(build+(fast?"/fast-composite.spv":"/guided-composite.spv"),{S,S,S,S,I},16);
+ auto infer=c.pipeline(build+"/local-infer.spv",{S,B,I},8),comp=c.pipeline(build+(hybrid?"/hybrid-composite.spv":fast?"/fast-composite.spv":"/guided-composite.spv"),{S,S,S,S,I},16);
  c.bindImage(infer,0,low);c.bindBuffer(infer,1,wb);c.bindImage(infer,2,residual,true);
  c.bindImage(comp,0,full);c.bindImage(comp,1,low,false,fast);c.bindImage(comp,2,residual,false,fast);c.bindImage(comp,3,mask);c.bindImage(comp,4,output,true);
  VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};VK(vkBeginCommandBuffer(c.cmd,&begin));
