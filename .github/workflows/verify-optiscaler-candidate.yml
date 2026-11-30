@@ -5,6 +5,7 @@ on:
     paths:
       - 'experiments/optiscaler-telemetry/verify_artifact.py'
       - '.github/workflows/verify-optiscaler-candidate.yml'
+      - 'experiments/optiscaler-telemetry/stage_library.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -12,7 +13,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,4 +24,18 @@ jobs:
         run: gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15412698502/zip > /tmp/optiscaler-candidate.zip
       - name: Validate artifact, provenance, source and PE architecture
         run: python3 experiments/optiscaler-telemetry/verify_artifact.py /tmp/optiscaler-candidate.zip /tmp/optiscaler-candidate
+      - name: Fetch and verify official OptiScaler support archive and DeckBild source
+        run: |
+          curl --fail --location --retry 2 --max-time 120 --output /tmp/optiscaler-stock.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/optiscaler-stock.7z' | sha256sum --check
+          curl --fail --location --retry 2 --max-time 60 --output /tmp/DeckBild-0.3.57.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.57/DeckBild-0.3.57.zip
+          echo 'de22b05403bf81600079cb4db6693d0906c0bb23fee6a9feed3e01540672dc79  /tmp/DeckBild-0.3.57.zip' | sha256sum --check
+          mkdir /tmp/optiscaler-stock
+          7z x -y -o/tmp/optiscaler-stock /tmp/optiscaler-stock.7z
+          find /tmp/optiscaler-stock -maxdepth 3 -iname OptiScaler.dll
+      - name: Exercise original DeckBild library staging and rollback in isolated fixture
+        run: |
+          mapfile -t roots < <(find /tmp/optiscaler-stock -type f -name OptiScaler.dll -printf '%h\n')
+          test "${#roots[@]}" -eq 1
+          python3 experiments/optiscaler-telemetry/stage_library.py /tmp/DeckBild-0.3.57.zip /tmp/optiscaler-stock.7z "${roots[0]}" /tmp/optiscaler-candidate.zip /tmp/deckbild-library-fixture
       # No release, no game installation, no user data.
