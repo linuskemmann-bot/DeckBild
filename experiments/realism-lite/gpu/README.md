@@ -13,3 +13,6 @@ Host integration contract:
 5. The half-float output cannot guarantee byte-exact bypass; host must bypass both passes to preserve original image when off. Reject mismatched resources before dispatch. Model v0.5.4 remains research-only; it is not trained on multiple realistic identities.
 
 Verified previous head-gate run 46337142961: identity full MAE .0072417315, ungated .0065069755, hard validity .0050349873, taper .0050286917. Background .0002872522 identity/hard/taper versus .0023356004 ungated. Foreground boundary .0319653628 identity, .0219499902 ungated/hard, .0215695878 taper. Same four held-out views of one identity; privileged Blender mask. No perceptual or GPU performance claim.
+
+## Verified compilation
+Run 46337417366 / job 141580862953 succeeded: both shaders compiled to Vulkan 1.1 SPIR-V and passed spirv-val; 4,096 CPU reference patches passed, max scalar/vector difference 9.04438e-8, max residual FP16 storage error 6.05136e-5. Exported 1500-byte model SHA-256 c34c3fb5255f8038b0f018574c0fbd1249ea3c120ed66637ce68d135c3ddd867. Artifact 15340197628 (7,831 bytes, 7-day retention). Compilation and CPU checks are not a GPU execution test. Next: standalone Vulkan dispatch harness, output parity and timings, then real AMD RDNA2 test. No stable release.
