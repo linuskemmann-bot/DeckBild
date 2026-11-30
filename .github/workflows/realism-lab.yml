@@ -41,20 +41,21 @@ jobs:
         run: |
           mkdir -p 'build/DeckBild Lab/dist'
           cp main.py worker.py gamescope_metrics.py telemetry.py hardware.py graphics.py render_bridge.py private_sync.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
+          cp -r adapter 'build/DeckBild Lab/'
           cp dist/index.js 'build/DeckBild Lab/dist/'
           git rev-parse HEAD > 'build/DeckBild Lab/COMMIT.txt'
           cd build
-          zip -qr DeckBild-Lab-0.3.0.zip 'DeckBild Lab'
-          unzip -t DeckBild-Lab-0.3.0.zip
-          unzip -Z1 DeckBild-Lab-0.3.0.zip | grep -Fx 'DeckBild Lab/hardware.py'
-          unzip -Z1 DeckBild-Lab-0.3.0.zip | grep -Fx 'DeckBild Lab/graphics.py'
-          unzip -Z1 DeckBild-Lab-0.3.0.zip | grep -Fx 'DeckBild Lab/render_bridge.py'
-          unzip -Z1 DeckBild-Lab-0.3.0.zip | grep -Fx 'DeckBild Lab/dist/index.js'
-          sha256sum DeckBild-Lab-0.3.0.zip > SHA256SUMS
+          zip -qr DeckBild-Lab-0.4.0.zip 'DeckBild Lab'
+          unzip -t DeckBild-Lab-0.4.0.zip
+          unzip -Z1 DeckBild-Lab-0.4.0.zip | grep -Fx 'DeckBild Lab/hardware.py'
+          unzip -Z1 DeckBild-Lab-0.4.0.zip | grep -Fx 'DeckBild Lab/graphics.py'
+          unzip -Z1 DeckBild-Lab-0.4.0.zip | grep -Fx 'DeckBild Lab/render_bridge.py'
+          unzip -Z1 DeckBild-Lab-0.4.0.zip | grep -Fx 'DeckBild Lab/dist/index.js'
+          sha256sum DeckBild-Lab-0.4.0.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckBild-Lab-0.3.0
+          name: DeckBild-Lab-0.4.0
           path: |
-            experiments/realism-lite/lab/build/DeckBild-Lab-0.3.0.zip
+            experiments/realism-lite/lab/build/DeckBild-Lab-0.4.0.zip
             experiments/realism-lite/lab/build/SHA256SUMS
           retention-days: 30
