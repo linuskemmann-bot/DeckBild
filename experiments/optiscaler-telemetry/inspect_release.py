@@ -27,8 +27,8 @@ def inspect_archive(path):
                 if not re.search(r'component|optiscaler|apply|rollback|restore|runtime|install|status|update|launch',name):continue
                 print(f"{f.filename}:{node.lineno}-{node.end_lineno}: {node.name}")
                 # Exact short context for design review; not an installation.
-                if re.search(r'optiscaler|component|runtime_status|apply_profile|restore_profile',name):
-                    print("\n".join(lines[node.lineno-1:min(node.end_lineno,node.lineno+119)]))
+                if (f.filename.endswith('/main.py') and name in ('_apply','apply','install','installed_versions','_library','_patcher','_runtime')) or (f.filename.endswith(('/application/library.py','/infrastructure/library_store.py','/domain/bundle.py','/application/patcher.py','/domain/version_placement.py')) and name in ('install','reinstall','_install','_patch','patch','_game_status','installed','resolve','version','load','validate','place')):
+                    print("\n".join(lines[node.lineno-1:node.end_lineno]))
     print("Release inspected; no game or release modifications.")
 
 if __name__=="__main__":inspect_archive(pathlib.Path(sys.argv[1]))
