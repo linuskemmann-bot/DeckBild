@@ -34,5 +34,6 @@ replace('if href.startswith(self.prefix):','if _repo_prefix_match(href, self.pre
 # Never reuse a previous 404 for an explicit source verification. Refresh the manifest.
 replace('raw = self.text(f"https://raw.githubusercontent.com/{repo}/{encoded}/{path}")','raw = self.text(f"https://raw.githubusercontent.com/{repo}/{encoded}/{path}", refresh=True)')
 replace('"_parsed_releases_v4:"','"_parsed_releases_v5:"')
+replace('if cached and now - cached["time"] < (60 if refresh else TTL):', 'if cached and not (refresh and cached.get("not_found")) and now - cached["time"] < (60 if refresh else TTL):')
 p.write_text(s)
-# Preserve upstream identity and version; build metadata distinguishes this unofficial patch.
+# Preserve upstream identity and version; this is an unofficial replacement build.
