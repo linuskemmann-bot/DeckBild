@@ -58,3 +58,17 @@ Held-out test normalized RGB-channel MAE (identity / old v0.5.1 / new v0.5.4):
 - Ground (18502): 0.02555619 / 0.02740550 / 0.02827842. Worse than both.
 Rare-region sample counts are small, and only synthetic ellipsoid scenes are used. No perceptual or identity-preservation claim. These are development results, not release acceptance. Do not tune on these test seeds.
 Network-only cost at 640x400: 92.16M MACs per image; at 320x200: 23.04M. 50% more model MACs than v0.5.1, excludes all reconstruction/dispatch costs. Low-resolution reconstruction for the new model not yet validated. No shader compile, hardware test or runtime/main-branch change. Next: diversify beyond analytic primitives, use licensed realistic character meshes and richer scene/material/lighting references; validate protection and GPU execution before claiming a DLSS5-like appearance.
+
+## Phase 0.6.0 — offline path-traced teacher preparation
+New render-blender-pair.py for Blender 4.2+, and validate-dataset.mjs for Node.js. Suitable source assets identified from official publisher pages:
+- Blender Studio Human Base Meshes 1.4.1 (CC0): https://www.blender.org/download/demo-files/ — realistic head geometry, not necessarily realistic textured skin.
+- Einar (CC-BY): https://studio.blender.org/characters/einar/v1/ — detailed realistic character, required credit "Einar Rig (CC-BY) Blender Foundation | studio.blender.org". Verify the exact CC-BY version and individual dependency licenses before use; no asset downloaded or redistributed.
+- Poly Haven (CC0): https://polyhaven.com/license — candidate materials, environment lighting and props.
+
+Prepare a trusted local .blend with one subject, camera, lighting and packed textures. Assign object pass indices manually if needed. Example for the CC0 base mesh:
+```sh
+blender --disable-autoexec -b prepared-head.blend --python-exit-code 1 --python render-blender-pair.py -- output/head-a head-a train --source-url https://www.blender.org/download/demo-files/ --license CC0-1.0 --credit "Blender Studio and community contributors"
+node validate-dataset.mjs --self-test
+node validate-dataset.mjs output/*/manifest.json
+```
+Renderer keeps geometry, camera, materials, lights, samples and random seed fixed, changes path transport bounce limits. Both input and target are scene-linear multilayer EXR, requested depth, normals, diffuse color and object indices; no view-transform conversion, no consumer-ready tensor preprocessing yet. It is an indirect-light teacher, not a perfect DLSS 5 imitation or a raster game renderer. Need additional paired examples of changed material/shadow fidelity and verified EXR geometry alignment. Use distinct subject assets across train/validation/test, not random crops of the same identity. Manifest records source credit/license, scene hash, dimensions, and per-file hashes. Validator rejects duplicate pairs, cross-split asset/scene leakage, invalid metadata, identical file hashes and missing splits. CLI also checks actual file hashes/sizes, but does not inspect EXR pixels or identify duplicates disguised by altered asset IDs. Eight in-memory metadata self-tests passed; file-integrity CLI and Blender render execution not tested. No assets or new trained weights published. Blender and bpy absent locally; pip installation failed because network DNS unavailable. Next gate: run renderer in an actual Blender environment, inspect paired EXR passes/visuals, collect multiple distinct subjects, convert to training tensors and train a new student. Main branch unchanged.
