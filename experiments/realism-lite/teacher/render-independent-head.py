@@ -27,20 +27,47 @@ def fetch(root):
     models=list(dst.rglob('*.obj'))+list(dst.rglob('*.OBJ'))
     if len(models)!=1:raise ValueError('expected one OBJ, got '+str(models))
     model=models[0]
-    # Refuse external references and require all material libraries to be local.
+    # Resolve archived exporter references only to unique files inside our extracted tree.
+    # Never open an absolute path or a path outside the extraction directory.
+    import re
+    def resolve_local(owner,raw,extensions):
+        raw=raw.strip().strip('"').replace(chr(92),'/')
+        name=PurePosixPath(raw).name
+        if not name or Path(name).suffix.lower() not in extensions:raise ValueError('unsupported reference: '+raw)
+        rel=PurePosixPath(raw)
+        direct=owner.parent.joinpath(*rel.parts)
+        if not rel.is_absolute() and '..' not in rel.parts and ':' not in raw and direct.is_file() and direct.resolve().is_relative_to(dst.resolve()):return direct
+        matches=[p for p in dst.rglob('*') if p.is_file() and p.name.casefold()==name.casefold()]
+        if len(matches)==1:return matches[0]
+        # Some official exporters rename the material library when packaging.
+        if extensions=={'.mtl'}:
+            candidates=[p for p in dst.rglob('*') if p.is_file() and p.suffix.lower()=='.mtl']
+            if len(candidates)==1:return candidates[0]
+        raise ValueError('unresolved or ambiguous local reference: '+raw+' candidates='+str([str(p.relative_to(dst)) for p in matches]))
+    original_hashes={str(p.relative_to(dst)):hashlib.sha256(p.read_bytes()).hexdigest() for p in dst.rglob('*') if p.is_file()}
+    repairs=[]
+    def rewrite(owner,kind,raw,extensions):
+        import os
+        target=resolve_local(owner,raw,extensions)
+        rel=os.path.relpath(target,owner.parent).replace(chr(92),'/')
+        repairs.append({'owner':str(owner.relative_to(dst)),'directive':kind,'original':raw,'resolved':str(target.relative_to(dst))})
+        return kind+' '+rel
+    obj_lines=[]
     for line in model.read_text(errors='replace').splitlines():
-        if line.startswith('mtllib '):
-            rel=PurePosixPath(line[7:].strip())
-            if rel.is_absolute() or '..' in rel.parts or '\\' in str(rel) or not (model.parent/str(rel)).is_file():raise ValueError('unsafe or missing material library')
+        if line.lstrip().startswith('mtllib '):line=rewrite(model,'mtllib',line.lstrip()[7:],{'.mtl'})
+        obj_lines.append(line)
+    model.write_text('\n'.join(obj_lines)+'\n')
     for mtl in dst.rglob('*'):
         if mtl.suffix.lower()!='.mtl':continue
+        lines=[]
         for line in mtl.read_text(errors='replace').splitlines():
-            tokens=line.strip().split()
+            tokens=line.strip().split(maxsplit=1)
             if tokens and (tokens[0].lower().startswith('map_') or tokens[0].lower() in ('bump','disp','decal','refl')):
-                # Official archive expected to use simple relative texture names.
-                rel=PurePosixPath(' '.join(tokens[1:]))
-                if rel.is_absolute() or '..' in rel.parts or '\\' in str(rel) or not (mtl.parent/str(rel)).is_file():raise ValueError('unsafe or unsupported texture reference: '+line)
-    manifest={'url':URL,'source':SOURCE,'license':'CC-BY-4.0','credit':CREDIT,'archive_sha256':hashlib.sha256(data).hexdigest(),'archive_bytes':len(data),'files':{str(p.relative_to(dst)):hashlib.sha256(p.read_bytes()).hexdigest() for p in dst.rglob('*') if p.is_file()}}
+                if len(tokens)!=2 or tokens[1].startswith('-'):raise ValueError('unsupported material options: '+line)
+                line=rewrite(mtl,tokens[0],tokens[1],{'.jpg','.jpeg','.png','.tif','.tiff','.bmp'})
+            lines.append(line)
+        mtl.write_text('\n'.join(lines)+'\n')
+    manifest={'url':URL,'source':SOURCE,'license':'CC-BY-4.0','credit':CREDIT,'archive_sha256':hashlib.sha256(data).hexdigest(),'archive_bytes':len(data),'original_files':original_hashes,'reference_repairs':repairs,'normalized_files':{str(p.relative_to(dst)):hashlib.sha256(p.read_bytes()).hexdigest() for p in dst.rglob('*') if p.is_file()}}
     (root/'source-provenance.json').write_text(json.dumps(manifest,indent=2))
     return model
 def look(obj,target):
