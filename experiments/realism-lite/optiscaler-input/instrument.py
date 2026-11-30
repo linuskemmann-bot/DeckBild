@@ -18,6 +18,30 @@ def instrument(src):
     if src.count(INCLUDE)!=1 or src.count(ANCHOR)!=1 or 'RealismInput' in src:
         raise ValueError('unexpected upstream layout')
     return src.replace(INCLUDE,INCLUDE+'\n#include "RealismInput.h"',1).replace(ANCHOR,HOOK,1)
+
+def replace_once(src,anchor,replacement):
+    if src.count(anchor)!=1:raise ValueError('unexpected host layout: '+anchor)
+    return src.replace(anchor,replacement,1)
+
+def instrument_common(src):
+    src=replace_once(src,'#include "NVNGX_Parameter.h"','#include "NVNGX_Parameter.h"\n#include "RealismHost.h"')
+    anchor='        evalResult = deviceContext->feature->Evaluate(InCmdList, InParameters);'
+    return replace_once(src,anchor,anchor+'''
+        if (evalResult)
+            RealismHost::ObserveScene(InParameters, [](const char* msg) { LOG_INFO("DeckBild Realism host: {}", msg); });''')
+
+def instrument_present(src):
+    src=replace_once(src,'#include "wrapped_swapchain.h"','#include "wrapped_swapchain.h"\n#include "../inputs/RealismHost.h"')
+    anchor='    auto fg = State::Instance().currentFG;\n    if (willPresent && fg != nullptr)'
+    return replace_once(src,anchor,'''    auto fg = State::Instance().currentFG;
+    if (willPresent && isCurrent)
+        RealismHost::ObservePresent(pSwapChain, cq, isD3D11 ? device : nullptr,
+            State::Instance().isHdrActive,
+            State::Instance().activeFgOutput != FGOutput::NoFG,
+            fg != nullptr && fg->IsActive(), pPresentParameters != nullptr,
+            Flags, [](const char* msg) { LOG_INFO("DeckBild Realism host: {}", msg); });
+    if (willPresent && fg != nullptr)''')
+
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('checkout',type=pathlib.Path);a=p.parse_args()
     root=a.checkout.resolve()
@@ -25,7 +49,14 @@ if __name__=='__main__':
     if git('rev-parse','HEAD')!=PIN or git('status','--porcelain'):raise SystemExit('wrong or dirty checkout')
     src=root/'OptiScaler/inputs/FfxApi_Dx12.cpp';header=src.with_name('RealismInput.h')
     if header.exists():raise SystemExit('already instrumented')
-    new=instrument(src.read_text(encoding='utf-8-sig'))
-    header.write_bytes(pathlib.Path(__file__).with_name('RealismInput.h').read_bytes())
-    src.write_text(new,encoding='utf-8')
-    print('Exact FFX hook patched for read-only inspection; no game injection or GPU commands.')
+    common=src.with_name('NVNGX_DLSS_Dx12.cpp')
+    present=root/'OptiScaler/wrapped/wrapped_swapchain.cpp'
+    host=src.with_name('RealismHost.h')
+    if host.exists():raise SystemExit('host already instrumented')
+    changes={src:instrument(src.read_text(encoding='utf-8-sig')),
+             common:instrument_common(common.read_text(encoding='utf-8-sig')),
+             present:instrument_present(present.read_text(encoding='utf-8-sig'))}
+    for path in (header,host):
+        path.write_bytes(pathlib.Path(__file__).with_name(path.name).read_bytes())
+    for path,content in changes.items():path.write_text(content,encoding='utf-8')
+    print('Pinned FFX, common scene and native presentation observation entry points patched. No GPU commands or game installation.')

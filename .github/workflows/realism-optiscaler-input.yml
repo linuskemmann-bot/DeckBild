@@ -26,7 +26,7 @@ jobs:
           python-version: '3.11'
       - run: python experiments/realism-lite/optiscaler-input/instrument.py upstream
       - uses: microsoft/setup-msbuild@v2
-      - name: Compile exact upstream with read-only resource adapter
+      - name: Compile exact upstream with common scene and native presentation adapters
         working-directory: upstream
         run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
       - name: Verify binary exists (not published or installed)

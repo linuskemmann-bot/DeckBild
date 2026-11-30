@@ -68,3 +68,12 @@ Pinned upstream: optiscaler/OptiScaler@90d9568d576d93ebb2d6c1c207596d21e9900651.
   Avoid additional hooks or DLL installation unless necessary and approved.
 - Native-only WARP and FFX test builds matched all 56 readback images
   (GitHub Actions run 46523348453). This does not prove game integration.
+
+## Shared-host entry points
+The source patch now inserts a common scene observation after successful
+OptiScaler-managed DX12 evaluation (irrespective of output backend), and a
+presentation observation inside existing LocalPresent for current DX11/DX12
+swapchains. Both are opt-in, read-only, throttled and use the same host.
+No missing scene call proves native rendering; no FG state proves that all
+presented images are native. The full model remains disabled until verified
+scene color, geometry, UI protection and GPU lifetime are available.
