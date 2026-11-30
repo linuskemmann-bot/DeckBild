@@ -40,12 +40,14 @@ jobs:
       - name: Assemble separate non-root plugin ZIP
         run: |
           mkdir -p 'build/DeckBild Lab/dist'
-          cp main.py worker.py gamescope_metrics.py telemetry.py private_sync.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
+          cp main.py worker.py gamescope_metrics.py telemetry.py hardware.py private_sync.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
           cp dist/index.js 'build/DeckBild Lab/dist/'
           git rev-parse HEAD > 'build/DeckBild Lab/COMMIT.txt'
           cd build
           zip -qr DeckBild-Lab-0.2.0.zip 'DeckBild Lab'
           unzip -t DeckBild-Lab-0.2.0.zip
+          unzip -Z1 DeckBild-Lab-0.2.0.zip | grep -Fx 'DeckBild Lab/hardware.py'
+          unzip -Z1 DeckBild-Lab-0.2.0.zip | grep -Fx 'DeckBild Lab/dist/index.js'
           sha256sum DeckBild-Lab-0.2.0.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
