@@ -28,3 +28,18 @@ Reproduce with node train-student.mjs new-output.json (refuses overwrite). Froze
 Files reconstruct-v052.mjs and reconstruction-v052.json. Frozen v0.5.1 weights, no retraining. Render at 192x120; area-average RGB into full/half/quarter linear-resolution grids, infer bounded RGB residuals, reconstruct via bilinear or color-guided 4-neighbor weighting, add to original full-resolution RGB. Guided weights use squared sRGB distance and a low-weight confidence gate. No geometry input required for guided path. Oracle masks known background and is diagnostic only.
 Independent scene seeds 201–204 (validation) and 301–306 (test), disjoint from v0.5.1. Same limited synthetic scene family. Test mean scene MAE (off/native/half bilinear/half guided/quarter bilinear/quarter guided): 0.02539745 / 0.01478110 / 0.01355367 / 0.01339065 / 0.01726805 / 0.01687278. Edge MAE off/native/half guided/quarter guided: 0.05920136 / 0.04623843 / 0.04214892 / 0.03953780. Background error remains 0.00647275 at half guided; unchanged baseline is zero. Half guided best overall in both splits; quarter guided best edge MAE among tested non-oracle variants but higher overall error. Native inference uses smaller relative receptive field than training (96x60), so half beating native is not evidence that lower resolution is intrinsically superior. No tuning on test seeds. 
 For 1280x800, half resolution 640x400 requires 61.44M model MACs vs 245.76M native; quarter 320x200 requires 15.36M. Reconstruction overhead and actual GPU timings excluded. Tests on small CPU images only; no full 800p or game quality claim. Next: diversify scene family (including face-like geometry), implement confidence/background preservation and actual GPU pipeline. No runtime, HDR, temporal, or main-branch change.
+
+## Phase 0.5.3 — cross-family character transfer test (failed)
+New files render-faces.mjs, evaluate-faces.mjs, face-transfer-v053.json. Original stylized ellipsoid busts with labeled facial regions, hair, eyes, iris, brow, cheeks, nose, jaw, lips, neck and clothing. Seeded camera, geometry proportions, skin-color proxy and light variation; same analytic teacher lighting as earlier. These are geometric test fixtures, not realistic humans, skin scattering, or DLSS 5 reference images.
+Ran frozen v0.5.1 RGB model without retraining on 8 new bust scenes (501–508, 96x80), 61,440 pixels, including 9,067 partial-light-visibility pixels. Shape/range/normal/depth assertions passed. Overall normalized channel MAE: unchanged 0.01684551; student 0.02237404 (+32.8%). Region metrics:
+- eye (211 pixels): 0.05703554 -> 0.18066561
+- iris (64): 0.01668774 -> 0.17191557
+- hair (1974): 0.00847068 -> 0.06364860
+- face (1327): 0.04581676 -> 0.06531590
+- cheek (1122): 0.03452472 -> 0.02233570
+- nose (416): 0.03104693 -> 0.02801821
+- jaw (1003): 0.04779147 -> 0.03060818
+- clothing (5080+ pixels; exact count in JSON): 0.02864978 -> 0.01911401
+- background (24469): 0 -> 0.01050033
+These are numerical errors, not perceptual ratings. Some facial regions have very few pixels (lips only 14), so do not generalize. The old model fails the cross-family test and must not be presented as a character enhancement. Geometry is unchanged by the render generator, but that is not proof of perceptual identity preservation after inference.
+Next: train on diverse paired scenes with protected-region losses, more varied materials and independent fresh scene seeds; include eye/iris and background regressions as release gates. Use these observed failures as development diagnostics, not untouched future test data. Consider higher-quality licensed character meshes for subsequent reference rendering. No new student weights trained, no GPU execution, no runtime or main-branch changes.
