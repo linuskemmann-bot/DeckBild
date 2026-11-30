@@ -1,0 +1,79 @@
+name: Build and publish DeckBild 0.3.59 launcher hotfix
+on:
+  push:
+    branches: [experimental/optiscaler-telemetry]
+    paths: ['.github/workflows/publish-launcher-hotfix.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  hotfix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7ccdd678e092fdaffe43a88ba1416201f5d62397
+          persist-credentials: false
+      - name: Download exact previous release and apply launcher-only hotfix
+        run: |
+          curl -fL --retry 2 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.58/DeckBild-0.3.58.zip
+          echo '926df2b762210b721a255d555007d1184d78319d99f83b6f3571e1275037f591  /tmp/base.zip' | sha256sum -c
+          python3 - <<'PY'
+          import json,zipfile,ast
+          from pathlib import Path
+          launcher=Path('experiments/optiscaler-telemetry/deckbild_telemetry_install.py').read_bytes()
+          ast.parse(launcher)
+          assert b'args=[str(python)' in launcher and b'args=[sys.executable' not in launcher
+          with zipfile.ZipFile('/tmp/base.zip') as src,zipfile.ZipFile('/tmp/DeckBild-0.3.59.zip','w',zipfile.ZIP_DEFLATED) as dst:
+              assert src.testzip() is None
+              changed=set()
+              for i in src.infolist():
+                  data=src.read(i)
+                  if i.filename=='DeckBild/py_modules/deckbild_telemetry_install.py':
+                      assert b'args=[sys.executable' in data
+                      data=launcher;changed.add(i.filename)
+                  elif i.filename=='DeckBild/package.json':
+                      p=json.loads(data);assert p['version']=='0.3.58'
+                      p['version']='0.3.59';data=(json.dumps(p,indent=2)+'\n').encode();changed.add(i.filename)
+                  dst.writestr(i,data)
+              assert len(changed)==2
+          with zipfile.ZipFile('/tmp/DeckBild-0.3.59.zip') as z:
+              assert z.testzip() is None
+              z.extractall('/tmp/hotfix')
+          PY
+      - name: Regression test frozen Decky executable and child environment
+        run: |
+          PYTHONPATH=/tmp/hotfix/DeckBild/py_modules /usr/bin/python3 - <<'PY'
+          from unittest.mock import patch
+          from types import SimpleNamespace
+          import os,pwd,sys,json
+          import deckbild_telemetry_install as launcher
+          user=pwd.getpwuid(os.getuid())
+          assert user.pw_uid!=0
+          ok=SimpleNamespace(returncode=0,stdout=json.dumps({'state':'installed','version':launcher.ID}))
+          with patch.object(sys,'executable','/home/deck/homebrew/services/PluginLoader'),patch.object(launcher.subprocess,'run',return_value=ok) as run:
+              assert launcher.ensure(user.pw_dir,user.pw_name)==launcher.ID
+              args,kwargs=run.call_args
+              assert args[0][0]=='/usr/bin/python3'
+              assert args[0][-1]=='install'
+              assert kwargs['env']=={'HOME':user.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'}
+              assert kwargs['timeout']==180
+          # Actual system interpreter must execute script rather than Decky.
+          import subprocess
+          result=subprocess.run(['/usr/bin/python3','-E','-s','/tmp/hotfix/DeckBild/py_modules/deckbild_telemetry_install.py','install'],capture_output=True,text=True,env={'HOME':user.pw_dir,'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'})
+          assert result.returncode==1
+          data=json.loads(result.stdout)
+          assert data['state']=='error'
+          print('Frozen executable regression passed; actual child returns controlled failure without a Steam library.')
+          PY
+          node --check /tmp/hotfix/DeckBild/dist/index.js
+          cd /tmp
+          sha256sum DeckBild-0.3.59.zip > SHA256SUMS
+      - name: Publish launcher-only hotfix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: linuskemmann-bot/DeckBild
+        run: |
+          if gh release view v0.3.59 >/dev/null 2>&1; then exit 0; fi
+          gh release create v0.3.59 /tmp/DeckBild-0.3.59.zip /tmp/SHA256SUMS --target 7ccdd678e092fdaffe43a88ba1416201f5d62397 --latest --title "DeckBild 0.3.59 RC – Launcher-Hotfix" --notes "Korrigiert den Installationsaufruf des Grafikdaten-Tests: System-Python statt sys.executable, das in Deckys PyInstaller-Laufzeit auf PluginLoader zeigen kann. Automatisierter Regressionstest bestanden; tatsächliche Ursache des gemeldeten Gaming-Mode-Neustarts noch nicht durch Gerätelogs bestätigt. Keine weiteren Grafikänderungen. Lab 0.4.10 unverändert. Experimentell; Spiel vollständig beenden. OptiScaler-Quellcode und Lizenz: https://github.com/linuskemmann-bot/DeckBild/releases/tag/v0.3.58-telemetry-test"
