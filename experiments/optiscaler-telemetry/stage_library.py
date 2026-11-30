@@ -67,23 +67,22 @@ def test_stage(release_source, upstream_archive, upstream_files, candidate_archi
     original=digest(stable_binary,128*1024*1024)
     if original==DLL_SHA:raise ValueError("expected separate original DLL")
 
-    # Stage the candidate separately before explicit registration in the disposable store.
-    candidate_stage=output/"experimental-component"
-    candidate_stage.mkdir()
-    copy_tree(store.version_dir(stable.id)/"files",candidate_stage/"files")
-    target=candidate_stage/"files"/"OptiScaler.dll"
-    shutil.copyfile(verified/"OptiScaler.dll",target)
-    if digest(target,128*1024*1024)!=DLL_SHA:raise ValueError("staged hash mismatch")
-    if digest(stable_binary,128*1024*1024)!=original:raise ValueError("original modified")
-    if library.missing_files(required,LibraryStore.files_in(candidate_stage/"files")):
-        raise ValueError("incomplete staged component")
-    experimental=library.Installed(ID,"telemetry","0.9.5","20261116","0.9",
-        "https://github.com/linuskemmann-bot/DeckBild-Lab/actions/runs/46491614092",DLL_SHA,"fixture")
-    (candidate_stage/"entry.json").write_text(json.dumps(library.entry_json(experimental)),encoding="utf-8")
-    if store.installed()!=[stable]:raise ValueError("stable library changed")
-    if select_opti_entry([experimental,stable],"292030","fsr4","xefg")!=stable:
+    from install_component import install,manifest,installed_entry
+    expected=manifest(upstream_files)
+    (output/"support-manifest.json").write_text(json.dumps(expected,sort_keys=True),encoding="utf-8")
+    try:
+        install(store,verified/"OptiScaler.dll",expected,confirmed=False)
+    except ValueError:pass
+    else:raise ValueError("unconfirmed installation permitted")
+    if os.geteuid()==0:raise ValueError("integration must run as non-root user")
+    result=install(store,verified/"OptiScaler.dll",expected,confirmed=True)
+    if result["state"]!="installed":raise ValueError("installer failed")
+    if install(store,verified/"OptiScaler.dll",expected,confirmed=True)["state"]!="already_installed":
+        raise ValueError("installer not idempotent")
+    experimental=installed_entry()
+    if select_opti_entry(library.newest_first(store.installed()),"292030","fsr4","xefg")!=stable:
         raise ValueError("experimental component selected by default")
-    if select_opti_entry([experimental,stable],"292030","fsr4","xefg",ID)!=experimental:
+    if select_opti_entry(library.newest_first(store.installed()),"292030","fsr4","xefg",ID)!=experimental:
         raise ValueError("explicit selection failed")
     # Register in the disposable fixture using the actual patched source, not a mocked entry.
     from deckyscaler.application.patcher import Patcher
@@ -100,7 +99,6 @@ def test_stage(release_source, upstream_archive, upstream_files, candidate_archi
     # Register with the real library transaction and new explicit domain policy.
     if library.parse_entry(library.entry_json(experimental))!=experimental:
         raise ValueError("experimental entry rejected")
-    store.commit(candidate_stage,experimental)
     if set(e.id for e in store.installed())!={stable.id,ID}:raise ValueError("registration failed")
     steam_game=marker.SteamGame("292030","Fixture Witcher 3","%command%")
     require_success(p.patch_directory(game,"dxgi.dll",version_id=stable.id,steam_game=steam_game))
