@@ -78,6 +78,6 @@ def main():
         bpy.ops.file.pack_all()
         bpy.ops.wm.save_as_mainfile(filepath=str(root/('view-%d.blend'%i)))
         script=Path(__file__).with_name('render-blender-pair.py')
-        sys.argv=[str(script),'--',str(out/('view-%d'%i)),'infinite-head-scan','train','--source-url',SOURCE,'--license','CC-BY-3.0','--credit',CREDIT,'--width','256','--height','160','--samples','64']
+        sys.argv=[str(script),'--',str(out/('view-%d'%i)),'infinite-head-scan','train','--source-url',SOURCE,'--license','CC-BY-3.0','--credit',CREDIT,'--width','256','--height','160','--samples','64','--appearance-teacher']
         runpy.run_path(str(script),run_name='__main__')
 if __name__=='__main__':main()
