@@ -1,0 +1,72 @@
+name: Build Direct Updater compatibility fix R2
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths: ['tools/direct-updater-fix2.py','tools/test-direct-updater-fix2.py','.github/workflows/publish-direct-updater-fix2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: direct-updater-fix-r2
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Obtain and verify previous published compatibility build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p /tmp/ddu && cd /tmp/ddu
+          gh release download direct-updater-fix-0.2.6
+          sha256sum -c SHA256SUMS
+      - name: Patch binary and corresponding AGPL source
+        run: python tools/direct-updater-fix2.py
+      - name: Test actual staging gate, previous fix, and real release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PYTHONPATH: /tmp/ddu/installed/decky-direct-updater
+        run: |
+          export DDU_LIVE_ASSET="$(gh api repos/$GH_REPO/releases/tags/v0.3.62 --jq '.assets[] | select(.name=="DeckBild-0.3.62.zip") | {browser_download_url,size,digest}')"
+          test -n "$DDU_LIVE_ASSET"
+          python tools/test-direct-updater-fix2.py
+          cd /tmp/ddu/out
+          sha256sum *.zip *.tar.gz *.patch *.py > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: direct-updater-fix-r2
+          path: /tmp/ddu/out/
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: direct-updater-fix-r2
+          path: release
+      - name: Publish tested separate unofficial prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          if gh release view direct-updater-fix-0.2.6-r2 >/dev/null 2>&1; then
+            echo "Release already exists"
+            exit 0
+          fi
+          gh release create direct-updater-fix-0.2.6-r2 * --target "$GITHUB_SHA" --prerelease --title "Unofficial Decky Direct Updater 0.2.6 compatibility fix R2" --notes "Separate unofficial Direct Updater build (not DeckBild). Extends the previous HTML metadata fix to the actual download staging gate. Only owner/repository case is normalized; HTTPS, route, host, digest and package validation remain. Regression tests and live staging of DeckBild 0.3.62 passed. Install the ZIP over Direct Updater using Decky developer ZIP installation; underlying plugin identity and version remain 0.2.6. AGPL-3.0 corresponding source and patch included. Real Steam Deck installation still requires verification."
