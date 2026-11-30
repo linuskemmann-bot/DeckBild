@@ -7,24 +7,37 @@ LIMIT=100
 class Store:
     def __init__(self,path):
         self.path=Path(path);self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
-        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={}
+        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None
     def focus(self,app):
         if not isinstance(app,int) or isinstance(app,bool) or not 0<=app<=0xffffffff: return
         if app==769:app=0
         if self.active and self.active['app_id']==app:return
         self.finish('focus_changed')
         if app:
-            self.active={'schema':2,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'baseline_no_effect','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
-            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={}
+            self.active={'schema':3,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'baseline_no_effect','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
+            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None
     def ingest(self,data):
         if not isinstance(data,dict):return
         kind=data.get('kind')
         if kind=='focus':self.focus(data.get('app'));return
         if kind=='error':self.error=data.get('code') if data.get('code') in ('gamescope_unavailable','gamescope_disconnected') else 'worker_error';return
         if not self.active or data.get('app')!=self.active['app_id']:return
-        if kind not in ('sample','hardware','heartbeat'):return
+        if kind not in ('sample','hardware','heartbeat','graphics','image_stats','graphics_error'):return
         if time.monotonic()-self.started>=600:
             app=self.active['app_id'];self.finish('interval_complete');self.focus(app)
+        if kind=='graphics':
+            display=data.get('display')
+            if isinstance(display,dict) and display:self.display=display
+            packet=data.get('bridge')
+            if isinstance(packet,dict) and (not self.bridge_samples or packet['frame_id']!=self.bridge_samples[-1]['data']['frame_id']):
+                self.bridge_samples.append({'offset_s':int(time.monotonic()-self.started),'data':packet})
+            return
+        if kind=='image_stats':
+            if isinstance(data.get('stats'),dict):
+                self.images.append({'offset_s':int(time.monotonic()-self.started),'data':data['stats']});self.graphics_error=None;self.checkpoint()
+            return
+        if kind=='graphics_error':
+            self.graphics_error=data.get('code');return
         if kind=='hardware':
             self.add_hardware(data.get('metrics'))
             if time.monotonic()-self.last>=15:self.checkpoint()
@@ -56,6 +69,8 @@ class Store:
             self.markers.append({'offset_s':int(time.monotonic()-self.started),'kind':kind})
             self.checkpoint();return True
         return False
+    def graphics_status(self):
+        return {'display':self.display,'image_samples':len(self.images),'bridge_samples':len(self.bridge_samples),'error':self.graphics_error}
     def report(self):
         if not self.active:return None
         a=self.active;n=a['sample_count'];out={k:v for k,v in a.items() if k not in ('sum_ms','histogram_ms')}
@@ -70,6 +85,7 @@ class Store:
         out['hardware']={k:{'n':v[0],'mean':round(v[1]/v[0],3),'min':v[2],'max':v[3]} for k,v in self.hw.items()}
         out['windows']=[{'offset_s':w['offset_s'],'n':w['n'],'mean_ms':round(w['sum_ms']/w['n'],3) if w['n'] else None,'over50':w['over50'],'hardware':{k:round(v[1]/v[0],3) for k,v in w['hw'].items()}} for w in [*self.windows,*([self.window] if self.window else [])]]
         out['markers']=list(self.markers)
+        out['graphics']={k:v for k,v in {'display':self.display,'image_samples':list(self.images),'adapter_samples':list(self.bridge_samples),'capture_error':self.graphics_error}.items() if v}
         out['source']='gamescope_app_performance_stats';out['limits']='presentation samples; not proven native FPS or complete per-frame capture; no shader active'
         return out
     def checkpoint(self):
@@ -84,7 +100,7 @@ class Store:
     def finish(self,reason):
         if self.active:
             self.active['status']=reason;self.checkpoint();self.saved+=1;self.active=None
-        self.recent.clear();self.latest_hw={}
+        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None
     def export(self,limit=20):
         records=[]
         for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:max(1,min(100,limit))]:
