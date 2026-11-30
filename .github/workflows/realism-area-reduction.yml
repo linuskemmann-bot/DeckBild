@@ -1,0 +1,39 @@
+name: Realism arbitrary native-size input validation
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-area-reduction.yml','experiments/realism-lite/gpu/downsample-area*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/gpu
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools spirv-tools libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers
+          python -m pip install numpy
+          mkdir -p build/cases
+          for shader in downsample-area local-infer; do
+            glslangValidator -V --target-env vulkan1.1 "$shader.comp" -o "build/$shader.spv"
+            spirv-val --target-env vulkan1.1 "build/$shader.spv"
+          done
+          python export-reference.py ../teacher/student-v054.json --output build/model-v054.bin
+          g++ -std=c++17 -O2 downsample-area-test.cpp -lvulkan -o build/area-test
+          ICD="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$ICD"
+          VK_ICD_FILENAMES="$ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation build/area-test build build/cases 2>&1 | tee build/area.log
+          if grep -Ei 'validation error|VUID-|UNASSIGNED-' build/area.log; then exit 1; fi
+          grep -Fx 'area_cases_dispatched=8' build/area.log
+          python downsample-area-verify.py build/cases
