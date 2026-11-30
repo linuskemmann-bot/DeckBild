@@ -1,0 +1,26 @@
+name: Verify exact OptiScaler CI candidate
+on:
+  push:
+    branches: [experimental/optiscaler-telemetry]
+    paths:
+      - 'experiments/optiscaler-telemetry/verify_artifact.py'
+      - '.github/workflows/verify-optiscaler-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful artifact from public Lab repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15412698502/zip > /tmp/optiscaler-candidate.zip
+      - name: Validate artifact, provenance, source and PE architecture
+        run: python3 experiments/optiscaler-telemetry/verify_artifact.py /tmp/optiscaler-candidate.zip /tmp/optiscaler-candidate
+      # No release, no game installation, no user data.
