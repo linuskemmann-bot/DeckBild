@@ -84,10 +84,10 @@ class Store:
     def finish(self,reason):
         if self.active:
             self.active['status']=reason;self.checkpoint();self.saved+=1;self.active=None
-        self.recent.clear()
-    def export(self):
+        self.recent.clear();self.latest_hw={}
+    def export(self,limit=20):
         records=[]
-        for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:20]:
+        for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:max(1,min(100,limit))]:
             try:
                 if not file.is_symlink() and file.stat().st_size<=65536:records.append(json.loads(file.read_text()))
             except (OSError,ValueError):pass
