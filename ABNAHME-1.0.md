@@ -23,3 +23,7 @@
 3. **Dokumentation und Paket:** Die bestehende ZIP-Dokumentation mit diesem aktuellen Befund abgleichen und bekannte Grenzen benennen. Vollständige installierbare 1.0-ZIP, Offline-Regressionen, Updater-Annahme, GitHub-Release-Asset und tatsächlichen Download mit SHA-256 prüfen.
 
 33 Kombinationen oder viele Spiele erneut zu starten ist keine Bedingung. Wenn ein Test nicht durchgeführt wurde, bleibt die entsprechende Aussage in 1.0 ausdrücklich unbestätigt. Alle Verfahren für jedes Spiel zu garantieren wäre technisch falsch: Für OptiScaler/HelixSR muss das Spiel einen passenden Upscaling-Eingang bereitstellen; externe MAKO-/LSFG-VK-Frame-Generation hat andere Voraussetzungen. Siehe [Funktionsblatt](FUNKTIONSBLATT.md).
+
+## Nachtrag – zentraler Updateweg (30.11.2026)
+
+Nutzer bestätigt Direct Updater zeigt DeckBild 0.3.57 als „Aktuell“. Manifest auf main und inoffizieller Direct-Updater-Kompatibilitätsfix ermöglichen die Quellenprüfung. Dies ist eine bestätigte Anzeige/Quellenprüfung, keine neu ausgeführte DeckBild-Installation über diesen Weg. Der übrige 1.0-Abnahmestand bleibt unverändert. Das separate DeckBild Lab 0.4.1 wurde laut Nutzer über Direct Updater erfolgreich aktualisiert.
