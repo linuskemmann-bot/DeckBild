@@ -1,0 +1,58 @@
+name: Publish pinned DeckBild telemetry test prerelease
+on:
+  push:
+    branches: [experimental/optiscaler-telemetry]
+    paths: ['.github/workflows/publish-telemetry-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-telemetry-test
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch and verify exact successful DeckBild and Lab artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15420760419/zip > /tmp/deck.zip
+          echo 'f372a99bbcf6e20de984a3b89b3226dbc72bbbdb7f28a6742305eca2941586c5  /tmp/deck.zip' | sha256sum --check
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15418710664/zip > /tmp/lab.zip
+          echo '974c740c7cb7353ef7cf57aa394f9f8b8699fa8af0d715cf89d8a7d5f704c0de  /tmp/lab.zip' | sha256sum --check
+          mkdir /tmp/deck /tmp/lab
+          unzip -q /tmp/deck.zip -d /tmp/deck
+          unzip -q /tmp/lab.zip -d /tmp/lab
+          (cd /tmp/deck && sha256sum -c SHA256SUMS)
+          (cd /tmp/lab && sha256sum -c SHA256SUMS)
+          test -f /tmp/deck/DeckBild-0.3.58-telemetry-test.zip
+          test -f /tmp/deck/OptiScaler-corresponding-source.zip
+          test -f /tmp/deck/OptiScaler-LICENSE.txt
+          test -f /tmp/lab/DeckBild-Lab-0.4.9.zip
+          cp /tmp/lab/DeckBild-Lab-0.4.9.zip /tmp/deck/DeckBild-Lab-0.4.9-telemetry-test.zip
+          (cd /tmp/deck && sha256sum DeckBild-0.3.58-telemetry-test.zip DeckBild-Lab-0.4.9-telemetry-test.zip OptiScaler-corresponding-source.zip OptiScaler-LICENSE.txt > SHA256SUMS)
+      - name: Publish explicitly separate experimental release with source and license
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: linuskemmann-bot/DeckBild
+        run: |
+          tag=v0.3.58-telemetry-test
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Test release already exists; refusing overwrite."
+            exit 0
+          fi
+          cat > /tmp/notes.md <<'EOF'
+          **Experimentelles Testpaket — kein reguläres Update.**
+          
+          Enthält die geprüfte DeckBild-0.3.58-Telemetry-Test-ZIP und die dazugehörige experimentelle DeckBild-Lab-0.4.9-ZIP. Die normale Version 0.3.57 bleibt unverändert. Lab-Testpaket trägt intern weiterhin 0.4.9.
+          
+          Nur für The Witcher 3 DX12 mit FSR 4 und optional XeFG. Die originale OptiScaler-Version 0.9.5 muss über DeckBild installiert sein. Spiel vollständig schließen. Im Testbuild FSR 4 und optional XeFG wählen, dann „Grafikdaten-Test anwenden“. In Lab die Grafikdaten aktivieren. Normales „Anwenden“ stellt die reguläre Bibliothek wieder her. Kein ReShade erforderlich.
+          
+          Automatisierte Paket-, Integritäts-, Installations- und isolierte Rückbautests bestanden. Steam-Deck-Praxistest und tatsächliche Renderdaten noch ausstehend; keine Leistungs- oder Bildqualitätsgarantie. Keine Realism-Grafikänderung enthalten.
+          
+          Die modifizierte OptiScaler-DLL ist GPLv3; entsprechender Quellcode, Lizenz und Prüfsummen liegen bei. Kein automatischer Wechsel aus dem stabilen Updatekanal beabsichtigt.
+          EOF
+          gh release create "$tag" /tmp/deck/DeckBild-0.3.58-telemetry-test.zip /tmp/deck/DeckBild-Lab-0.4.9-telemetry-test.zip /tmp/deck/OptiScaler-corresponding-source.zip /tmp/deck/OptiScaler-LICENSE.txt /tmp/deck/SHA256SUMS --target 4adc5ab48232c783f105c2089f62fcea97d70c9b --prerelease --latest=false --title "DeckBild 0.3.58 Telemetry-Test" --notes-file /tmp/notes.md
