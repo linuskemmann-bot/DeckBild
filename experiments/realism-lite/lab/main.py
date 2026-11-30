@@ -13,6 +13,10 @@ class Plugin:
         self.sync=GitHubSync(Path(decky.DECKY_SETTINGS_DIR)/'private-upload.json')
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False
         self.synced=set();self.sync_task=asyncio.create_task(self._sync_loop())
+        self.pref=Path(decky.DECKY_SETTINGS_DIR)/'recording-enabled.json'
+        try: enabled=json.loads(self.pref.read_text()) is True
+        except (OSError,ValueError):enabled=False
+        if enabled:await self.set_recording(True)
     async def _sync_loop(self):
         while not self.closing:
             await asyncio.sleep(30)
@@ -20,9 +24,9 @@ class Plugin:
             async with self.sync_lock:
                 if not self.sync.config():continue
                 try:
-                    reports=json.loads(self.store.export())['reports']
+                    reports=json.loads(self.store.export(limit=100))['reports']
                     for report in reports:
-                        if report.get('status')=='recording' or not report.get('sample_count') or report.get('session_id') in self.synced:continue
+                        if report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware')) or report.get('session_id') in self.synced:continue
                         if await asyncio.to_thread(self.sync.upload,report):
                             self.synced.add(report['session_id']);self.sync_count+=1;self.sync_error=None
                         break
@@ -70,9 +74,14 @@ class Plugin:
                 try:p.kill()
                 except ProcessLookupError:pass
                 await p.wait()
-    async def set_recording(self,enabled:bool):
+    async def set_recording(self,enabled:bool,persist=True):
         if not isinstance(enabled,bool):raise ValueError('boolean required')
         async with self.lock:
+            if persist:
+                self.pref.parent.mkdir(parents=True,exist_ok=True)
+                tmp=self.pref.with_suffix('.tmp');fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+                with os.fdopen(fd,'w') as f:json.dump(enabled,f)
+                os.replace(tmp,self.pref)
             if enabled and not self.enabled:
                 self.enabled=True;self.store.error=None;self.task=asyncio.create_task(self._collect())
             elif not enabled:
@@ -85,11 +94,13 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error}
+        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'hardware':self.store.latest_hw}
+    async def mark_issue(self,kind:str):
+        return self.store.mark(kind)
     async def export_reports(self):
         self.store.checkpoint();return self.store.export()
     async def _unload(self):
-        if hasattr(self,'lock'):await self.set_recording(False)
+        if hasattr(self,'lock'):await self.set_recording(False,persist=False)
         if hasattr(self,'sync_lock'):
             self.closing=True
             async with self.sync_lock:pass
@@ -99,3 +110,4 @@ class Plugin:
     async def _uninstall(self):
         # Remove authorization, keep local reports.
         if hasattr(self,'sync'):self.sync.disable()
+        if hasattr(self,'pref'):self.pref.unlink(missing_ok=True)
