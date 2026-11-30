@@ -6,7 +6,7 @@ import argparse,ast,hashlib,json,shutil,stat,zipfile
 from pathlib import Path
 from activate_component import apply as apply_overlay,replace_once
 from instrument_selection import instrument,EXPECTED
-from install_component import DLL_SHA,ID
+from activate_component import DLL_SHA,ID
 
 HERE=Path(__file__).resolve().parent
 VERSION="0.3.58"
