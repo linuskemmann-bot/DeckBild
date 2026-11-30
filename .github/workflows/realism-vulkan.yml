@@ -71,6 +71,7 @@ jobs:
         run: |
           node temporal-reference.mjs --self-test
           node temporal-sequence-test.mjs
+          node input-capability.mjs --self-test
       - name: Execute temporal residual Vulkan safety tests
         run: |
           g++ -std=c++17 -O2 temporal-test.cpp -lvulkan -o build/temporal-test
