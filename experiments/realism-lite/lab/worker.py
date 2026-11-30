@@ -1,5 +1,5 @@
 """Isolated Gamescope client. No graphics injection, no changes to game or Steam settings."""
-import json, math, sys, time, os, subprocess, tempfile
+import json, math, sys, time, os, subprocess, tempfile, signal
 from pathlib import Path
 from gamescope_metrics import GamescopeMetricsReader
 from hardware import Hardware
@@ -16,7 +16,9 @@ def main():
     def cleanup_capture():
         nonlocal capture_proc,capture_dir
         if capture_proc:
-            if capture_proc.poll() is None:capture_proc.kill()
+            if capture_proc.poll() is None:
+                try:os.killpg(capture_proc.pid,signal.SIGKILL)
+                except ProcessLookupError:pass
             capture_proc.communicate();capture_proc=None
         if capture_dir:capture_dir.cleanup();capture_dir=None
     try:
@@ -60,7 +62,7 @@ def main():
                             if runtime.stat().st_uid!=os.getuid() or runtime.stat().st_mode&0o077:raise OSError()
                             capture_dir=tempfile.TemporaryDirectory(prefix='deckbild-lab-',dir=runtime)
                             capture_app=app;capture_deadline=now+18
-                            capture_proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('graphics.py')),str(app),capture_dir.name],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+                            capture_proc=subprocess.Popen([sys.executable,str(Path(__file__).with_name('graphics.py')),str(app),capture_dir.name],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True)
                         except OSError:
                             cleanup_capture();emit(kind='graphics_error',app=app,code='capture_runtime_unavailable')
             if capture_proc:
@@ -89,4 +91,7 @@ def main():
     finally:
         cleanup_capture()
         if reader:reader.close()
-if __name__=='__main__':main()
+if __name__=='__main__':
+    def stop(signum,frame):raise SystemExit(0)
+    signal.signal(signal.SIGTERM,stop)
+    main()
