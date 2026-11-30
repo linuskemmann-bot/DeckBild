@@ -4,6 +4,8 @@
 #pragma once
 #include "RealismInput.h"
 #include "realism-kernel/pipeline-factory.h"
+#include "realism-kernel/shadow-job.h"
+#include <mutex>
 #include <NVNGX_Parameter.h>
 #include <d3d11.h>
 #include <dxgi1_4.h>
@@ -28,6 +30,57 @@ void CheckKernel(ID3D12Device* device,Log log) noexcept {
     } catch(...) {
         try{log("kernel=initialization_failed status=bypass");}catch(...){}
     }
+}
+// One explicitly authorized SDR diagnostic per process. No game output is
+// replaced. No native-frame or HUD assertions are inferred from Present.
+// Lifetime is deliberately process-bound; pending work is never destructed
+// on a signal failure. This exceptional state disables further attempts.
+struct ShadowState {
+    std::mutex lock;
+    bool attempted=false;
+    IDXGISwapChain* owner=nullptr; // identity only; never dereferenced
+    std::unique_ptr<realism::ShadowJob> job;
+};
+inline ShadowState& Shadow(){static auto* state=new ShadowState;return *state;}
+inline bool ShadowOptIn() noexcept {
+    char f[8]={};
+    return RealismInput::Enabled()&&GetEnvironmentVariableA("DECKBILD_REALISM_SHADOW_SDR",f,8)==1&&f[0]=='1';
+}
+inline bool RetireShadow() noexcept {
+    auto& s=Shadow();std::scoped_lock lock(s.lock);
+    if(!s.job)return true;
+    if(!s.job->Poll())return false;
+    s.job.reset();s.owner=nullptr;return true;
+}
+template<class Log>
+void TryShadow(IDXGISwapChain* sc,ID3D12CommandQueue* queue,ID3D12Resource* buffer,
+               bool hdr,bool fgConfigured,bool fgActive,bool partial,UINT flags,Log log) noexcept {
+    if(!ShadowOptIn()||!sc||!queue||!buffer||hdr||fgConfigured||fgActive||partial||flags!=0)return;
+    auto d=buffer->GetDesc();
+    // Explicit user SDR confirmation is required in addition to UNORM and
+    // absence of declared HDR. This is diagnostic only, never scene eligibility.
+    if(d.Format!=DXGI_FORMAT_R8G8B8A8_UNORM&&d.Format!=DXGI_FORMAT_B8G8R8A8_UNORM)return;
+    if(!realism::ShadowRecord::Supported(d))return;
+    auto& s=Shadow();std::unique_lock<std::mutex> lock(s.lock,std::try_to_lock);
+    if(!lock.owns_lock()||s.attempted)return;
+    s.attempted=true;s.owner=sc;
+    try{
+        s.job=std::make_unique<realism::ShadowJob>(queue,buffer);
+        // DXGI requires the current backbuffer in PRESENT before ordinary
+        // Present; original queue and source must have already been checked.
+        if(!s.job->Submit(true,true)){s.job.reset();s.owner=nullptr;log("shadow=rejected");return;}
+        log(s.job->Signaled()?"shadow=submitted output=unchanged":"shadow=signal_failed output=unchanged");
+    }catch(...){
+        if(s.job&&!s.job->Submitted()){s.job.reset();s.owner=nullptr;}
+        try{log("shadow=failed output=unchanged");}catch(...){}
+    }
+}
+template<class Log>
+void PollShadow(Log log) noexcept {
+    auto& s=Shadow();std::unique_lock<std::mutex> lock(s.lock,std::try_to_lock);
+    if(!lock.owns_lock()||!s.job||!s.job->Poll())return;
+    bool ok=s.job->CompletedNormally();s.job.reset();s.owner=nullptr;
+    try{log(ok?"shadow=completed output=unchanged":"shadow=device_removed");}catch(...){}
 }
 template<class Params,class Log>
 void ObserveScene(Params* parameters,Log log) noexcept {
@@ -54,7 +107,9 @@ void ObserveScene(Params* parameters,Log log) noexcept {
 template<class Log>
 void ObservePresent(IDXGISwapChain* sc,ID3D12CommandQueue* queue,ID3D11Device* dx11,
                     bool hdrDeclared,bool fgConfigured,bool fgActive,bool partial,UINT flags,Log log) noexcept {
-    if(!RealismInput::Enabled()||!sc||(flags&DXGI_PRESENT_TEST)||!Due(lastPresent))return;
+    if(!RealismInput::Enabled()||!sc||(flags&DXGI_PRESENT_TEST))return;
+    if(ShadowOptIn())PollShadow(log);
+    if(!Due(lastPresent))return;
     ComPtr<IDXGISwapChain3> sc3;
     if(FAILED(sc->QueryInterface(IID_PPV_ARGS(&sc3))))return;
     const UINT index=sc3->GetCurrentBackBufferIndex();
@@ -72,7 +127,10 @@ void ObservePresent(IDXGISwapChain* sc,ID3D12CommandQueue* queue,ID3D11Device* d
         sameDevice=SUCCEEDED(queue->GetDevice(IID_PPV_ARGS(&qdev)))&&
                    SUCCEEDED(buffer->GetDevice(IID_PPV_ARGS(&bdev)))&&
                    SUCCEEDED(qdev.As(&a))&&SUCCEEDED(bdev.As(&b))&&a.Get()==b.Get();
-        if(sameDevice&&directQueue)CheckKernel(qdev.Get(),log);
+        if(sameDevice&&directQueue){
+            CheckKernel(qdev.Get(),log);
+            TryShadow(sc,queue,buffer.Get(),hdrDeclared,fgConfigured,fgActive,partial,flags,log);
+        }
     }else if(dx11){
         api="d3d11";
         ComPtr<ID3D11Texture2D> buffer;

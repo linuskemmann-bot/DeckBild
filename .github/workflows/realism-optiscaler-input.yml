@@ -2,7 +2,7 @@ name: Realism OptiScaler input compatibility
 on:
   push:
     branches: [experimental/realism-lite]
-    paths: ['.github/workflows/realism-optiscaler-input.yml','experiments/realism-lite/optiscaler-input/**']
+    paths: ['.github/workflows/realism-optiscaler-input.yml','experiments/realism-lite/optiscaler-input/**','experiments/realism-lite/d3d12/**']
   workflow_dispatch:
 permissions:
   contents: read

@@ -15,6 +15,7 @@
 #include <memory>
 #include "pipeline-factory.h"
 #include "shadow-record.h"
+#include "shadow-job.h"
 #ifdef REALISM_NATIVE_ONLY
 #include "frame-runtime.h"
 #else
@@ -263,6 +264,14 @@ struct Test{
     D3D12_RANGE noneWritten{0,0};unchanged.buf->Unmap(0,&noneWritten);
     if(!identical)throw std::runtime_error("shadow modified source texture");
     save(sl,prefix+"-shadow-low.f16");save(sr,prefix+"-shadow-raw.f16");save(unchanged,prefix+"-shadow-source.f32");
+    // Real host-style queue submission, no output consumption or readback.
+    realism::ShadowJob job(queue.Get(),src.Get());
+    if(job.Submit(false,true)||job.Submit(true,false))throw std::runtime_error("unverified queue job accepted");
+    if(!job.Submit(true,true)||!job.Signaled()||job.Submit(true,true))throw std::runtime_error("shadow job submission");
+    // Test harness only: wait via our own marker on the same queue.
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));finish();
+    if(!job.Poll()||!job.CompletedNormally())throw std::runtime_error("shadow job completion");
+    std::cout<<"shadow_queue_job_verified=1\n";
     std::cout<<"shadow_dispatch_verified=1\n";
   }
  }

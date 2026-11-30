@@ -33,14 +33,24 @@ def instrument_common(src):
 def instrument_present(src):
     src=replace_once(src,'#include "wrapped_swapchain.h"','#include "wrapped_swapchain.h"\n#include "../inputs/RealismHost.h"')
     anchor='    auto fg = State::Instance().currentFG;\n    if (willPresent && fg != nullptr)'
-    return replace_once(src,anchor,'''    auto fg = State::Instance().currentFG;
+    src=replace_once(src,anchor,'''    auto fg = State::Instance().currentFG;
     if (willPresent && isCurrent)
         RealismHost::ObservePresent(pSwapChain, cq, isD3D11 ? device : nullptr,
             State::Instance().isHdrActive,
-            State::Instance().activeFgOutput != FGOutput::NoFG,
+            State::Instance().activeFgOutput != FGOutput::NoFG || Config::Instance()->FGEnabled.value_or_default(),
             fg != nullptr && fg->IsActive(), pPresentParameters != nullptr,
             Flags, [](const char* msg) { LOG_INFO("DeckBild Realism host: {}", msg); });
     if (willPresent && fg != nullptr)''')
+    # Existing wait also covers earlier shadow work on the same queue.
+    # Do not release a live resource on timeout; failed resize can be retried.
+    for marker in ('HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers(',
+                   'HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers1('):
+        start=src.index(marker)
+        end=src.index('    WaitForGPUIdle(_device);',start)+len('    WaitForGPUIdle(_device);')
+        src=src[:end]+'\n    if (RealismHost::ShadowOptIn()) RealismHost::RetireShadow();'+src[end:]
+    marker='            const bool isCurrent = IsCurrentSwapchain(this);'
+    src=replace_once(src,marker,marker+'\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
+    return src
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('checkout',type=pathlib.Path);a=p.parse_args()
@@ -59,11 +69,11 @@ if __name__=='__main__':
     kernel=src.parent/'realism-kernel'
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
-    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h')}
+    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h')}
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     kernel.mkdir()
     for name,data in kernel_files.items():(kernel/name).write_bytes(data)
     for path in (header,host):
         path.write_bytes(pathlib.Path(__file__).with_name(path.name).read_bytes())
     for path,content in changes.items():path.write_text(content,encoding='utf-8')
-    print('Pinned FFX, common scene and native presentation observation entry points patched. No GPU commands or game installation.')
+    print('Pinned FFX, common scene and native presentation observation entry points patched. GPU shadow diagnostic default off; no game installation.')
