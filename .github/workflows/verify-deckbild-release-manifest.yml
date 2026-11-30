@@ -1,0 +1,26 @@
+name: Verify DeckBild release manifest
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/verify-deckbild-release-manifest.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read exact published plugin manifest
+        run: |
+          curl --fail --location --silent --show-error --max-time 60 https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.57/DeckBild-0.3.57.zip -o /tmp/deckbild.zip
+          echo 'de22b05403bf81600079cb4db6693d0906c0bb23fee6a9feed3e01540672dc79  /tmp/deckbild.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,json,base64
+          with zipfile.ZipFile('/tmp/deckbild.zip') as z:
+              names=[n for n in z.namelist() if n.rstrip('/').split('/')[-1]=='plugin.json']
+              assert len(names)==1,names
+              data=z.read(names[0])
+              assert json.loads(data)['name']=='DeckBild'
+              print('MANIFEST_BASE64='+base64.b64encode(data).decode())
+              print('MANIFEST_JSON='+json.dumps(json.loads(data),ensure_ascii=True))
+          PY
