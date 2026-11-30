@@ -1,0 +1,42 @@
+#version 450
+// Conservative geometry reduction for the existing temporal-image pass.
+// Source: host-verified linear current/expected-previous view depth, and
+// current-to-previous motion in native pixel units. No semantics inferred.
+// Invalid or mixed geometry -> zero, which rejects history without changing
+// the current spatial residual. Do not bind a raw FSR depth/motion pair here.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D nativeGeometry;
+layout(rgba32f,set=0,binding=1) uniform writeonly image2D reducedGeometry;
+layout(push_constant) uniform Settings {uint confirmed;uint reset;uint reserved;} cfg;
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),size=imageSize(reducedGeometry),full=textureSize(nativeGeometry,0);
+    if(any(greaterThanEqual(p,size)))return;
+    if(cfg.confirmed!=1u||cfg.reset!=0u||cfg.reserved!=0u||
+       any(lessThan(full,size))||any(greaterThan(full,size*4))||any(greaterThan(full,ivec2(16384)))){
+        imageStore(reducedGeometry,p,vec4(0));return;
+    }
+    ivec2 lo=p*full,hi=(p+1)*full,begin=lo/size,end=(hi+size-1)/size;
+    vec2 motionScale=vec2(size)/vec2(full);
+    vec4 sum=vec4(0),vmin=vec4(1e30),vmax=vec4(-1e30);
+    float mass=0.0;
+    for(int y=begin.y;y<end.y;y++)for(int x=begin.x;x<end.x;x++){
+        ivec2 q=ivec2(x,y);
+        ivec2 overlap=min(hi,(q+1)*size)-max(lo,q*size);
+        if(any(lessThanEqual(overlap,ivec2(0))))continue;
+        vec4 g=texelFetch(nativeGeometry,q,0);
+        if(any(isnan(g))||any(isinf(g))||g.x<=0.0||g.y<=0.0||
+           max(g.x,g.y)>1e8||any(greaterThan(abs(g.zw),vec2(full)*2.0))){
+            imageStore(reducedGeometry,p,vec4(0));return;
+        }
+        g.zw*=motionScale;
+        float weight=float(overlap.x)*float(overlap.y);
+        sum+=g*weight;mass+=weight;vmin=min(vmin,g);vmax=max(vmax,g);
+    }
+    // Never blend across depth or motion discontinuities. Thresholds are
+    // conservative experimental gates, not measured game-specific tuning.
+    if(mass<=0.0||any(greaterThan(vmax.xy-vmin.xy,max(vec2(.02),.015*vmin.xy)))||
+       any(greaterThan(vmax.zw-vmin.zw,vec2(.5)))){
+        imageStore(reducedGeometry,p,vec4(0));return;
+    }
+    imageStore(reducedGeometry,p,sum/mass);
+}
