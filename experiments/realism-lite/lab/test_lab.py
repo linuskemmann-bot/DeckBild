@@ -125,4 +125,17 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             c=FakeSync(Path(t)/'cfg.json');c.configure('owner/repo','token-123456789012345')
             self.assertTrue(c.upload({'session_id':'d'*32,'status':'interval_complete','sample_count':0,'graphics':{'display':{'hdr_supported':True}}}))
+    def test_adapter_resource_catalog(self):
+        row={'width':1280,'height':800,'format_id':41,'usage_bits':16,'created':2}
+        packet={'schema':1,'app_id':42,'unix':100,'frame_id':4,'producer':'reshade_metadata','output_hdr_encoding':True,'depth_candidate_bound':True,'depth_candidate_width':1280,'resource_catalog':[dict(row,secret='drop'),dict(row,created=-1)]}
+        accepted=valid_packet(packet,42,100)
+        self.assertEqual(accepted['resource_catalog'],[row])
+        self.assertTrue(accepted['output_hdr_encoding']);self.assertNotIn('hdr_active',accepted);self.assertNotIn('buffers',accepted)
+        with tempfile.TemporaryDirectory() as t:
+            s=Store(t);s.focus(42)
+            s.ingest({'kind':'graphics','app':42,'bridge':accepted})
+            s.ingest({'kind':'graphics','app':42,'bridge':dict(accepted,frame_id=5)})
+            g=s.report()['graphics'];self.assertEqual(g['resource_catalog'],[row]);self.assertEqual(len(g['adapter_samples']),2)
+            self.assertNotIn('resource_catalog',g['adapter_samples'][0]['data'])
+            s.focus(43);self.assertEqual(s.graphics_status()['catalog_count'],0)
 if __name__=='__main__':unittest.main()
