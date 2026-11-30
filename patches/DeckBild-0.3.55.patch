@@ -1,0 +1,118 @@
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# DeckBild 0.3.54 – Release Candidate 6
++# DeckBild 0.3.55 – Release Candidate 7
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
++
++## Release Candidate 0.3.55
++
++Die Startseite zeigt die Laufzeitsignale jetzt als kompakte Statuszeilen mit farbigen Punkten und dem Zeitpunkt der letzten erfolgreichen Prüfung. Grün bei „Modul erkannt“ bestätigt den zum Spielprozess zugeordneten DLL-Einstieg, nicht den tatsächlich ausgegebenen Upscaler oder erzeugte Zwischenbilder. Für OptiScaler-FG bleibt „Zwischenbilder nicht gemessen“ sichtbar; fehlende getrennte FPS werden nicht als Schätzung angezeigt. Die Prüfung läuft bei sichtbarem Spielpanel weiterhin ungefähr alle vier Sekunden und wird bei verborgenem Fenster ausgesetzt. Auf dem Steam Deck OLED wurden in Witcher 3 mit OptiScaler 0.9.5 FSR 3.1.6 und FSR 2.2.1 jeweils im laufenden Spiel angezeigt; das XeFG-Feld „Active“ war bei beiden markiert. Die Anzahl tatsächlich generierter oder ausgegebener Bilder wurde nicht gemessen.
+ 
+ ## Release Candidate 0.3.54
+ 
+@@ -60,7 +64,7 @@
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.54.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.55.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+--- a/RELEASE-ABNAHME.md
++++ b/RELEASE-ABNAHME.md
+@@ -1,4 +1,6 @@
+-# DeckBild 0.3.54 – RC6 / Abnahme vor 1.0
++# DeckBild 0.3.55 – RC7 / Abnahme vor 1.0
++
++**Witcher 3, gezielte Hardwareprüfung:** Nach dem Profilwechsel zeigt OptiScaler 0.9.5 im laufenden Spiel FSR 3.1.6 beziehungsweise FSR 2.2.1 als Upscaler an. Bei beiden Durchläufen ist XeFG im OptiScaler-Menü als „Active“ markiert. Das bestätigt die beiden Upscaler-Auswahlen und die XeFG-Aktivierung im Menü; tatsächlich generierte FPS wurden nicht gemessen. Die DeckBild-Startseite zeigte vorher ausschließlich lange Modultexte. RC7 ergänzt sichtbare Statuspunkte und die Zeit der letzten erfolgreichen Prozessprüfung, ohne eine ungemessene Bildausgabe als bestätigt darzustellen. Darstellung und dynamische Aktualisierung auf dem Gerät stehen aus.
+ 
+ **Witcher 3, offener Laufzeitbefund:** Auf dem Steam Deck OLED (DX12, GE-Proton 10-32) wiederholte sich der Einbruch am westlichen von zwei Monsternestern westlich von Benkelheim. Er trat nach Nutzerangabe auch nach dem Wechsel auf Spielstandard und Frame Generation Aus auf. CD PROJEKT RED hat den Eingang des Fehlerberichts mit Karten- und Leistungsfotos bestätigt. Der genaue Auslöser bleibt offen. Der Befund blockiert die Veröffentlichung der separat geprüften Konfigurationskorrektur als RC6 nicht. Die Hardwareabnahme und Freigabe für 1.0 stehen aus.
+ 
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -246,9 +246,14 @@
+ .dbx-main .dbx-game-card .dbx-choice-trigger{font-size:17px;font-weight:650}
+ .dbx-main .dbx-game-state{color:#c4d5d6;margin:8px 0 0;font-size:12px;overflow-wrap:anywhere}
+ .dbx-main .dbx-summary h3{font:inherit;font-size:16px;font-weight:650;color:#f6f8fa;margin:0 0 7px}
+-.dbx-main .dbx-summary-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:6px;padding:5px 0;border-top:1px solid #42515d;font-size:12px;overflow-wrap:anywhere}
+-.dbx-main .dbx-summary-row span:first-child{color:#abb5bf}
+-.dbx-main .dbx-summary-row span:last-child{color:#eaf3f3}
++.dbx-main .dbx-summary-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
++.dbx-main .dbx-summary-check{color:#abb5bf;font-size:10px;white-space:nowrap}
++.dbx-main .dbx-summary-row{display:flex;align-items:center;gap:9px;padding:8px 0;border-top:1px solid #42515d;font-size:13px;min-width:0}
++.dbx-main .dbx-summary-row .dbx-live-dot{width:10px;height:10px;align-self:center}
++.dbx-main .dbx-summary-row.dbx-state-configured .dbx-live-dot{background:#dbc39d;box-shadow:0 0 0 2px #655740}
++.dbx-main .dbx-summary-value{min-width:0;overflow-wrap:anywhere}
++.dbx-main .dbx-summary-value strong{display:block;color:#f6f8fa;font-weight:650}
++.dbx-main .dbx-summary-value small{display:block;color:#abb5bf;font-size:11px}
+ .dbx-main .dbx-summary-foot{color:#abb5bf;font-size:11px;margin:8px 0 0}
+ .dbx-main .dbx-btn button,.dbx-main .dbx-btn [role=button]{min-height:44px;background:#293642;border-color:#52616e}
+ .dbx-main .dbx-btn-primary button,.dbx-main .dbx-btn-primary [role=button]{background:#a6d1c1;color:#172c29;border-color:#c3e0d4}
+@@ -375,17 +380,39 @@
+   );
+ }
+ function summaryCard(live, profile, ready) {
+-  const signal = (key) => live?.signals?.[key]?.text ||
+-    (live?.kind === "unknown" ? "Prüfung nicht verfügbar" : "Wird geprüft …");
++  const row = (key, title) => {
++    const signal = live?.signals?.[key];
++    const state = signal?.state || "unverified";
++    const status = state === "active" ? "Aktivität gemeldet" :
++      state === "loaded" ? "Modul erkannt" :
++      state === "configured" ? "OptiScaler erkannt" :
++      state === "off" ? "Aus" :
++      state === "game" ? "Spieleinstellung" :
++      state === "idle" ? "Spiel nicht aktiv" :
++      live?.kind === "unknown" ? "Prüfung nicht verfügbar" : "Nicht bestätigt";
++    const detail = state === "active" ? "Bildausgabe nicht gemessen" :
++      state === "loaded" ? "Ausgabe im Spiel prüfen" :
++      state === "configured" ? "Zwischenbilder nicht gemessen" :
++      state === "off" ? "DeckBild-FG nicht angefordert" :
++      state === "game" ? "Spielinterne Ausgabe unbekannt" :
++      state === "idle" ? "Prüfung beim Spielstart" :
++      signal?.text || "Wird geprüft …";
++    return h("div", { className: "dbx-summary-row dbx-state-" + state, key, "aria-label": `${title}: ${status}. ${detail}` },
++      h("i", { className: "dbx-live-dot", "aria-hidden": true }),
++      h("span", { className: "dbx-summary-value" }, h("strong", null, `${title} · ${status}`), h("small", null, detail)));
++  };
+   const measured = (value) => Number.isFinite(value) ? `${value} FPS` : "Nicht messbar";
+   return h("section", { className: "dbx-summary", "aria-label": "Live-Diagnose" },
+-    h("h3", null, glyph("details", 17), " Live-Diagnose"),
+-    h("div", { className: "dbx-summary-row" }, h("span", null, "Upscaling"), h("span", null, signal("upscaling"))),
+-    h("div", { className: "dbx-summary-row" }, h("span", null, "Frame Generation"), h("span", null, signal("frame_generation"))),
+-    ready && profile.phase === "done" && h("p", { className: "dbx-summary-foot" },
+-      Number.isFinite(live?.fps?.native) || Number.isFinite(live?.fps?.output)
+-        ? `Gemessen: nativ ${measured(live?.fps?.native)} · Ausgabe ${measured(live?.fps?.output)}`
+-        : "Native und Ausgabe-FPS derzeit nicht verlässlich messbar."));
++    h("div", { className: "dbx-summary-head" },
++      h("h3", null, glyph("details", 17), " Live-Diagnose"),
++      h("span", { className: "dbx-summary-check" }, live?.checkedAt ?
++        `Geprüft ${new Date(live.checkedAt).toLocaleTimeString("de-DE")}` : "Wird geprüft …")),
++    row("upscaling", "Upscaling"),
++    row("frame_generation", "Frame Generation"),
++    ready && profile.phase === "done" &&
++      (Number.isFinite(live?.fps?.native) || Number.isFinite(live?.fps?.output)) &&
++      h("p", { className: "dbx-summary-foot" },
++        `Gemessen: nativ ${measured(live?.fps?.native)} · Ausgabe ${measured(live?.fps?.output)}`));
+ }
+ function modelCard(model, busy, build, cancel, refresh) {
+   const message = model.ready
+@@ -711,7 +738,7 @@
+       pending = true;
+       try {
+         const result = await rpc.runtime(id);
+-        if (alive) setLive((old) => JSON.stringify(old) === JSON.stringify(result) ? old : result);
++        if (alive) setLive({ ...result, checkedAt: Date.now() });
+       } catch {
+         if (alive) setLive((old) => old?.kind === "unknown" ? old : { kind: "unknown", label: "Laufzeitstatus derzeit nicht verfügbar." });
+       } finally {
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.54","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.55","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
