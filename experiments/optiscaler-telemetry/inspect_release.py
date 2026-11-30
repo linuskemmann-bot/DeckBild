@@ -25,6 +25,19 @@ def inspect_archive(path):
             full="DeckBild/"+name
             print("=== "+full+" ===")
             print(z.read(full).decode("utf-8-sig"))
+        print("\nFrontend callsites and backend operation contracts:")
+        js=z.read("DeckBild/dist/index.js").decode("utf-8-sig")
+        for key in ('"apply"','"installed_versions"','"remove_component"','"Anwenden"','"fsr4"','"finish"'):
+            matches=list(re.finditer(re.escape(key),js))
+            print("FRONTEND",key,"matches",len(matches))
+            for m in matches[:5]:
+                print(js[max(0,m.start()-350):m.end()+350])
+        main=z.read("DeckBild/main.py").decode("utf-8-sig")
+        main_lines=main.splitlines()
+        for node in ast.walk(ast.parse(main)):
+            if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name in ('_run','_game','_transition_preflight','_patcher','_library','_reset','_finish','remove_component','_remove_component','_read','_file'):
+                print("BACKEND",node.name)
+                print("\n".join(main_lines[node.lineno-1:node.end_lineno]))
         print("\nRelevant integration points:")
         for f in z.infolist():
             if not f.filename.endswith(".py") or f.file_size>MAX_SOURCE or "/tests/" in f.filename:continue
