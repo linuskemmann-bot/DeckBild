@@ -34,7 +34,7 @@ struct Test{
   ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV;ranges[1].NumDescriptors=1;
   D3D12_ROOT_PARAMETER params[3]{};
   for(int i=0;i<2;i++){params[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[i].DescriptorTable.NumDescriptorRanges=1;params[i].DescriptorTable.pDescriptorRanges=&ranges[i];params[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;}
-  params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[2].Constants.Num32BitValues=3;params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+  params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[2].Constants.Num32BitValues=4;params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
   D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=params;
   ComPtr<ID3DBlob> sig,err;OK(D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));OK(dev->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&root)));
   area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");
@@ -43,7 +43,7 @@ struct Test{
  }
  ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path){
   ComPtr<ID3DBlob> shader,err;
-  HRESULT hr=D3DCompileFromFile(path,nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shader,&err);
+  HRESULT hr=D3DCompileFromFile(path,nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|((GetEnvironmentVariableW(L"DECKBILD_D3D12_DEBUG_SHADER",nullptr,0)>0)?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL3),0,&shader,&err);
   if(err)std::cerr.write((char*)err->GetBufferPointer(),err->GetBufferSize());check(hr,"D3DCompileFromFile");
   D3D12_COMPUTE_PIPELINE_STATE_DESC p{};p.pRootSignature=root.Get();p.CS={shader->GetBufferPointer(),shader->GetBufferSize()};
   ComPtr<ID3D12PipelineState> ps;OK(dev->CreateComputePipelineState(&p,IID_PPV_ARGS(&ps)));return ps;
@@ -78,7 +78,7 @@ struct Test{
  void weightsSrv(Res r,UINT n){D3D12_SHADER_RESOURCE_VIEW_DESC d{};d.Format=DXGI_FORMAT_UNKNOWN;d.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;d.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;d.Buffer.NumElements=375;d.Buffer.StructureByteStride=4;dev->CreateShaderResourceView(r.Get(),&d,cpu(n));}
  void uav(Res r,UINT n){D3D12_UNORDERED_ACCESS_VIEW_DESC d{};d.Format=r->GetDesc().Format;d.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;dev->CreateUnorderedAccessView(r.Get(),nullptr,&d,cpu(n));}
  void dispatch(ID3D12PipelineState* p,UINT n,UINT w,UINT h,UINT enabled,UINT sdr){
-  cmd->SetPipelineState(p);cmd->SetComputeRootDescriptorTable(0,gpu(n));cmd->SetComputeRootDescriptorTable(1,gpu(n+2));UINT settings[]={enabled,sdr,0};cmd->SetComputeRoot32BitConstants(2,3,settings,0);cmd->Dispatch((w+7)/8,(h+7)/8,1);
+  cmd->SetPipelineState(p);cmd->SetComputeRootDescriptorTable(0,gpu(n));cmd->SetComputeRootDescriptorTable(1,gpu(n+2));UINT settings[]={enabled,sdr,0,0};cmd->SetComputeRoot32BitConstants(2,4,settings,0);cmd->Dispatch((w+7)/8,(h+7)/8,1);
  }
  void finish(){
   OK(cmd->Close());ID3D12CommandList* list[]={cmd.Get()};queue->ExecuteCommandLists(1,list);OK(queue->Signal(fence.Get(),++signal));

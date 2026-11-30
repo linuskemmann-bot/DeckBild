@@ -13,7 +13,9 @@ def weights_axis(n,m):
 for k,(lw,lh) in enumerate([(9,7),(5,4),(5,4),(5,4),(4,4),(5,4)]):
     low=np.fromfile(root/f'case{k}-low.f16',dtype='<f2').reshape(lh,lw,4).astype('f4')
     raw=np.fromfile(root/f'case{k}-raw.f16',dtype='<f2').reshape(lh,lw,4).astype('f4')
-    assert np.isfinite(low).all() and np.isfinite(raw).all()
+    for name,value in [('low',low),('raw',raw)]:
+        if not np.isfinite(value).all():
+            bad=np.argwhere(~np.isfinite(value));raise AssertionError(f'case={k} stage={name} nonfinite_count={len(bad)} first={bad[:6].tolist()} pixel={value[tuple(bad[0][:2])].tolist()}')
     if 2<=k<=4:
         np.testing.assert_array_equal(low,np.broadcast_to([-1,-1,-1,0],low.shape))
         np.testing.assert_array_equal(raw,0)

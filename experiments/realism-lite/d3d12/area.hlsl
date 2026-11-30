@@ -4,24 +4,26 @@
 Texture2D<float4> sourceColor : register(t0);
 RWTexture2D<float4> lowColor : register(u0);
 cbuffer Settings : register(b0) { uint enabled; uint sdrConfirmed; uint reserved; };
-bool finite3(float3 x){return !any(isnan(x))&&!any(isinf(x));}
+bool finite3(float3 x){return all((asuint(x)&0x7f800000u)!=0x7f800000u);}
 [numthreads(8,8,1)]
 void main(uint3 id : SV_DispatchThreadID){
     uint w,h,sw,sh;lowColor.GetDimensions(w,h);sourceColor.GetDimensions(sw,sh);
     if(id.x>=w||id.y>=h)return;
-    int2 p=int2(id.xy),size=int2(w,h),full=int2(sw,sh);
-    if(enabled!=1||sdrConfirmed!=1||reserved!=0||any(full<size)||any(full>size*4)||any(full>16384)){
+    uint2 p=id.xy,size=uint2(w,h),full=uint2(sw,sh);
+    [branch] if(enabled!=1||sdrConfirmed!=1||reserved!=0||any(full<size)||any(full>size*4)||any(full>16384u)){
         lowColor[p]=float4(-1,-1,-1,0);return;
     }
-    int2 lo=p*full,hi=(p+1)*full,begin=lo/size,end=(hi+size-1)/size;
+    uint2 lo=p*full,hi=(p+1)*full,begin=lo/size,end=(hi+size-1)/size;
     float3 sum=0;float mass=0;
-    [loop] for(int y=begin.y;y<end.y;y++)[loop] for(int x=begin.x;x<end.x;x++){
-        int2 q=int2(x,y),overlap=min(hi,(q+1)*size)-max(lo,q*size);
-        if(any(overlap<=0))continue;
+    [loop] for(uint y=begin.y;y<end.y;y++)[loop] for(uint x=begin.x;x<end.x;x++){
+        uint2 q=uint2(x,y),upper=min(hi,(q+1)*size),lower=max(lo,q*size);
+        if(any(upper<=lower))continue;
+        uint2 overlap=upper-lower;
         float3 c=sourceColor.Load(int3(q,0)).rgb;
-        if(!finite3(c)||any(c<0)||any(c>1)){lowColor[p]=float4(-1,-1,-1,0);return;}
+        [branch] if(!finite3(c)||any(c<0)||any(c>1)){lowColor[p]=float4(-1,-1,-1,0);return;}
         float weight=float(overlap.x)*float(overlap.y);
         sum+=c*weight;mass+=weight;
     }
-    lowColor[p]=mass>0?float4(sum/mass,1):float4(-1,-1,-1,0);
+    [branch] if(mass<=0){lowColor[p]=float4(-1,-1,-1,0);return;}
+    lowColor[p]=float4(sum/mass,1);
 }
