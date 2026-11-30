@@ -38,6 +38,7 @@ def main():
             else:time.sleep(.2)
             if time.monotonic()>=deadline:
                 if app and samples:emit(kind='sample',app=app,ms=samples)
+                if not samples:emit(kind='heartbeat',app=app)
                 samples=[];deadline=time.monotonic()+2
     finally:
         if reader:reader.close()
