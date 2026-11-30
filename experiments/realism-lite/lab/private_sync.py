@@ -21,7 +21,7 @@ class GitHubSync:
     def request(self,cfg,method,suffix='',data=None):
         if not REPO.fullmatch(cfg['repo']):raise ValueError('invalid repository')
         url='https://api.github.com/repos/'+cfg['repo']+suffix
-        req=urllib.request.Request(url,method=method,data=json.dumps(data).encode() if data is not None else None,headers={'Authorization':'Bearer '+cfg['token'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'DeckBild-Lab/0.2','Content-Type':'application/json'})
+        req=urllib.request.Request(url,method=method,data=json.dumps(data).encode() if data is not None else None,headers={'Authorization':'Bearer '+cfg['token'],'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'DeckBild-Lab/0.3','Content-Type':'application/json'})
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=10) as response:
             raw=response.read(262145)
             if len(raw)>262144:raise ValueError('response too large')
@@ -42,10 +42,10 @@ class GitHubSync:
         cfg=self.config()
         if not cfg:return False
         session=report.get('session_id','')
-        if not SESSION.fullmatch(session) or report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware')):return False
+        if not SESSION.fullmatch(session) or report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware') or report.get('graphics')):return False
         branch=self.verify_private(cfg)
         # Exact allowlist: no paths, credentials, screenshots, usernames, process env or raw logs.
-        fields=('schema','session_id','app_id','mode','start_unix','duration_s','sample_count','mean_frametime_ms','fps_from_mean','max_ms','over_33ms','over_50ms','p95_ms_upper_bin','p99_ms_upper_bin','status','source','limits','hardware','windows','markers')
+        fields=('schema','session_id','app_id','mode','start_unix','duration_s','sample_count','mean_frametime_ms','fps_from_mean','max_ms','over_33ms','over_50ms','p95_ms_upper_bin','p99_ms_upper_bin','status','source','limits','hardware','windows','markers','graphics')
         payload={k:report[k] for k in fields if k in report}
         raw=json.dumps(payload,allow_nan=False,separators=(',',':')).encode()
         if len(raw)>65536:raise ValueError('report too large')
