@@ -13,6 +13,7 @@
 #include <limits>
 #include <cstring>
 #include <memory>
+#include "pipeline-factory.h"
 #ifdef REALISM_NATIVE_ONLY
 #include "frame-runtime.h"
 #else
@@ -111,7 +112,8 @@ struct Test{
   contract.encodingVerified=sdr==1;
   std::unique_ptr<realism::FrameSlot> slot;
   if(realism::Eligible(contract)&&w<=lw*4&&h<=lh*4){
-    realism::Pipelines ps{root,area,infer,composite,hdrArea,hdrComposite,wb};
+    auto ps=realism::CreateEmbeddedPipelines(dev.Get());
+    if(std::memcmp(weights.data(),realism::embedded::model,1500)!=0)throw std::runtime_error("embedded model mismatch");
     slot=std::make_unique<realism::FrameSlot>(dev.Get(),ps,src.Get(),mask.Get(),w,h,lw,lh);
     low=slot->Low();raw=slot->Residual();output=slot->Output();
   }

@@ -3,6 +3,7 @@
 // No GPU dispatch, readback, resource retention or native-frame assertion.
 #pragma once
 #include "RealismInput.h"
+#include "realism-kernel/pipeline-factory.h"
 #include <NVNGX_Parameter.h>
 #include <d3d11.h>
 #include <dxgi1_4.h>
@@ -13,6 +14,20 @@ inline std::atomic<unsigned long long> lastPresent{0},lastScene{0},sceneCount{0}
 inline bool Due(std::atomic<unsigned long long>& clock) noexcept {
     const auto now=GetTickCount64();auto old=clock.load(std::memory_order_relaxed);
     return now-old>=5000&&clock.compare_exchange_strong(old,now,std::memory_order_relaxed);
+}
+// Explicit one-shot diagnostic only. No queue work or persistent allocations.
+inline std::atomic<bool> kernelAttempted{false};
+template<class Log>
+void CheckKernel(ID3D12Device* device,Log log) noexcept {
+    char flag[8]={};
+    if(!device||GetEnvironmentVariableA("DECKBILD_REALISM_KERNEL_CHECK",flag,8)!=1||flag[0]!='1')return;
+    if(kernelAttempted.exchange(true))return;
+    try {
+        auto prepared=realism::CreateEmbeddedPipelines(device);
+        log("kernel=initialized shaders=5 weights=375 status=diagnostic_only");
+    } catch(...) {
+        try{log("kernel=initialization_failed status=bypass");}catch(...){}
+    }
 }
 template<class Params,class Log>
 void ObserveScene(Params* parameters,Log log) noexcept {
@@ -57,6 +72,7 @@ void ObservePresent(IDXGISwapChain* sc,ID3D12CommandQueue* queue,ID3D11Device* d
         sameDevice=SUCCEEDED(queue->GetDevice(IID_PPV_ARGS(&qdev)))&&
                    SUCCEEDED(buffer->GetDevice(IID_PPV_ARGS(&bdev)))&&
                    SUCCEEDED(qdev.As(&a))&&SUCCEEDED(bdev.As(&b))&&a.Get()==b.Get();
+        if(sameDevice&&directQueue)CheckKernel(qdev.Get(),log);
     }else if(dx11){
         api="d3d11";
         ComPtr<ID3D11Texture2D> buffer;

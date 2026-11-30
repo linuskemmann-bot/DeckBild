@@ -34,12 +34,23 @@ jobs:
           python -m pip install numpy
           New-Item -ItemType Directory -Path build
           python ../gpu/export-reference.py ../teacher/student-v054.json --output build/model.bin
+      - name: Compile and embed shared Realism kernel
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT embed-compile.cpp /Fe:build\embed-compile.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          build\embed-compile.exe
+          if errorlevel 1 exit /b 1
+          python embed-kernel.py
+          if errorlevel 1 exit /b 1
       - name: Build D3D12 test harness
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /I "..\..\..\ffx-sdk\Kits\FidelityFX\api\include" /I "..\..\..\ffx-sdk\Kits\FidelityFX\upscalers\include" dispatch.cpp /Fe:build\dispatch.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild /I "..\..\..\ffx-sdk\Kits\FidelityFX\api\include" /I "..\..\..\ffx-sdk\Kits\FidelityFX\upscalers\include" dispatch.cpp /Fe:build\dispatch.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
           if errorlevel 1 exit /b 1
       - name: Compile HLSL and dispatch on software D3D12 WARP
         run: |
@@ -56,7 +67,7 @@ jobs:
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /DREALISM_NATIVE_ONLY dispatch.cpp /Fe:build\native.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild /DREALISM_NATIVE_ONLY dispatch.cpp /Fe:build\native.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
           if errorlevel 1 exit /b 1
       - name: Run independent native pipeline and compare with FFX route
         run: |

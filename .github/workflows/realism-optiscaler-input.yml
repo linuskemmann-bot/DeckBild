@@ -24,6 +24,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Prepare embedded kernel build directory
+        working-directory: experiments/realism-lite/d3d12
+        run: New-Item -ItemType Directory -Path build
+      - name: Compile and embed shared Realism kernel
+        working-directory: experiments/realism-lite/d3d12
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT embed-compile.cpp /Fe:build\embed-compile.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          build\embed-compile.exe
+          if errorlevel 1 exit /b 1
+          python embed-kernel.py
+          if errorlevel 1 exit /b 1
       - run: python experiments/realism-lite/optiscaler-input/instrument.py upstream
       - uses: microsoft/setup-msbuild@v2
       - name: Compile exact upstream with common scene and native presentation adapters
