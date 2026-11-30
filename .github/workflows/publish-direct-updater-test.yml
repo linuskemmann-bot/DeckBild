@@ -1,0 +1,86 @@
+name: Publish DeckBild 0.3.62 Direct Updater validation
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-direct-updater-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deckbild-direct-updater-test-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify the current stable release and download its immutable assets
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/deckbild-release
+          cd /tmp/deckbild-release
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          r=json.loads(subprocess.check_output(['gh','api','repos/'+os.environ['GH_REPO']+'/releases?per_page=100']))
+          stable=[x for x in r if not x['draft'] and not x['prerelease'] and re.fullmatch(r'v\d+\.\d+\.\d+',x['tag_name'])]
+          latest=max(stable,key=lambda x:tuple(map(int,x['tag_name'][1:].split('.'))))
+          assert latest['tag_name']=='v0.3.61', 'Concurrent release detected: refusing to publish an older payload'
+          assert not any(x['tag_name']=='v0.3.62' for x in r), 'Target already exists'
+          PY
+          gh release download v0.3.61 --pattern DeckBild-0.3.61.zip --pattern SHA256SUMS
+      - name: Increment version only, preserving canonical repository and all executable files
+        working-directory: /tmp/deckbild-release
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re,zipfile
+          old=pathlib.Path('DeckBild-0.3.61.zip')
+          new=pathlib.Path('DeckBild-0.3.62.zip')
+          lines=pathlib.Path('SHA256SUMS').read_text().splitlines()
+          sums=[m.group(1).lower() for line in lines if (m:=re.fullmatch(r'([0-9a-fA-F]{64})\s+\*?DeckBild-0\.3\.61\.zip',line))]
+          assert len(sums)==1 and hashlib.sha256(old.read_bytes()).hexdigest()==sums[0], 'Source ZIP checksum mismatch'
+          target='DeckBild/package.json'
+          with zipfile.ZipFile(old) as src,zipfile.ZipFile(new,'w',zipfile.ZIP_DEFLATED) as dst:
+              assert src.testzip() is None
+              assert len(src.namelist())==len(set(src.namelist()))
+              assert {p.split('/')[0] for p in src.namelist()}=={'DeckBild'}
+              assert json.loads(src.read('DeckBild/plugin.json'))['name']=='DeckBild'
+              package=json.loads(src.read(target))
+              assert package['name']=='deckbild' and package['version']=='0.3.61'
+              assert package.get('repository')=={'type':'git','url':'https://github.com/linuskemmann-bot/DeckBild'}, 'Canonical repository metadata missing'
+              old_release_repo=package.get('releaseRepository')
+              assert old_release_repo in (None,'linuskemmann-bot/DeckBild'), 'Unexpected integrated updater source'
+              package['version']='0.3.62'
+              assert package['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild'
+              for info in src.infolist():
+                  data=(json.dumps(package,ensure_ascii=False,indent=2)+'\n').encode() if info.filename==target else src.read(info)
+                  dst.writestr(info,data)
+          with zipfile.ZipFile(old) as a,zipfile.ZipFile(new) as b:
+              assert b.testzip() is None and a.namelist()==b.namelist()
+              assert all(a.read(n)==b.read(n) for n in a.namelist() if n!=target)
+              p=json.loads(b.read(target))
+              assert p['version']=='0.3.62' and p['name']=='deckbild'
+              assert p['repository']['url']=='https://github.com/linuskemmann-bot/DeckBild'
+              assert p.get('releaseRepository')==old_release_repo
+              previous=json.loads(a.read(target))
+              previous['version']='0.3.62'
+              assert p==previous, 'Unexpected metadata changes'
+              assert 'DeckBild/dist/index.js' in b.namelist()
+          print('Archive verified; only package.json changed.')
+          PY
+          sha256sum DeckBild-0.3.62.zip > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Publish new release without overwriting existing tags or assets
+        working-directory: /tmp/deckbild-release
+        run: |
+          set -euo pipefail
+          if gh release view v0.3.62 >/dev/null 2>&1; then
+            echo 'Target already exists; refusing to overwrite.'
+            exit 1
+          fi
+          gh release create v0.3.62 DeckBild-0.3.62.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild 0.3.62 – Direct Updater validation" --notes "Controlled stable update test from 0.3.61 to 0.3.62. Only package.json version changes; all executable files and repository metadata remain identical. Install through Decky Direct Updater to verify discovery and installation."
