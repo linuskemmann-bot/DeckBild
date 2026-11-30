@@ -1,0 +1,49 @@
+name: DeckBild Lab ReShade metadata adapter
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-lab-adapter.yml'
+      - 'experiments/realism-lite/lab/adapter/**'
+permissions:
+  contents: read
+jobs:
+  adapter:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: crosire/reshade
+          ref: ebc5773aa55f01b7d483a3b3d36f21913a28511b
+          path: reshade-sdk
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Compile x64 metadata-only add-on
+        shell: cmd
+        run: |
+          mkdir adapter-build
+          cl /nologo /std:c++17 /EHsc /O2 /MT /LD /Ireshade-sdk\include experiments\realism-lite\lab\adapter\reshade-metadata.cpp /link /OUT:adapter-build\DeckBildLabMetadata.addon64
+          if errorlevel 1 exit /b 1
+          copy experiments\realism-lite\lab\adapter\DeckBildLabProbe.fx adapter-build\
+          copy experiments\realism-lite\lab\adapter\README.md adapter-build\
+          copy reshade-sdk\LICENSE.md adapter-build\ReShade-SDK-LICENSE.md
+      - name: Check exports
+        shell: cmd
+        run: |
+          dumpbin /headers adapter-build\DeckBildLabMetadata.addon64 | findstr /C:"8664 machine"
+          dumpbin /exports adapter-build\DeckBildLabMetadata.addon64 | findstr /C:"DESCRIPTION"
+          dumpbin /exports adapter-build\DeckBildLabMetadata.addon64 | findstr /C:"NAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-Lab-ReShade-Metadata
+          path: |
+            adapter-build/DeckBildLabMetadata.addon64
+            adapter-build/DeckBildLabProbe.fx
+            adapter-build/README.md
+            adapter-build/ReShade-SDK-LICENSE.md
+          retention-days: 30
