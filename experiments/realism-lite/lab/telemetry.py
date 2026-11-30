@@ -1,0 +1,64 @@
+"""Local-only bounded telemetry store; no identity or gameplay content."""
+import json,math,time,uuid,os
+from pathlib import Path
+from collections import deque
+LIMIT=100
+class Store:
+    def __init__(self,path):
+        self.path=Path(path);self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
+        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0
+    def focus(self,app):
+        if not isinstance(app,int) or isinstance(app,bool) or not 0<=app<=0xffffffff: return
+        if app==769:app=0
+        if self.active and self.active['app_id']==app:return
+        self.finish('focus_changed')
+        if app:
+            self.active={'schema':1,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'baseline_no_effect','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
+            self.recent.clear();self.last=0
+    def ingest(self,data):
+        if not isinstance(data,dict):return
+        kind=data.get('kind')
+        if kind=='focus':self.focus(data.get('app'));return
+        if kind=='error':self.error=data.get('code') if data.get('code') in ('gamescope_unavailable','gamescope_disconnected') else 'worker_error';return
+        if kind!='sample' or not self.active or data.get('app')!=self.active['app_id']:return
+        values=data.get('ms')
+        if not isinstance(values,list) or len(values)>4096:return
+        for v in values:
+            if isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or not 0<v<=10000:continue
+            v=float(v);a=self.active;a['sample_count']+=1;a['sum_ms']+=v;a['max_ms']=max(a['max_ms'],v);a['over_33ms']+=v>33.333;a['over_50ms']+=v>50
+            a['histogram_ms'][min(1000,int(v))]+=1;self.recent.append(v)
+        if self.recent:self.error=None
+        if time.monotonic()-self.last>=15:self.checkpoint()
+    def report(self):
+        if not self.active:return None
+        a=self.active;n=a['sample_count'];out={k:v for k,v in a.items() if k not in ('sum_ms','histogram_ms')}
+        out['duration_s']=max(0,int(time.time())-a['start_unix']);out['mean_frametime_ms']=round(a['sum_ms']/n,4) if n else None;out['fps_from_mean']=round(1000*n/a['sum_ms'],2) if n else None
+        def percentile(p):
+            if not n:return None
+            target=math.ceil(n*p);cum=0
+            for i,v in enumerate(a['histogram_ms']):
+                cum+=v
+                if cum>=target:return i+1 if i<1000 else None
+        out['p95_ms_upper_bin']=percentile(.95);out['p99_ms_upper_bin']=percentile(.99);out['recent_fps']=round(1000*len(self.recent)/sum(self.recent),2) if self.recent else None
+        out['source']='gamescope_app_performance_stats';out['limits']='presentation samples; not proven native FPS or complete per-frame capture; no shader active'
+        return out
+    def checkpoint(self):
+        report=self.report()
+        if not report:return
+        target=self.path/(report['session_id']+'.json');tmp=target.with_suffix('.tmp')
+        fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f:json.dump(report,f,allow_nan=False,separators=(',',':'));f.flush();os.fsync(f.fileno())
+        os.replace(tmp,target);self.last=time.monotonic()
+        files=sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)
+        for old in files[LIMIT:]:old.unlink(missing_ok=True)
+    def finish(self,reason):
+        if self.active:
+            self.active['status']=reason;self.checkpoint();self.saved+=1;self.active=None
+        self.recent.clear()
+    def export(self):
+        records=[]
+        for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:20]:
+            try:
+                if not file.is_symlink() and file.stat().st_size<=16384:records.append(json.loads(file.read_text()))
+            except (OSError,ValueError):pass
+        return json.dumps({'schema':1,'reports':records},allow_nan=False,separators=(',',':'))
