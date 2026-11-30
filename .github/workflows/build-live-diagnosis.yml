@@ -1,0 +1,85 @@
+name: Build DeckBild live diagnosis prototype
+on:
+  push:
+    branches: [experimental/optiscaler-telemetry]
+    paths: ['.github/workflows/build-live-diagnosis.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Patch exact known release without touching profile logic
+        run: |
+          curl -fL --retry 2 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.59/DeckBild-0.3.59.zip
+          echo '4d38ad26310dfd748f2d4f977e78809e75ba06c8d6f8d1db62901f6af11f671f  /tmp/base.zip' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile,pathlib,re,ast,json
+          here=pathlib.Path('experiments/optiscaler-telemetry')
+          ui=(here/'diagnosis_ui.js').read_text()
+          reader=(here/'live_diagnosis.py').read_bytes()
+          ast.parse(reader)
+          changed=set()
+          with zipfile.ZipFile('/tmp/base.zip') as src,zipfile.ZipFile('/tmp/DeckBild-0.3.60.zip','w',zipfile.ZIP_DEFLATED) as dst:
+              assert src.testzip() is None
+              for item in src.infolist():
+                  data=src.read(item)
+                  if item.filename=='DeckBild/dist/index.js':
+                      s=data.decode('utf-8-sig')
+                      matches=list(re.finditer(r'^function liveCard\([^\n]+\) \{\n.*?^\}',s,re.M|re.S))
+                      assert len(matches)==1
+                      match=matches[0]
+                      assert 'dbx-live' in match.group() and 'frame_generation' in match.group()
+                      s=s[:match.start()]+ui+s[match.end():]
+                      data=s.encode();changed.add(item.filename)
+                  elif item.filename=='DeckBild/main.py':
+                      s=data.decode('utf-8-sig')
+                      old='        return runtime.evidence(self._addons_root(), appid, self._read(appid), self._mako_root())'
+                      assert s.count(old)==1
+                      s=s.replace(old,'''        result = runtime.evidence(self._addons_root(), appid, self._read(appid), self._mako_root())
+        if isinstance(result, dict):
+            from live_diagnosis import read_live
+            result["measurement"] = read_live(decky.DECKY_PLUGIN_RUNTIME_DIR, appid) if result.get("kind") == "active" else None
+        return result''')
+                      ast.parse(s);data=s.encode();changed.add(item.filename)
+                  elif item.filename=='DeckBild/package.json':
+                      p=json.loads(data);assert p['version']=='0.3.59'
+                      p['version']='0.3.60';data=(json.dumps(p,indent=2)+'\n').encode();changed.add(item.filename)
+                  dst.writestr(item,data)
+              assert len(changed)==3
+              dst.writestr('DeckBild/py_modules/live_diagnosis.py',reader)
+          with zipfile.ZipFile('/tmp/DeckBild-0.3.60.zip') as z:
+              assert z.testzip() is None
+              z.extractall('/tmp/deckbild')
+          PY
+          node --check /tmp/deckbild/DeckBild/dist/index.js
+          PYTHONPATH=/tmp/deckbild/DeckBild/py_modules python3 - <<'PY'
+          import json, tempfile, pathlib,time
+          from live_diagnosis import read_live
+          with tempfile.TemporaryDirectory() as d:
+              p=pathlib.Path(d);a=p/'DeckBild';b=p/'DeckBild Lab';a.mkdir();b.mkdir()
+              assert read_live(a,292030) is None
+              f=b/'live-metrics.json'
+              x={'schema':1,'app_id':292030,'unix':int(time.time()),'presentation_fps':73.72,'frametime_ms':13.56,'history_ms':[13.4,13.8,14.2],'adapter':{'render_width':853,'render_height':533,'upscale_width':1280,'upscale_height':800,'api':'d3d12'}}
+              f.write_text(json.dumps(x))
+              assert read_live(a,292030)['presentation_fps']==73.72
+              assert read_live(a,42) is None
+              x['unix']-=10;f.write_text(json.dumps(x));assert read_live(a,292030) is None
+              x['unix']=int(time.time());x['history_ms']=[float('nan')];f.write_text(json.dumps(x));assert read_live(a,292030)['history_ms']==[]
+              f.unlink();f.symlink_to(a/'missing');assert read_live(a,292030) is None
+              print('Optional snapshot accepted only when fresh, valid and matching the game.')
+          PY
+          cd /tmp
+          sha256sum DeckBild-0.3.60.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-live-diagnosis-prototype
+          path: |
+            /tmp/DeckBild-0.3.60.zip
+            /tmp/SHA256SUMS
+          if-no-files-found: error
