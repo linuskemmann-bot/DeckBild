@@ -12,6 +12,8 @@
 #include <cmath>
 #include <limits>
 #include <cstring>
+#include <memory>
+#include "frame-runtime.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
 #define OK(x) check((x),#x)
@@ -100,6 +102,13 @@ struct Test{
   auto mask=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
   auto output=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
   auto wb=buffer(1500,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);void* p=nullptr;D3D12_RANGE none{0,0};OK(wb->Map(0,&none,&p));memcpy(p,weights.data(),1500);wb->Unmap(0,nullptr);
+  realism::InputContract contract{hdr?realism::Encoding::SceneLinear709PreExposed:realism::Encoding::SdrCode,on==1,true,true,true,true,exposure,strength};
+  std::unique_ptr<realism::FrameSlot> slot;
+  if(realism::Eligible(contract)&&w<=lw*4&&h<=lh*4){
+    realism::Pipelines ps{root,area,infer,composite,hdrArea,hdrComposite,wb};
+    slot=std::make_unique<realism::FrameSlot>(dev.Get(),ps,src.Get(),mask.Get(),w,h,lw,lh);
+    low=slot->Low();raw=slot->Residual();output=slot->Output();
+  }
   auto upload=transfer(src,true),maskUpload=transfer(mask,true),lrb=transfer(low,false),rrb=transfer(raw,false),orb=transfer(output,false);
   OK(upload.buf->Map(0,&none,&p));
   for(UINT y=0;y<h;y++)memcpy((char*)p+upload.fp.Offset+UINT64(y)*upload.fp.Footprint.RowPitch,pixels.data()+size_t(y)*w*4,w*16);
@@ -117,16 +126,39 @@ struct Test{
   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
   copy(src,upload,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   copy(mask,maskUpload,true);transition(mask,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-  ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
-  dispatch(hdr?hdrArea.Get():area.Get(),0,lw,lh,on,sdr,0,0,exposure);
+  if(slot&&sdr==1){
+    auto denied=contract;denied.preUI=false;
+    if(slot->Record(cmd.Get(),denied)||!slot->Ready())throw std::runtime_error("invalid contract was recorded");
+    if(!slot->Record(cmd.Get(),contract)||slot->Ready()||slot->Record(cmd.Get(),contract))throw std::runtime_error("slot double record");
+    transition(output,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,orb,false);
+  }else{
+    // Keep shader-level bypass cases in the legacy diagnostic path.
+    ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+    dispatch(hdr?hdrArea.Get():area.Get(),0,lw,lh,on,sdr,0,0,exposure);
   transition(low,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   dispatch(infer.Get(),5,lw,lh,on,sdr);
   transition(raw,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   dispatch(hdr?hdrComposite.Get():composite.Get(),10,w,h,on,sdr,2,strength,exposure);
-  transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,orb,false);
+    transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,orb,false);
+  }
   transition(low,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(low,lrb,false);
   transition(raw,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(raw,rrb,false);
-  finish();save(lrb,prefix+"-low.f16");save(rrb,prefix+"-raw.f16");save(orb,prefix+"-out.f16");
+  if(slot&&sdr==1){
+    // Diagnostic consumer restores the documented state before slot reuse.
+    for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    finish();
+    if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot fence");
+    // Record a second frame in the same slot without allocating any images or descriptors.
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    if(!slot->Record(cmd.Get(),contract))throw std::runtime_error("slot reuse");
+    for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    copy(low,lrb,false);copy(raw,rrb,false);copy(output,orb,false);
+    for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    finish();
+    if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot reuse fence");
+    std::cout<<"runtime_slot_reused=1\n";
+  }else finish();
+  save(lrb,prefix+"-low.f16");save(rrb,prefix+"-raw.f16");save(orb,prefix+"-out.f16");
  }
 };
 int main(int argc,char** argv){try{
