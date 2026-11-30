@@ -3,6 +3,9 @@ from pathlib import Path
 from telemetry import Store
 from private_sync import GitHubSync
 from hardware import Hardware,safe_metrics
+from graphics import image_stats,GraphicsReader,WlArray
+from render_bridge import valid_packet,read_packet
+import ctypes,time
 from unittest.mock import patch
 class FakeSync(GitHubSync):
     def __init__(self,path,private=True):
@@ -85,4 +88,41 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             c=FakeSync(Path(t)/'cfg.json');c.configure('owner/repo','token-123456789012345')
             self.assertTrue(c.upload({'session_id':'c'*32,'status':'interval_complete','sample_count':0,'hardware':{'gpu_busy_pct':{'mean':55}},'windows':[]}))
+    def test_graphics_image_statistics(self):
+        black=image_stats(bytes(64*64*3),1280,800)
+        self.assertEqual(black['dark_fraction'],1);self.assertEqual(black['mean_luma_code'],0);self.assertEqual(sum(black['luma_histogram']),4096)
+        white=image_stats(bytes([255])*(64*64*3),1280,800)
+        self.assertEqual(white['bright_fraction'],1);self.assertEqual(white['mean_edge_proxy'],0)
+        red=image_stats(bytes([255,0,0])*(64*64),1280,800)
+        self.assertAlmostEqual(red['mean_luma_code'],.2126);self.assertEqual(red['rgb_mean'],[1,0,0])
+        with self.assertRaises(ValueError):image_stats(b'',1280,800)
+    def test_display_capabilities_not_active_hdr(self):
+        r=GraphicsReader.__new__(GraphicsReader);r.display_info={}
+        vals=(ctypes.c_uint32*4)(40,60,90,999)
+        a=WlArray(16,16,ctypes.cast(vals,ctypes.c_void_p))
+        r._on_active_display_info(None,None,None,None,None,7,ctypes.byref(a))
+        self.assertEqual(r.display_info,{'internal_display':True,'hdr_supported':True,'vrr_supported':True,'supported_refresh_hz':[40,60,90]})
+        self.assertNotIn('hdr_active',r.display_info)
+    def test_render_bridge_schema(self):
+        p={'schema':1,'app_id':42,'unix':100,'frame_id':3,'api':'vulkan','render_width':1280,'gpu_render_ms':12.5,'metallic_mean':float('nan'),'buffers':{'depth':True,'fake':True},'secret':'not allowed'}
+        r=valid_packet(p,42,100);self.assertEqual(r['source'],'local_adapter_unverified')
+        self.assertEqual(r['buffers'],{'depth':True});self.assertNotIn('secret',r);self.assertNotIn('metallic_mean',r)
+        self.assertIsNone(valid_packet(p,41,100));self.assertIsNone(valid_packet(p,42,120));self.assertIsNone(valid_packet(dict(p,frame_id=-1),42,100))
+        with tempfile.TemporaryDirectory() as t:
+            path=Path(t)/'packet.json';path.write_text(json.dumps(dict(p,unix=time.time())))
+            self.assertIsNotNone(read_packet(path,42))
+            symlink=Path(t)/'link';symlink.symlink_to(path);self.assertIsNone(read_packet(symlink,42))
+    def test_graphics_report_storage_and_reset(self):
+        with tempfile.TemporaryDirectory() as t:
+            s=Store(t);s.focus(42)
+            s.ingest({'kind':'graphics','app':42,'display':{'hdr_supported':True},'bridge':{'frame_id':2,'source':'local_adapter_unverified'}})
+            s.ingest({'kind':'graphics','app':42,'display':{},'bridge':{'frame_id':2,'source':'local_adapter_unverified'}})
+            s.ingest({'kind':'image_stats','app':42,'stats':image_stats(bytes(64*64*3),1280,800)})
+            self.assertEqual(s.graphics_status()['bridge_samples'],1);self.assertEqual(s.graphics_status()['image_samples'],1)
+            self.assertTrue(s.report()['graphics']['display']['hdr_supported'])
+            s.focus(43);self.assertEqual(s.graphics_status()['image_samples'],0);self.assertEqual(s.graphics_status()['display'],{})
+    def test_graphics_only_private_sync(self):
+        with tempfile.TemporaryDirectory() as t:
+            c=FakeSync(Path(t)/'cfg.json');c.configure('owner/repo','token-123456789012345')
+            self.assertTrue(c.upload({'session_id':'d'*32,'status':'interval_complete','sample_count':0,'graphics':{'display':{'hdr_supported':True}}}))
 if __name__=='__main__':unittest.main()
