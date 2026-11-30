@@ -1,0 +1,45 @@
+name: Realism material appearance study
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-materials.yml'
+      - 'experiments/realism-lite/teacher/render-material-study.py'
+      - 'experiments/realism-lite/teacher/material-study.py'
+permissions:
+  contents: read
+jobs:
+  materials:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install renderer and numerical dependencies
+        run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - name: Render five procedural material scenes
+        run: python render-material-study.py material-output
+      - name: Validate geometry and convert all pairs
+        run: |
+          for view in material-output/material-*/; do
+            python prepare_tensors.py "$view/manifest.json" "$view/pair.npz"
+          done
+      - name: Train fixed-size candidate and measure held-out materials
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python material-study.py material-output/material-*/pair.npz --output material-output/material-study.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: material-appearance-study
+          path: |
+            experiments/realism-lite/teacher/material-output/**/*.json
+            experiments/realism-lite/teacher/material-output/**/*.png
+            experiments/realism-lite/teacher/material-output/**/*.npz
+          retention-days: 7
