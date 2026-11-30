@@ -14,6 +14,8 @@ class Plugin:
         self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False
         self.synced=set();self.sync_task=asyncio.create_task(self._sync_loop())
         self.pref=Path(decky.DECKY_SETTINGS_DIR)/'recording-enabled.json'
+        self.capture_pref=Path(decky.DECKY_SETTINGS_DIR)/'image-analysis.json'
+        self.bridge=Path(decky.DECKY_RUNTIME_DIR)/'render-bridge.json'
         try: enabled=json.loads(self.pref.read_text()) is True
         except (OSError,ValueError):enabled=False
         if enabled:await self.set_recording(True)
@@ -26,7 +28,7 @@ class Plugin:
                 try:
                     reports=json.loads(self.store.export(limit=100))['reports']
                     for report in reports:
-                        if report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware')) or report.get('session_id') in self.synced:continue
+                        if report.get('status')=='recording' or not (report.get('sample_count') or report.get('hardware') or report.get('graphics')) or report.get('session_id') in self.synced:continue
                         if await asyncio.to_thread(self.sync.upload,report):
                             self.synced.add(report['session_id']);self.sync_count+=1;self.sync_error=None
                         break
@@ -44,7 +46,7 @@ class Plugin:
     async def _collect(self):
         try:
             while self.enabled:
-                self.process=await asyncio.create_subprocess_exec('/usr/bin/python3','-u',str(Path(__file__).with_name('worker.py')),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=131072)
+                self.process=await asyncio.create_subprocess_exec('/usr/bin/python3','-u',str(Path(__file__).with_name('worker.py')),str(self.capture_pref),str(self.bridge),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,limit=131072)
                 try:
                     while self.enabled:
                         try:line=await asyncio.wait_for(self.process.stdout.readline(),timeout=20)
@@ -94,7 +96,18 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'hardware':self.store.latest_hw}
+        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error,'hardware':self.store.latest_hw,'graphics':self.store.graphics_status(),'image_analysis':self.capture_enabled()}
+    def capture_enabled(self):
+        try:return json.loads(self.capture_pref.read_text()) is True
+        except (OSError,ValueError):return False
+    async def set_image_analysis(self,enabled:bool):
+        if type(enabled) is not bool:raise ValueError('boolean required')
+        self.capture_pref.parent.mkdir(parents=True,exist_ok=True)
+        tmp=self.capture_pref.with_suffix('.tmp')
+        fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as f:json.dump(enabled,f)
+        os.replace(tmp,self.capture_pref)
+        return await self.status()
     async def mark_issue(self,kind:str):
         return self.store.mark(kind)
     async def export_reports(self):
@@ -111,3 +124,4 @@ class Plugin:
         # Remove authorization, keep local reports.
         if hasattr(self,'sync'):self.sync.disable()
         if hasattr(self,'pref'):self.pref.unlink(missing_ok=True)
+        if hasattr(self,'capture_pref'):self.capture_pref.unlink(missing_ok=True)
