@@ -85,7 +85,45 @@ def test_stage(release_source, upstream_archive, upstream_files, candidate_archi
         raise ValueError("experimental component selected by default")
     if select_opti_entry([experimental,stable],"292030","fsr4","xefg",ID)!=experimental:
         raise ValueError("explicit selection failed")
-    shutil.rmtree(candidate_stage)
+    # Register only in the disposable fixture, with an explicit experimental
+    # channel. Test the actual DeckBild Patcher, not a simulated file swap.
+    from deckyscaler.application.patcher import Patcher
+    from deckyscaler.domain import bundle, marker
+    from unittest.mock import patch
+    p=Patcher(output/"fixture-home")
+    p.library=store
+    game=output/"fixture-game"
+    game.mkdir()
+    (game/"witcher3.exe").write_bytes(b"fixture executable")
+    (game/"libxess.dll").write_bytes(b"fixture original game runtime")
+    original_game={f.name:f.read_bytes() for f in game.iterdir()}
+    real_parse=library.parse_entry
+    def parse_fixture(data):
+        if isinstance(data,dict) and data.get("id")==ID and data.get("channel")=="telemetry":
+            if data!=library.entry_json(experimental):return None
+            return experimental
+        return real_parse(data)
+    def require_success(response):
+        if response.get("status")!="success":raise ValueError(str(response))
+    with patch.object(library,"parse_entry",side_effect=parse_fixture):
+        candidate_stage.rename(store.version_dir(ID))
+        if set(e.id for e in store.installed())!={stable.id,ID}:raise ValueError("fixture registration failed")
+        steam_game=marker.SteamGame("292030","Fixture Witcher 3","%command%")
+        require_success(p.patch_directory(game,"dxgi.dll",version_id=stable.id,steam_game=steam_game))
+        if digest((game/"dxgi.dll").resolve(),128*1024*1024)!=original:raise ValueError("original proxy mismatch")
+        if not p._patched_as(game,stable.id,"dxgi.dll"):raise ValueError("original patch not intact")
+        require_success(p.patch_directory(game,"dxgi.dll",version_id=ID,steam_game=steam_game))
+        if digest((game/"dxgi.dll").resolve(),128*1024*1024)!=DLL_SHA:raise ValueError("experimental proxy mismatch")
+        if not p._patched_as(game,ID,"dxgi.dll"):raise ValueError("experimental patch not intact")
+        require_success(p.patch_directory(game,"dxgi.dll",version_id=stable.id,steam_game=steam_game))
+        if digest((game/"dxgi.dll").resolve(),128*1024*1024)!=original:raise ValueError("restored proxy mismatch")
+        if not p._patched_as(game,stable.id,"dxgi.dll"):raise ValueError("restored patch not intact")
+        require_success(p.unpatch_directory(game))
+        after={f.name:f.read_bytes() for f in game.iterdir() if f.is_file() and not f.is_symlink()}
+        if after!=original_game or set(f.name for f in game.iterdir())!=set(original_game):
+            raise ValueError("unpatch did not restore original game fixture")
+        store.remove(ID)
+    print("Actual DeckBild Patcher: stable -> experiment -> stable -> stock passed.")
     if digest(stable_binary,128*1024*1024)!=original or store.installed()!=[stable]:
         raise ValueError("rollback changed original")
     print(json.dumps({"state":"isolated_library_roundtrip_passed","original_dll_sha256":original,
