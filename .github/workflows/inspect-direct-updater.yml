@@ -1,5 +1,7 @@
 name: Inspect previous Direct Updater compatibility build
 on:
+  pull_request:
+    branches: [main]
   push:
     paths: ['.github/workflows/inspect-direct-updater.yml']
 permissions:
