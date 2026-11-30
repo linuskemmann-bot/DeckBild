@@ -1,0 +1,73 @@
+name: Direct Updater compatibility fix
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/direct-updater-compatibility-fix.yml', 'experiments/realism-lite/updater-fix/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply minimal upstream compatibility patch
+        run: |
+          python3 experiments/realism-lite/updater-fix/patch_updater.py upstream
+          cp experiments/realism-lite/updater-fix/test_case_fix.py upstream/test_case_fix.py
+          cd upstream
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest -v test_case_fix
+      - name: Build and verify unofficial replacement ZIP
+        working-directory: upstream
+        run: |
+          npm install --global pnpm@9.15.9
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm typecheck
+          bash scripts/build-local.sh
+          mkdir -p ../output
+          cp dist-release/Decky-Direct-Updater.zip ../output/Decky-Direct-Updater-Fix.zip
+          git diff > ../output/upstream.patch
+          cp test_case_fix.py ../output/
+          git ls-files -z | tar --null -T - -czf ../output/Direct-Updater-Fix-source.tar.gz
+          cd ../output
+          sha256sum Decky-Direct-Updater-Fix.zip Direct-Updater-Fix-source.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Direct-Updater-Fix
+          path: output/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Direct-Updater-Fix
+          path: output
+      - name: Publish isolated unofficial prerelease for Gaming Mode URL install
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=direct-updater-fix-0.2.6
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Existing release is left unchanged."
+          else
+            gh release create "$tag" output/* --target "${GITHUB_SHA}" --prerelease --latest=false --title "Unofficial Direct Updater 0.2.6 compatibility fix" --notes "Unofficial AGPL-3.0 build of nukeador/deckyup 0.2.6, pinned upstream 5856b8177c254cb7625f978d3214ba186ba88e7b. Fixes repository case matching and stale manifest 404 cache. Source archive and patch included. This is NOT a DeckBild update. Install only if you explicitly want to replace Direct Updater. No changes to installed game plugins."
+          fi
