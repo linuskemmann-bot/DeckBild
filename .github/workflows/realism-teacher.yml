@@ -39,6 +39,10 @@ jobs:
               assert d['valid'].any()
               np.testing.assert_allclose(d['input']+d['residual'],d['target'],atol=1e-7)
           PY
+      - name: Train student on rendered fixture (smoke only)
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python train-npz-student.py smoke-output/pair.npz --output smoke-output/student-smoke.json --steps 1500 --smoke
       - uses: actions/upload-artifact@v4
         if: success()
         with:
