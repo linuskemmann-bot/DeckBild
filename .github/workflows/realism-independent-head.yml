@@ -1,0 +1,62 @@
+name: Realism independent head evaluation
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-independent-head.yml'
+      - 'experiments/realism-lite/teacher/render-independent-head.py'
+      - 'experiments/realism-lite/teacher/independent-head-study.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install renderer and numerical dependencies
+        run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: material-appearance-study
+          run-id: 46391846130
+          github-token: ${{ github.token }}
+          path: experiments/realism-lite/teacher/independent-training/materials
+      - uses: actions/download-artifact@v4
+        with:
+          name: attributed-head-scan-pairs
+          run-id: 46388136907
+          github-token: ${{ github.token }}
+          path: experiments/realism-lite/teacher/independent-training/heads
+      - name: Render independent textured head
+        env:
+          OMP_NUM_THREADS: '2'
+        run: python render-independent-head.py independent-output
+      - name: Verify geometry and convert all independent views
+        run: |
+          for view in independent-output/renders/view-*/; do
+            python prepare_tensors.py "$view/manifest.json" "$view/pair.npz"
+          done
+      - name: Fixed-schedule independent identity evaluation
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python independent-head-study.py independent-training/materials independent-training/heads independent-output/renders --output independent-output/renders/independent-study.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-head-evaluation
+          path: |
+            experiments/realism-lite/teacher/independent-output/source-provenance.json
+            experiments/realism-lite/teacher/independent-output/renders/CREDITS.txt
+            experiments/realism-lite/teacher/independent-output/renders/**/*.json
+            experiments/realism-lite/teacher/independent-output/renders/**/*.png
+            experiments/realism-lite/teacher/independent-output/renders/**/*.npz
+          retention-days: 7
