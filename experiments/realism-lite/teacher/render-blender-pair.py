@@ -1,0 +1,97 @@
+"""Run in Blender 4.2+: blender -b prepared.blend --disable-autoexec --python-exit-code 1 --python render-blender-pair.py -- output asset-id split.
+Use a trusted, manually prepared scene with camera, lights and packed textures.
+"""
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import bpy
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("asset_id")
+    parser.add_argument("split", choices=("train", "validation", "test"))
+    parser.add_argument("--source-url", required=True)
+    parser.add_argument("--license", required=True, choices=("CC0-1.0", "CC-BY-4.0", "CC-BY-3.0"))
+    parser.add_argument("--credit", required=True)
+    parser.add_argument("--frame", type=int, default=1)
+    parser.add_argument("--width", type=int, default=640)
+    parser.add_argument("--height", type=int, default=400)
+    parser.add_argument("--samples", type=int, default=128)
+    args = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
+    if not (64 <= args.width <= 1920 and 64 <= args.height <= 1080 and 32 <= args.samples <= 1024):
+        parser.error("invalid size or sample count")
+    if not args.asset_id.strip() or not args.credit.strip() or not args.source_url.startswith("https://"):
+        parser.error("asset provenance required")
+    if not bpy.data.filepath:
+        raise RuntimeError("Save the prepared scene first")
+    source = Path(bpy.data.filepath)
+    scene = bpy.context.scene
+    if not scene.camera or not any(o.type == "LIGHT" for o in scene.objects):
+        raise RuntimeError("Prepared camera and lighting required")
+    if not any(o.type == "MESH" for o in scene.objects):
+        raise RuntimeError("Prepared mesh required")
+    missing = [i.name for i in bpy.data.images if i.source == "FILE" and not i.packed_file]
+    if missing:
+        raise RuntimeError("Pack external textures first: " + ", ".join(missing))
+    args.output.mkdir(parents=True, exist_ok=False)
+    scene.frame_set(args.frame)
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.render.resolution_x = args.width
+    scene.render.resolution_y = args.height
+    scene.render.resolution_percentage = 100
+    scene.render.use_border = False
+    scene.render.use_multiview = False
+    scene.render.use_compositing = False
+    scene.render.use_sequencer = False
+    scene.render.film_transparent = False
+    scene.render.image_settings.file_format = "OPEN_EXR_MULTILAYER"
+    scene.render.image_settings.color_depth = "32"
+    scene.render.image_settings.exr_codec = "ZIP"
+    scene.cycles.samples = args.samples
+    scene.cycles.use_adaptive_sampling = False
+    scene.cycles.use_denoising = True
+    scene.cycles.seed = 137
+    scene.cycles.use_animated_seed = False
+    for layer in scene.view_layers:
+        layer.use_pass_z = True
+        layer.use_pass_normal = True
+        layer.use_pass_diffuse_color = True
+        layer.use_pass_object_index = True
+    # Deliberately keep camera, geometry, material and lights identical.
+    # Only transport depth changes; this is an indirect-light teacher, not a game renderer.
+    profiles = {
+        "input": dict(max_bounces=2, diffuse_bounces=0, glossy_bounces=1, transmission_bounces=1, transparent_max_bounces=8),
+        "target": dict(max_bounces=12, diffuse_bounces=6, glossy_bounces=6, transmission_bounces=8, transparent_max_bounces=8),
+    }
+    files = {}
+    for name, profile in profiles.items():
+        for key, value in profile.items():
+            setattr(scene.cycles, key, value)
+        path = args.output / (name + ".exr")
+        scene.render.filepath = str(path.resolve())
+        bpy.ops.render.render(write_still=True)
+        if not path.is_file() or path.stat().st_size == 0:
+            raise RuntimeError("Render missing: " + str(path))
+        files[name] = {"file": path.name, "sha256": digest(path), "bytes": path.stat().st_size}
+    manifest = {
+        "schema": 1, "asset_id": args.asset_id, "split": args.split,
+        "source_url": args.source_url, "license": args.license, "credit": args.credit,
+        "scene_sha256": digest(source), "frame": args.frame, "width": args.width, "height": args.height,
+        "blender": bpy.app.version_string, "encoding": "scene-linear multilayer EXR",
+        "samples": args.samples, "profiles": profiles, "files": files,
+        "geometry_passes_requested": ["Depth", "Normal", "DiffCol", "IndexOB"],
+    }
+    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print("Pair complete:", args.output)
+
+if __name__ == "__main__":
+    main()
