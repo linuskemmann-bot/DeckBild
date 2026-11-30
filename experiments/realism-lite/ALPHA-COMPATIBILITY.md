@@ -10,10 +10,13 @@ The existing SDR/HDR D3D12 core and Vulkan tests remain reusable.
 - Preferred: native scene-color stage before UI and before upscaling or native
   AA, where a verified host can expose readable color and correctly aligned
   geometry. Native rendering is a first-class route.
-- Existing FFX bridge is one optional adapter, not the core or a prerequisite.
-  Other candidates: native engine integration, OptiScaler common DX12 boundary,
-  and independently verified DX11/Vulkan hosts. Do not equate SDK presence
-  with support for every renderer or game.
+- **One primary host: extended OptiScaler.** Keep the renderer-neutral core
+  independent; ship it inside the same OptiScaler-based host for DeckBild.
+  The existing FFX bridge is one optional input route, not a prerequisite.
+  Reuse common NGX/FFX/XeSS boundaries where their actual resource contracts
+  permit. Native without any upscaler API requires a separate host entry point.
+  Do not require ReShade or a second injected graphics modification.
+  Do not equate SDK presence with support for every renderer or game.
 - Optional independent presentation-stage fallback for color-only enhancement
   must be separately labeled and validated. It cannot promise material,
   geometry, UI protection or native-frame temporal correctness without evidence.
@@ -31,7 +34,7 @@ Mark unsupported/untested paths explicitly rather than calling them complete.
 
 | Mode | Current integration evidence |
 |---|---|
-| Native (no upscaler) | Open: independent host required |
+| Native (no upscaler) | Independent D3D12 test path passed; actual OptiScaler-native entry point open |
 | FSR 2.x/3.x/4.x | FFX adapter compiled; SDK descriptor handoff tested; actual processing open |
 | XeSS | Open: common boundary or API adapter |
 | DLSS | Open: compatible hardware and host adapter; native DLSS not available on Steam Deck AMD |
@@ -45,3 +48,23 @@ The acceptance tracker remains 5/8; milestone 6 now explicitly includes
 independent native operation and the common adapter contract. Milestones 7/8:
 reversible packaging and real game quality/performance comparison.
 No actual game installation, gameplay claim, or change to stable DeckBild/Lab.
+
+## Host decision — 2026-11-30
+User direction: prefer one OptiScaler-based host over separate ReShade and
+OptiScaler installations. No separate ReShade preview is required for this alpha.
+Pinned upstream: optiscaler/OptiScaler@90d9568d576d93ebb2d6c1c207596d21e9900651.
+- Existing `OptiScaler/inputs/NVNGX_DLSS_Dx12.cpp` wraps Evaluate and restores
+  tracked root state; it is not called when the engine never invokes that API.
+- Existing `OptiScaler/wrapped/wrapped_swapchain.cpp` has Present and Present1
+  delegating to LocalPresent for the current swapchain. This is a candidate
+  host entry point independent of upscaler selection, NOT proof of a pre-UI,
+  native-frame, readable color/geometry stage. Presentation-only mode must
+  remain distinct, opt-in and disabled until state, encoding, HUD and FG
+  ordering are validated; never infer a binary geometry mask from backbuffer.
+- Full native model requires a verified engine scene boundary, not blindly
+  modifying the swapchain. Do not force 1:1 FSR to masquerade as game-standard.
+- First shared-host implementation target: explicit scene/presentation
+  capabilities, verified ownership/queue lifetime and default-off Realism.
+  Avoid additional hooks or DLL installation unless necessary and approved.
+- Native-only WARP and FFX test builds matched all 56 readback images
+  (GitHub Actions run 46523348453). This does not prove game integration.
