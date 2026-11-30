@@ -47,7 +47,7 @@ public:
             (d.Format==DXGI_FORMAT_R8G8B8A8_UNORM||d.Format==DXGI_FORMAT_B8G8R8A8_UNORM||
              d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT||d.Format==DXGI_FORMAT_R32G32B32A32_FLOAT);
     }
-    ShadowRecord(ID3D12Device* device,const D3D12_RESOURCE_DESC& d):device_(device),sourceDesc_(d){
+    ShadowRecord(ID3D12Device* device,const D3D12_RESOURCE_DESC& d,bool nativeOutput=false):device_(device),sourceDesc_(d){
         if(!device||!Supported(d))throw std::invalid_argument("unsupported shadow texture");
         p_=CreateEmbeddedPipelines(device);
         D3D12_FEATURE_DATA_FORMAT_SUPPORT support{d.Format};
@@ -58,7 +58,16 @@ public:
         lw_=static_cast<UINT>((d.Width+3)/4);lh_=(d.Height+3)/4;
         copy.Width=lw_;copy.Height=lh_;copy.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;copy.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
         low_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);raw_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-        copy.Width=d.Width;copy.Height=d.Height;preview_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        copy.Width=d.Width;copy.Height=d.Height;
+        if(nativeOutput){
+            // Exact-format destination for an explicitly owned SDR presentation.
+            // RGBA8 only; no typeless/BGRA reinterpretation or FP16 copy to UNORM.
+            if(d.Format!=DXGI_FORMAT_R8G8B8A8_UNORM||
+               !(support.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))
+                throw std::invalid_argument("native output format unsupported");
+            copy.Format=d.Format;
+        }
+        preview_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;heap.NumDescriptors=15;heap.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         Check(device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&heap_)));step_=device->GetDescriptorHandleIncrementSize(heap.Type);
         for(UINT i=0;i<4;i++)srv(staging_.Get(),i);

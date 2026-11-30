@@ -86,3 +86,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python native-parity.py build build/native
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build owned native DXGI swapchain test
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild native-swapchain.cpp /Fe:build\native-swapchain.exe /link d3d12.lib dxgi.lib d3dcompiler.lib user32.lib
+          if errorlevel 1 exit /b 1
+      - name: Test actual native swapchain output (software WARP)
+        run: |
+          build/native-swapchain.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
