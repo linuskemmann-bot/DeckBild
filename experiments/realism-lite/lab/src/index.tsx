@@ -4,12 +4,13 @@ import { useState, useEffect } from "react";
 import { FaFlask } from "react-icons/fa";
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
-type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; hardware:Record<string,number> };
+type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
 const configureUpload=callable<[repo:string,token:string],{ok:boolean;error?:string}>("configure_upload");
 const disableUpload=callable<[],boolean>("disable_upload");
+const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
 function Content() {
   const [s,setS]=useState<Status|null>(null);
@@ -49,6 +50,12 @@ function Content() {
         <PanelSectionRow><input aria-label="GitHub Token" type="password" autoComplete="off" placeholder="Fine-grained Token" value={token} onChange={e=>setToken(e.target.value)} style={{width:"100%"}}/></PanelSectionRow>
         <PanelSectionRow><ButtonItem disabled={syncBusy||!repo||!token} onClick={()=>void connect()}>Private Übertragung ausdrücklich aktivieren</ButtonItem></PanelSectionRow>
       </>}
+    </PanelSection>
+    <PanelSection title="Grafikdiagnose">
+      <PanelSectionRow><div>HDR-fähig: {s?.graphics?.display?.hdr_supported===undefined?"–":s.graphics.display.hdr_supported?"Ja":"Nein"} · VRR-fähig: {s?.graphics?.display?.vrr_supported===undefined?"–":s.graphics.display.vrr_supported?"Ja":"Nein"}<br/>Unterstützte Hz: {s?.graphics?.display?.supported_refresh_hz?.join(", ")||"–"}</div></PanelSectionRow>
+      <PanelSectionRow><ToggleField label="Optionale Bildanalyse" checked={s?.image_analysis??false} disabled={!s} onChange={async v=>{try{setS(await setImageAnalysis(v));}catch{setError("Bildanalyse konnte nicht geändert werden");}}}/></PanelSectionRow>
+      <PanelSectionRow><div>Alle zwei Minuten temporäre Spielbildaufnahme; nur Farb-, Helligkeits- und Kantenstatistik. Keine Bilddatei im Bericht. Kann kurz Leistung kosten. {s?.graphics?.error??""}</div></PanelSectionRow>
+      <PanelSectionRow><div>Bildproben: {s?.graphics?.image_samples??0} · Renderadapter-Proben: {s?.graphics?.bridge_samples??0}<br/>Tiefen-, Bewegungs- und Materialdaten nur mit externem Adapter; aktuell nicht angebunden.</div></PanelSectionRow>
     </PanelSection>
     <PanelSection title="Realism – Experimental">
       <PanelSectionRow><div>Bildverarbeitung noch nicht im Spiel angebunden. Baseline-Aufzeichnung ohne Effekt. Kein Eingriff in DeckBild, SteamOS oder Startoptionen.</div></PanelSectionRow>
