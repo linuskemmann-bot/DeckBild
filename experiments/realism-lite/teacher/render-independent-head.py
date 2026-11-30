@@ -21,12 +21,15 @@ def fetch(root):
             p=PurePosixPath(i.filename)
             if p.is_absolute() or '..' in p.parts or '\\' in i.filename or stat.S_ISLNK(i.external_attr>>16):raise ValueError('unsafe archive member')
             if i.is_dir():continue
-            if p.suffix.lower() not in {'.obj','.mtl','.jpg','.jpeg','.png','.tif','.tiff','.bmp'}:continue
+            if p.suffix.lower() not in {'.obj','.mtl','.jpg','.jpeg','.png','.tif','.tiff','.bmp','.txt'}:continue
             out=dst.joinpath(*p.parts);out.parent.mkdir(parents=True,exist_ok=True)
             out.write_bytes(z.read(i))
     models=list(dst.rglob('*.obj'))+list(dst.rglob('*.OBJ'))
     if len(models)!=1:raise ValueError('expected one OBJ, got '+str(models))
     model=models[0]
+    geometry_only=not any(p.suffix.lower()=='.mtl' for p in dst.rglob('*') if p.is_file())
+    if geometry_only and any(p.suffix.lower() in {'.jpg','.jpeg','.png','.tif','.tiff','.bmp'} for p in dst.rglob('*') if p.is_file()):raise ValueError('unexpected texture without material library')
+    if hashlib.sha256(data).hexdigest()!='56f4ca5e7da8fd7cbaa10c6d0c46f76b56599d8578b78a71926e752f171b0843':raise ValueError('archive hash changed since initial acquisition')
     inventory={'archive_sha256':hashlib.sha256(data).hexdigest(),'archive_members':[{'name':i.filename,'bytes':i.file_size} for i in zipfile.ZipFile(archive).infolist()],'extracted_files':[str(p.relative_to(dst)) for p in dst.rglob('*') if p.is_file()]}
     (root/'source-provenance.json').write_text(json.dumps(inventory,indent=2))
     print('Archive inventory:',json.dumps(inventory),flush=True)
@@ -61,7 +64,12 @@ def fetch(root):
         return kind+' '+rel
     obj_lines=[]
     for line in model.read_text(errors='replace').splitlines():
-        if line.lstrip().startswith('mtllib '):line=rewrite(model,'mtllib',line.lstrip()[7:],{'.mtl'})
+        if line.lstrip().split(maxsplit=1)[:1]==['mtllib']:
+            if geometry_only:
+                if line.strip()!='mtllib':raise ValueError('nonempty missing material reference')
+                repairs.append({'owner':str(model.relative_to(dst)),'directive':'mtllib','original':'','resolved':None})
+                continue
+            line=rewrite(model,'mtllib',line.lstrip()[7:],{'.mtl'})
         obj_lines.append(line)
     model.write_text('\n'.join(obj_lines)+'\n')
     for mtl in dst.rglob('*'):
@@ -74,13 +82,13 @@ def fetch(root):
                 line=rewrite(mtl,tokens[0],tokens[1],{'.jpg','.jpeg','.png','.tif','.tiff','.bmp'})
             lines.append(line)
         mtl.write_text('\n'.join(lines)+'\n')
-    manifest={'url':URL,'source':SOURCE,'license':'CC-BY-4.0','credit':CREDIT,'archive_sha256':hashlib.sha256(data).hexdigest(),'archive_bytes':len(data),'original_files':original_hashes,'reference_repairs':repairs,'normalized_files':{str(p.relative_to(dst)):hashlib.sha256(p.read_bytes()).hexdigest() for p in dst.rglob('*') if p.is_file()}}
+    manifest={'url':URL,'source':SOURCE,'license':'CC-BY-4.0','credit':CREDIT,'archive_sha256':hashlib.sha256(data).hexdigest(),'archive_bytes':len(data),'geometry_only':geometry_only,'original_files':original_hashes,'reference_repairs':repairs,'normalized_files':{str(p.relative_to(dst)):hashlib.sha256(p.read_bytes()).hexdigest() for p in dst.rglob('*') if p.is_file()}}
     (root/'source-provenance.json').write_text(json.dumps(manifest,indent=2))
-    return model
+    return model,geometry_only
 def look(obj,target):
     obj.rotation_euler=(Vector(target)-obj.location).to_track_quat('-Z','Y').to_euler()
 def main():
-    root=Path(sys.argv[1]).resolve();model=fetch(root);out=root/'renders';out.mkdir()
+    root=Path(sys.argv[1]).resolve();model,geometry_only=fetch(root);out=root/'renders';out.mkdir()
     (out/'CREDITS.txt').write_text(CREDIT+'\n')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     s=bpy.context.scene;s.view_layers[0].name='ViewLayer'
@@ -95,7 +103,16 @@ def main():
     for o,m in [(o,o.matrix_world.copy()) for o in meshes]:
         o.parent=None;o.matrix_world=Matrix.Scale(2/extent,4)@Matrix.Translation(-center)@m;o.pass_index=1
     textured=[n for m in bpy.data.materials if m.use_nodes for n in m.node_tree.nodes if n.type=='TEX_IMAGE' and n.image]
-    if not textured:raise ValueError('texture missing: not a textured head evaluation')
+    if geometry_only:
+        # Archive contains only geometry and license; explicitly label neutral skin proxy.
+        # Do not claim original albedo or facial appearance.
+        mat=bpy.data.materials.new('Independent neutral skin-color proxy');mat.use_nodes=True
+        p=mat.node_tree.nodes.get('Principled BSDF')
+        p.inputs['Base Color'].default_value=(.48,.27,.18,1)
+        p.inputs['Roughness'].default_value=.48
+        for o in meshes:
+            o.data.materials.clear();o.data.materials.append(mat)
+    elif not textured:raise ValueError('texture missing: not a textured head evaluation')
     for n in textured:
         if not n.image.has_data and not Path(bpy.path.abspath(n.image.filepath)).is_file():raise ValueError('missing image')
     s.world=bpy.data.worlds.new('Studio');s.world.use_nodes=True;s.world.node_tree.nodes['Background'].inputs['Strength'].default_value=.12
@@ -109,6 +126,6 @@ def main():
         key.location=direction*2-side*1.7+Vector((0,0,2.4));look(key,(0,0,0))
         fill.location=direction*1.6+side*2+Vector((0,0,.7));look(fill,(0,0,0))
         bpy.ops.file.pack_all();bpy.ops.wm.save_as_mainfile(filepath=str(root/f'view-{i}.blend'))
-        sys.argv=[str(renderer),'--',str(out/f'view-{i}'),'artec-head-independent','test','--source-url',SOURCE,'--license','CC-BY-4.0','--credit',CREDIT,'--width','256','--height','160','--samples','64','--appearance-teacher']
+        sys.argv=[str(renderer),'--',str(out/f'view-{i}'),'artec-head-independent','test','--source-url',SOURCE,'--license','CC-BY-4.0','--credit',CREDIT+(' Neutral skin-color proxy, source has no textures.' if geometry_only else ''),'--width','256','--height','160','--samples','64','--appearance-teacher']
         runpy.run_path(str(renderer),run_name='__main__')
 if __name__=='__main__':main()
