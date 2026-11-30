@@ -28,7 +28,7 @@ jobs:
       - name: Compile and validate portable Vulkan compute shaders
         run: |
           mkdir -p build
-          for shader in local-infer guided-composite fast-composite hybrid-composite; do
+          for shader in local-infer guided-composite fast-composite hybrid-composite temporal-residual; do
             glslangValidator -V --target-env vulkan1.1 "$shader.comp" -o "build/$shader.spv"
             spirv-val --target-env vulkan1.1 "build/$shader.spv"
           done
@@ -68,7 +68,42 @@ jobs:
           if grep -Ei 'validation error|VUID-|UNASSIGNED-' build/hybrid-dispatch.log; then exit 1; fi
           python dispatch-fixture.py verify build/hybrid-fixture --model build/model-v054.bin --hybrid
       - name: Temporal residual reference tests
-        run: node temporal-reference.mjs --self-test
+        run: |
+          node temporal-reference.mjs --self-test
+          node temporal-sequence-test.mjs
+      - name: Execute temporal residual Vulkan safety tests
+        run: |
+          g++ -std=c++17 -O2 temporal-test.cpp -lvulkan -o build/temporal-test
+          ICD="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$ICD"
+          VK_ICD_FILENAMES="$ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation build/temporal-test build 2>&1 | tee build/temporal.log
+          if grep -Ei 'validation error|VUID-|UNASSIGNED-' build/temporal.log; then exit 1; fi
+          grep '^temporal_gpu_cases_passed=18
+      - name: Timestamp benchmark (software Vulkan, not Steam Deck performance)
+        run: |
+          ICD="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$ICD"
+          for scale in quarter half; do
+            if [ "$scale" = quarter ]; then LW=320; LH=200; else LW=640; LH=400; fi
+            python benchmark-fixture.py "build/bench-$scale" 1280 800 "$LW" "$LH"
+            VK_ICD_FILENAMES="$ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation build/dispatch-test build "build/bench-$scale" 1280 800 "$LW" "$LH" 2>&1 | tee "build/benchmark-$scale.log"
+            if grep -Ei 'validation error|VUID-|UNASSIGNED-' "build/benchmark-$scale.log"; then exit 1; fi
+            grep '^benchmark_json=' "build/benchmark-$scale.log"
+            DECKBILD_FAST_COMPOSITE=1 VK_ICD_FILENAMES="$ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation build/dispatch-test build "build/bench-$scale" 1280 800 "$LW" "$LH" 2>&1 | tee "build/fast-benchmark-$scale.log"
+            if grep -Ei 'validation error|VUID-|UNASSIGNED-' "build/fast-benchmark-$scale.log"; then exit 1; fi
+            grep '^benchmark_json=' "build/fast-benchmark-$scale.log"
+            DECKBILD_HYBRID_COMPOSITE=1 VK_ICD_FILENAMES="$ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation build/dispatch-test build "build/bench-$scale" 1280 800 "$LW" "$LH" 2>&1 | tee "build/hybrid-benchmark-$scale.log"
+            if grep -Ei 'validation error|VUID-|UNASSIGNED-' "build/hybrid-benchmark-$scale.log"; then exit 1; fi
+            grep '^benchmark_json=' "build/hybrid-benchmark-$scale.log"
+            rm -r "build/bench-$scale"
+          done
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: experimental-vulkan-reference
+          path: experiments/realism-lite/gpu/build/
+          retention-days: 7
+ build/temporal.log
       - name: Timestamp benchmark (software Vulkan, not Steam Deck performance)
         run: |
           ICD="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
