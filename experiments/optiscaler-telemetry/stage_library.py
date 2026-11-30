@@ -80,9 +80,9 @@ def test_stage(release_source, upstream_archive, upstream_files, candidate_archi
     if install(store,verified/"OptiScaler.dll",expected,confirmed=True)["state"]!="already_installed":
         raise ValueError("installer not idempotent")
     experimental=installed_entry()
-    if select_opti_entry(library.newest_first(store.installed()),"292030","fsr4","xefg")!=stable:
+    if select_opti_entry(library.newest_first(store.installed()),"292030","fsr4","xe")!=stable:
         raise ValueError("experimental component selected by default")
-    if select_opti_entry(library.newest_first(store.installed()),"292030","fsr4","xefg",ID)!=experimental:
+    if select_opti_entry(library.newest_first(store.installed()),"292030","fsr4","xe",ID)!=experimental:
         raise ValueError("explicit selection failed")
     # Register in the disposable fixture using the actual patched source, not a mocked entry.
     from deckyscaler.application.patcher import Patcher
