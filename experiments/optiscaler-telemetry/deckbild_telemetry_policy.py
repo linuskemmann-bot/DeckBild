@@ -12,7 +12,7 @@ def select_opti_entry(entries, appid, scale, fg, telemetry_version=None):
         normal=[entry for entry in entries if not str(entry.id).startswith("telemetry-")]
         if not normal:raise ValueError("Öffne Updates und installiere zuerst OptiScaler.")
         return normal[0]
-    if (str(appid)!="292030" or scale!="fsr4" or fg not in ("off","xefg")
+    if (str(appid)!="292030" or scale!="fsr4" or fg not in ("off","xe")
             or not isinstance(telemetry_version,str) or not EXPERIMENTAL.fullmatch(telemetry_version)):
         raise ValueError("Experimentelle Grafikdaten sind für dieses Profil nicht freigegeben.")
     matches=[entry for entry in entries if entry.id==telemetry_version and entry.family=="0.9"]
