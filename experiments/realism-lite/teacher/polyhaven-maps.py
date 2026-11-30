@@ -24,7 +24,9 @@ def maps(asset,root):
     response=get('https://api.polyhaven.com/files/'+asset,4*1024*1024);files=json.loads(response)
     records={}
     for kind in ('diff','rough','nor_gl'):
-        options=files.get(kind,{}).get('1k',{})
+        aliases={'diff':('Diffuse','diff'),'rough':('Rough','rough'),'nor_gl':('nor_gl',)}[kind]
+        key=next((k for k in aliases if k in files),None)
+        options=files.get(key,{}).get('1k',{})
         fmt=next((k for k in ('png','jpg') if k in options),None)
         if fmt is None:raise ValueError(f'{asset} missing {kind}; available maps: {list(files)}')
         info=options[fmt];data=get(info['url'],16*1024*1024)
