@@ -13,7 +13,7 @@
 #include <limits>
 #include <cstring>
 #include <memory>
-#include "handoff.h"
+#include "ffx-handoff.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
 #define OK(x) check((x),#x)
@@ -151,26 +151,47 @@ struct Test{
     if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot fence");
     // Record a second frame in the same slot without allocating any images or descriptors.
     OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
-    // Mock FFX-shaped descriptor; real D3D12 texture resources. A consumer
-    // runs after Realism on the same list, with its own restored bindings.
-    struct Resource {void* resource; DXGI_FORMAT format; UINT state;};
-    struct Size {UINT width,height;};
-    struct Dispatch {Resource color;Size renderSize;UINT other;};
-    Dispatch original{{src.Get(),src->GetDesc().Format,64},{w,h},42},candidate=original;
-    auto factory=[](ID3D12Resource* r){return Resource{r,r->GetDesc().Format,64};};
-    if(realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),true,factory))
+    // Real pinned SDK descriptor and resource factory, simulated consumer.
+    ffxDispatchDescUpscale original{};
+    original.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
+    original.commandList=cmd.Get();
+    original.renderSize={w,h};original.upscaleSize={w*2,h*2};
+    original.color=ffxApiGetResourceDX12(src.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    original.output=ffxApiGetResourceDX12(consumed.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+    original.jitterOffset={.25f,-.5f};original.motionVectorScale={float(w),float(h)};
+    original.preExposure=exposure;original.reset=true;original.cameraNear=.1f;
+    original.frameTimeDelta=27.f;
+    ffxDispatchDescUpscale candidate=original;
+    if(realism::FfxCorrectedDispatch(original,candidate,*slot,cmd.Get(),true))
         throw std::runtime_error("stale color selected before recording");
     if(!slot->Record(cmd.Get(),contract))throw std::runtime_error("slot reuse");
-    if(realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),false,factory))
+    if(realism::FfxCorrectedDispatch(original,candidate,*slot,cmd.Get(),false))
         throw std::runtime_error("unsupported consumer accepted");
     auto wrong=original;wrong.renderSize.width++;
-    if(realism::CorrectedDispatch(wrong,candidate,*slot,cmd.Get(),true,factory)||
-       realism::CorrectedDispatch(original,candidate,*slot,nullptr,true,factory))
+    if(realism::FfxCorrectedDispatch(wrong,candidate,*slot,cmd.Get(),true)||
+       realism::FfxCorrectedDispatch(original,candidate,*slot,nullptr,true))
         throw std::runtime_error("mismatched handoff accepted");
-    if(!realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),true,factory)||
-       candidate.color.resource!=slot->Output()||candidate.color.format!=DXGI_FORMAT_R16G16B16A16_FLOAT||
-       candidate.color.state!=64||original.color.resource!=src.Get()||candidate.other!=42)
-        throw std::runtime_error("corrected resource descriptor handoff failed");
+    wrong=original;wrong.color.state=FFX_API_RESOURCE_STATE_COMMON;
+    if(realism::FfxCorrectedDispatch(wrong,candidate,*slot,cmd.Get(),true))
+        throw std::runtime_error("unknown state accepted");
+    wrong=original;wrong.commandList=nullptr;
+    if(realism::FfxCorrectedDispatch(wrong,candidate,*slot,cmd.Get(),true))
+        throw std::runtime_error("wrong list accepted");
+    ffxDispatchDescHeader extension{};wrong=original;wrong.header.pNext=&extension;
+    if(realism::FfxCorrectedDispatch(wrong,candidate,*slot,cmd.Get(),true))
+        throw std::runtime_error("unknown extension accepted");
+    if(candidate.color.resource!=src.Get())throw std::runtime_error("rejected handoff changed original candidate");
+    if(!realism::FfxCorrectedDispatch(original,candidate,*slot,cmd.Get(),true)||
+       candidate.color.resource!=slot->Output()||
+       candidate.color.description.format!=FFX_API_SURFACE_FORMAT_R16G16B16A16_FLOAT||
+       candidate.color.state!=FFX_API_RESOURCE_STATE_COMPUTE_READ||
+       original.color.resource!=src.Get()||candidate.output.resource!=original.output.resource||
+       candidate.jitterOffset.x!=original.jitterOffset.x||candidate.jitterOffset.y!=original.jitterOffset.y||
+       candidate.motionVectorScale.x!=original.motionVectorScale.x||
+       candidate.upscaleSize.width!=original.upscaleSize.width||
+       candidate.preExposure!=original.preExposure||candidate.reset!=original.reset||
+       candidate.cameraNear!=original.cameraNear||candidate.frameTimeDelta!=original.frameTimeDelta)
+        throw std::runtime_error("corrected FFX resource descriptor handoff failed");
     auto* selected=static_cast<ID3D12Resource*>(candidate.color.resource);
     for(UINT j=15;j<19;j++)srv(selected,j);uav(consumed,19);
     ID3D12DescriptorHeap* consumerHeaps[]={heap.Get()};
@@ -183,7 +204,7 @@ struct Test{
     for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     finish();
     if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot reuse fence");
-    if(realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),true,factory))
+    if(realism::FfxCorrectedDispatch(original,candidate,*slot,cmd.Get(),true))
         throw std::runtime_error("submitted slot reused as a color descriptor");
     save(crb,prefix+"-handoff.f16");
     std::cout<<"runtime_slot_reused=1 handoff_consumer_dispatched=1\n";
