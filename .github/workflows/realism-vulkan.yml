@@ -1,0 +1,42 @@
+name: Realism Vulkan shader validation
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-vulkan.yml'
+      - 'experiments/realism-lite/gpu/**'
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/gpu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install compiler and CPU reference dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y glslang-tools spirv-tools
+          python -m pip install numpy
+      - name: Compile and validate portable Vulkan compute shaders
+        run: |
+          mkdir -p build
+          for shader in local-infer guided-composite; do
+            glslangValidator -V --target-env vulkan1.1 "$shader.comp" -o "build/$shader.spv"
+            spirv-val --target-env vulkan1.1 "build/$shader.spv"
+          done
+      - name: Check CPU weight layout and export FP32 weights
+        run: python export-reference.py ../teacher/student-v054.json --output build/model-v054.bin
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: experimental-vulkan-reference
+          path: experiments/realism-lite/gpu/build/
+          retention-days: 7
