@@ -15,6 +15,11 @@ def inspect_archive(path):
         for f in z.infolist():
             if f.filename.endswith((".py","package.json","plugin.json")):
                 print(f.filename,f.file_size)
+        print("\nLibrary layout and transaction contracts:")
+        for name in ("py_modules/deckyscaler/domain/library.py","py_modules/deckyscaler/infrastructure/library_store.py","py_modules/deckyscaler/domain/bundle.py","py_modules/deckyscaler/domain/patch_record.py"):
+            full="DeckBild/"+name
+            print("=== "+full+" ===")
+            print(z.read(full).decode("utf-8-sig"))
         print("\nRelevant integration points:")
         for f in z.infolist():
             if not f.filename.endswith(".py") or f.file_size>MAX_SOURCE or "/tests/" in f.filename:continue
