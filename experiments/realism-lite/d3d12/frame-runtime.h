@@ -42,6 +42,7 @@ class FrameSlot {
     enum class State { Ready, Recorded, Submitted };
     State state_=State::Ready;
     bool first_=true;
+    ComPtr<ID3D12GraphicsCommandList> recordedList_;
     static bool sameDevice(ID3D12Device* device,ID3D12DeviceChild* r){
         if(!device||!r)return false;
         ComPtr<ID3D12Device> d; if(FAILED(r->GetDevice(IID_PPV_ARGS(&d))))return false;
@@ -123,7 +124,7 @@ public:
     bool Record(ID3D12GraphicsCommandList* list,const InputContract& c){
         if(!Eligible(c)||!Ready()||!sameDevice(device_.Get(),list)||
           (list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT&&list->GetType()!=D3D12_COMMAND_LIST_TYPE_COMPUTE))return false;
-        state_=State::Recorded;
+        state_=State::Recorded;recordedList_=list;
         if(!first_){
             for(auto* r:{low_.Get(),raw_.Get(),out_.Get()})barrier(list,r,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         }
@@ -142,7 +143,13 @@ public:
     // with an exclusive monotonically increasing value. Never signal here.
     bool MarkSubmitted(ID3D12Fence* fence,UINT64 value){
         if(state_!=State::Recorded||!sameDevice(device_.Get(),fence)||!value||value<=value_||value==UINT64_MAX)return false;
-        fence_=fence;value_=value;state_=State::Submitted;return true;
+        fence_=fence;value_=value;state_=State::Submitted;recordedList_.Reset();return true;
+    }
+    // No implicit lifetime transfer. Selection valid only on the same recorded
+    // command list, before submission, and for this slot's original input.
+    ID3D12Resource* CorrectedFor(ID3D12GraphicsCommandList* list,ID3D12Resource* source)const{
+        if(state_!=State::Recorded||list!=recordedList_.Get()||source!=source_.Get())return nullptr;
+        return out_.Get();
     }
     ID3D12Resource* Low()const{return low_.Get();}
     ID3D12Resource* Residual()const{return raw_.Get();}

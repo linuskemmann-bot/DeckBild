@@ -13,7 +13,7 @@
 #include <limits>
 #include <cstring>
 #include <memory>
-#include "frame-runtime.h"
+#include "handoff.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
 #define OK(x) check((x),#x)
@@ -21,7 +21,7 @@ using Res=ComPtr<ID3D12Resource>;
 struct Test{
  ComPtr<ID3D12Device> dev;ComPtr<ID3D12CommandQueue> queue;ComPtr<ID3D12CommandAllocator> alloc;
  ComPtr<ID3D12GraphicsCommandList> cmd;ComPtr<ID3D12Fence> fence;ComPtr<ID3D12RootSignature> root;
- ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite;ComPtr<ID3D12DescriptorHeap> heap;
+ ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite,consumer;ComPtr<ID3D12DescriptorHeap> heap;
  UINT step=0;UINT64 signal=0;
  Test(){
   ComPtr<IDXGIFactory4> factory;OK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
@@ -39,8 +39,8 @@ struct Test{
   params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[2].Constants.Num32BitValues=8;params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
   D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=params;
   ComPtr<ID3DBlob> sig,err;OK(D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));OK(dev->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&root)));
-  area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");composite=pipeline(L"composite.hlsl");hdrArea=pipeline(L"hdr-area.hlsl");hdrComposite=pipeline(L"hdr-composite.hlsl");
-  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=15;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+  area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");composite=pipeline(L"composite.hlsl");hdrArea=pipeline(L"hdr-area.hlsl");hdrComposite=pipeline(L"hdr-composite.hlsl");consumer=pipeline(L"handoff-consumer.hlsl");
+  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=20;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   OK(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=dev->GetDescriptorHandleIncrementSize(hd.Type);
  }
  ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path){
@@ -101,6 +101,7 @@ struct Test{
   auto raw=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
   auto mask=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
   auto output=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+  auto consumed=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
   auto wb=buffer(1500,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);void* p=nullptr;D3D12_RANGE none{0,0};OK(wb->Map(0,&none,&p));memcpy(p,weights.data(),1500);wb->Unmap(0,nullptr);
   realism::InputContract contract{hdr?realism::Encoding::SceneLinear709PreExposed:realism::Encoding::SdrCode,on==1,true,true,true,true,exposure,strength};
   std::unique_ptr<realism::FrameSlot> slot;
@@ -109,7 +110,7 @@ struct Test{
     slot=std::make_unique<realism::FrameSlot>(dev.Get(),ps,src.Get(),mask.Get(),w,h,lw,lh);
     low=slot->Low();raw=slot->Residual();output=slot->Output();
   }
-  auto upload=transfer(src,true),maskUpload=transfer(mask,true),lrb=transfer(low,false),rrb=transfer(raw,false),orb=transfer(output,false);
+  auto upload=transfer(src,true),maskUpload=transfer(mask,true),lrb=transfer(low,false),rrb=transfer(raw,false),orb=transfer(output,false),crb=transfer(consumed,false);
   OK(upload.buf->Map(0,&none,&p));
   for(UINT y=0;y<h;y++)memcpy((char*)p+upload.fp.Offset+UINT64(y)*upload.fp.Footprint.RowPitch,pixels.data()+size_t(y)*w*4,w*16);
   upload.buf->Unmap(0,nullptr);
@@ -150,13 +151,42 @@ struct Test{
     if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot fence");
     // Record a second frame in the same slot without allocating any images or descriptors.
     OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    // Mock FFX-shaped descriptor; real D3D12 texture resources. A consumer
+    // runs after Realism on the same list, with its own restored bindings.
+    struct Resource {void* resource; DXGI_FORMAT format; UINT state;};
+    struct Size {UINT width,height;};
+    struct Dispatch {Resource color;Size renderSize;UINT other;};
+    Dispatch original{{src.Get(),src->GetDesc().Format,64},{w,h},42},candidate=original;
+    auto factory=[](ID3D12Resource* r){return Resource{r,r->GetDesc().Format,64};};
+    if(realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),true,factory))
+        throw std::runtime_error("stale color selected before recording");
     if(!slot->Record(cmd.Get(),contract))throw std::runtime_error("slot reuse");
+    if(realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),false,factory))
+        throw std::runtime_error("unsupported consumer accepted");
+    auto wrong=original;wrong.renderSize.width++;
+    if(realism::CorrectedDispatch(wrong,candidate,*slot,cmd.Get(),true,factory)||
+       realism::CorrectedDispatch(original,candidate,*slot,nullptr,true,factory))
+        throw std::runtime_error("mismatched handoff accepted");
+    if(!realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),true,factory)||
+       candidate.color.resource!=slot->Output()||candidate.color.format!=DXGI_FORMAT_R16G16B16A16_FLOAT||
+       candidate.color.state!=64||original.color.resource!=src.Get()||candidate.other!=42)
+        throw std::runtime_error("corrected resource descriptor handoff failed");
+    auto* selected=static_cast<ID3D12Resource*>(candidate.color.resource);
+    for(UINT j=15;j<19;j++)srv(selected,j);uav(consumed,19);
+    ID3D12DescriptorHeap* consumerHeaps[]={heap.Get()};
+    cmd->SetDescriptorHeaps(1,consumerHeaps);cmd->SetComputeRootSignature(root.Get());
+    dispatch(consumer.Get(),15,w,h,1,1);
+    transition(consumed,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    copy(consumed,crb,false);
     for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
     copy(low,lrb,false);copy(raw,rrb,false);copy(output,orb,false);
     for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     finish();
     if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot reuse fence");
-    std::cout<<"runtime_slot_reused=1\n";
+    if(realism::CorrectedDispatch(original,candidate,*slot,cmd.Get(),true,factory))
+        throw std::runtime_error("submitted slot reused as a color descriptor");
+    save(crb,prefix+"-handoff.f16");
+    std::cout<<"runtime_slot_reused=1 handoff_consumer_dispatched=1\n";
   }else finish();
   save(lrb,prefix+"-low.f16");save(rrb,prefix+"-raw.f16");save(orb,prefix+"-out.f16");
  }
