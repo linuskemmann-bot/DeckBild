@@ -9,6 +9,7 @@ on:
       - 'experiments/realism-lite/teacher/render-blender-pair.py'
       - 'experiments/realism-lite/teacher/prepare_tensors.py'
       - 'experiments/realism-lite/teacher/head-view-ablation.py'
+      - 'experiments/realism-lite/teacher/head-gate-study.py'
 permissions:
   contents: read
 jobs:
@@ -47,6 +48,10 @@ jobs:
         env:
           OPENBLAS_NUM_THREADS: '1'
         run: python head-view-ablation.py head-output/renders/view-*/pair.npz --output head-output/renders/view-ablation.json
+      - name: Evaluate strict geometry validity and boundary taper
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python head-gate-study.py head-output/renders/view-*/pair.npz --output head-output/renders/gate-study.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
