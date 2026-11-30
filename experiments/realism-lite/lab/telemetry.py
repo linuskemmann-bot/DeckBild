@@ -7,7 +7,7 @@ LIMIT=100
 class Store:
     def __init__(self,path):
         self.path=Path(path);self.path.mkdir(mode=0o700,parents=True,exist_ok=True)
-        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None
+        self.active=None;self.recent=deque(maxlen=4096);self.error=None;self.saved=0;self.last=0;self.started=0;self.hw={};self.windows=deque(maxlen=30);self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images=deque(maxlen=6);self.bridge_samples=deque(maxlen=20);self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0
     def focus(self,app):
         if not isinstance(app,int) or isinstance(app,bool) or not 0<=app<=0xffffffff: return
         if app==769:app=0
@@ -30,6 +30,11 @@ class Store:
             if isinstance(display,dict) and display:self.display=display
             packet=data.get('bridge')
             if isinstance(packet,dict) and (not self.bridge_samples or packet['frame_id']!=self.bridge_samples[-1]['data']['frame_id']):
+                packet=dict(packet)
+                if 'resource_catalog' in packet:
+                    catalog=packet.pop('resource_catalog')
+                    if catalog:self.resource_catalog=catalog
+                self.catalog_dropped=packet.pop('resource_catalog_dropped',self.catalog_dropped)
                 self.bridge_samples.append({'offset_s':int(time.monotonic()-self.started),'data':packet})
             return
         if kind=='image_stats':
@@ -70,7 +75,7 @@ class Store:
             self.checkpoint();return True
         return False
     def graphics_status(self):
-        return {'display':self.display,'image_samples':len(self.images),'bridge_samples':len(self.bridge_samples),'latest_adapter':self.bridge_samples[-1]['data'] if self.bridge_samples else None,'error':self.graphics_error}
+        return {'display':self.display,'image_samples':len(self.images),'bridge_samples':len(self.bridge_samples),'latest_adapter':self.bridge_samples[-1]['data'] if self.bridge_samples else None,'catalog_count':len(self.resource_catalog),'error':self.graphics_error}
     def report(self):
         if not self.active:return None
         a=self.active;n=a['sample_count'];out={k:v for k,v in a.items() if k not in ('sum_ms','histogram_ms')}
@@ -85,7 +90,7 @@ class Store:
         out['hardware']={k:{'n':v[0],'mean':round(v[1]/v[0],3),'min':v[2],'max':v[3]} for k,v in self.hw.items()}
         out['windows']=[{'offset_s':w['offset_s'],'n':w['n'],'mean_ms':round(w['sum_ms']/w['n'],3) if w['n'] else None,'over50':w['over50'],'hardware':{k:round(v[1]/v[0],3) for k,v in w['hw'].items()}} for w in [*self.windows,*([self.window] if self.window else [])]]
         out['markers']=list(self.markers)
-        out['graphics']={k:v for k,v in {'display':self.display,'image_samples':list(self.images),'adapter_samples':list(self.bridge_samples),'capture_error':self.graphics_error}.items() if v}
+        out['graphics']={k:v for k,v in {'display':self.display,'image_samples':list(self.images),'adapter_samples':list(self.bridge_samples),'capture_error':self.graphics_error,'resource_catalog':self.resource_catalog,'resource_catalog_dropped':self.catalog_dropped}.items() if v}
         out['source']='gamescope_app_performance_stats';out['limits']='presentation samples; not proven native FPS or complete per-frame capture; no shader active'
         return out
     def checkpoint(self):
