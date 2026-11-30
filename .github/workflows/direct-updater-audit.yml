@@ -1,0 +1,53 @@
+name: Audit DeckBild update compatibility
+on:
+  push:
+    branches: [fix/direct-updater-release-audit]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect published release assets and installed identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, subprocess, tempfile, zipfile
+          releases=json.loads(subprocess.check_output(['gh','api','repos/'+__import__('os').environ['GH_REPO']+'/releases?per_page=100']))
+          for r in releases[:12]:
+              print(r['tag_name'], 'draft='+str(r['draft']), 'prerelease='+str(r['prerelease']), 'assets='+str([a['name'] for a in r['assets']]))
+          stable=[r for r in releases if not r['draft'] and not r['prerelease'] and re.fullmatch(r'v?\d+\.\d+\.\d+',r['tag_name'])]
+          stable.sort(key=lambda r:tuple(map(int,r['tag_name'].lstrip('v').split('.'))),reverse=True)
+          assert stable, 'No stable numeric release'
+          identities=[]
+          with tempfile.TemporaryDirectory() as d:
+              for r in stable[:3]:
+                  tag=r['tag_name']; version=tag.lstrip('v')
+                  expected='DeckBild-'+version+'.zip'
+                  matches=[a for a in r['assets'] if a['name']==expected]
+                  assert len(matches)==1, f'{tag}: expected exactly one {expected}'
+                  path=pathlib.Path(d)/expected
+                  subprocess.run(['gh','release','download',tag,'--pattern',expected,'--output',str(path)],check=True)
+                  with zipfile.ZipFile(path) as z:
+                      names=z.namelist()
+                      assert z.testzip() is None
+                      roots={n.split('/')[0] for n in names}
+                      assert len(roots)==1, f'{tag}: multiple archive roots'
+                      root=roots.pop()
+                      manifest=json.loads(z.read(root+'/plugin.json'))
+                      package=json.loads(z.read(root+'/package.json'))
+                      assert root+'/dist/index.js' in names
+                      print('ARCHIVE',json.dumps({'tag':tag,'asset':expected,'root':root,'plugin':manifest.get('name'),'package':package.get('name'),'version':package.get('version'),'manifest_version':manifest.get('version'),'repository':package.get('repository')},ensure_ascii=False))
+                      assert manifest.get('name')=='DeckBild'
+                      assert package.get('version')==version, f'{tag}: package version mismatch'
+                      assert not manifest.get('version') or manifest['version']==version
+                      identities.append((root,manifest.get('name'),package.get('name')))
+          assert len(set(identities))==1, f'Installed identities differ across stable releases: {identities}'
+          print('Stable release versions and installed identities are consistent.')
+          PY
