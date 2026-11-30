@@ -1,0 +1,133 @@
+--- a/FEHLERLISTE.md
++++ b/FEHLERLISTE.md
+@@ -39,7 +39,7 @@
+ | 25 | Der MAKO-Launch-Builder konnte bei wiederholtem Aufruf mit bereits verwalteten Optionen mehrere eigene Wrapper ineinander verschachteln. | 0.3.45: 10 Wiederholungen, Versionswechsel, identische Duplikate im gespeicherten Profil, Rückbau und fremde Optionen offline geprüft. Ältere/fremde `mako-run`-Befehle werden nicht automatisch entfernt; OLED-Nachtest offen. |
+ | 26 | Der Rückbau konnte eine seit dem Patch ersetzte Spieldatei mit ihrer älteren Sicherung überschreiben. | 0.3.45: Konflikt vor Dateioperationen blockiert; beide Fassungen bleiben erhalten. Offline-Dateitests bestanden; echtes Spielupdate offen. |
+ | 27 | Witcher 3 auf Steam Deck OLED (DX12, GE-Proton 10-32): Am westlichen der zwei Nester westlich von Benkelheim wiederholt bis auf 1–4 FPS und ca. 707 ms Frametime, teils Schwarzbild. Beobachtet mit FSR 4 und mit oder ohne XeFG. Laut Nutzer trat das Problem nach neuem Speicherstand und erneut mit DeckBild auf Spielstandard und Frame Generation Aus auf. | Laufzeitursache offen. CD PROJEKT RED hat den Eingang des Fehlerberichts mit Fotos bestätigt. Gegenprobe spricht gegen den DeckBild-Upscaler oder XeFG als notwendige Bedingung. Hardwareabnahme für 1.0 ausstehend. |
+-| 28 | Beim Rückbau eines MAKO-Profils auf Spielstandard und FG Aus meldete das OLED abweichende Steam-Startoptionen; Wiederholung scheiterte. Gespeicherte Originaloptionen waren leer. | RC8 erlaubt nur das Entfernen des exakt eigenen Wrappers unter Erhalt sonstiger Optionen oder den einzelnen Steam-Platzhalter bei leerem Original. 70 Offline-Tests und Geräte-Nachtest ausstehend; konkrete Abweichung auf dem OLED noch unbekannt. |
++| 28 | Beim Rückbau eines MAKO-Profils auf Spielstandard und FG Aus meldete das OLED abweichende Steam-Startoptionen; Wiederholung scheiterte. Gespeicherte Originaloptionen waren leer. Der Nutzer hatte nach früherer Empfehlung `SteamDeck=0 /home/deck/.local/bin/mako-run %command%` manuell eingetragen. | RC8 schützt fremde Optionen. RC9 erkennt die exakt dokumentierte manuelle Zeile beim ausdrücklichen Rückbau mit leerem Original, lehnt abweichende Optionen weiterhin ab. 73 Offline-Tests; OLED-Nachtest offen. |
+ 
+ ## Prüfstand 0.3.45
+ 
+--- a/README.md
++++ b/README.md
+@@ -1,8 +1,12 @@
+-# DeckBild 0.3.56 – Release Candidate 8
++# DeckBild 0.3.57 – Release Candidate 9
+ 
+ Die Oberfläche verwendet dunkles Schieferblau mit dezenten kühlen Akzenten. Das Symbol in der Decky-Liste übernimmt die weiße Steam-Farbe; die bisherige Tiger-Grafik wird nicht mehr geladen. Die kompakten Profilfelder und die Ausrichtung der Spielkachel beim Zurücknavigieren bleiben bestehen.
+ 
+ Steam-Spielprofile für das Schnellmenü auf dem Steam Deck OLED. Die ZIP enthält das Decky-Plugin einschließlich seines Quellcodes. Die Grafikkomponenten lädt DeckBild bei Bedarf von ihren Herausgebern.
++
++## Release Candidate 0.3.57
++
++Für Fallout 4 zeigte der Nutzer die von ihm nach früherer Hilfestellung manuell gesetzte Startoption `SteamDeck=0 /home/deck/.local/bin/mako-run %command%`. Sie war nicht der private `mako-launch`-Wrapper von DeckBild, während das Profil als gesichertes Original leere Startoptionen enthielt. Beim ausdrücklichen **Profil zurücksetzen** erkennt DeckBild nun diese exakt bekannte, manuelle Startoption und setzt auf das gesicherte leere Original zurück. Zusätzliche Parameter, ein anderer Pfad, ein geänderter Befehl oder ein nicht leeres gespeichertes Original bleiben gesperrt. Das schützt unbekannte fremde Änderungen und setzt keine beliebigen manuellen Startoptionen zurück. Ein Praxistest des konkreten Falls auf dem Steam Deck steht noch aus.
+ 
+ ## Release Candidate 0.3.56
+ 
+@@ -68,7 +72,7 @@
+ 
+ ## Installation und erstes Profil
+ 
+-1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.56.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
++1. In den Decky-Einstellungen unter **Developer → Install Plugin from ZIP** die geschlossene Datei **DeckBild-0.3.57.zip** wählen. So lassen sich auch frühere DeckBild-Versionen aktualisieren; das bisherige DeckBild vorher nicht deinstallieren. Einen bereits laufenden Modellbau am besten erst abschließen lassen, bevor das Plugin aktualisiert wird.
+ 2. Das Spiel beenden. Im Schnellmenü **DeckBild** öffnen und das Spiel auswählen.
+ 3. **Upscaling** und **Frame Generation** wählen. Fehlt eine Komponente, führt **Einrichten** zur passenden Version. **Version installieren** drücken und mit **Zurück** zur bisherigen Auswahl zurückkehren.
+ 4. **Anwenden** drücken und das Spiel neu starten. **Diagnose** zeigt den Laufzeitstatus, kurze Spielhinweise und konkrete Probleme. Zum Wiederherstellen auf der Hauptseite **Spielstandard** und **Frame Generation aus** wählen und **Profil zurücksetzen** drücken.
+--- a/RELEASE-ABNAHME.md
++++ b/RELEASE-ABNAHME.md
+@@ -1,4 +1,6 @@
+-# DeckBild 0.3.56 – RC8 / Abnahme vor 1.0
++# DeckBild 0.3.57 – RC9 / Abnahme vor 1.0
++
++**Fallout 4 / MAKO:** Nachträglich wurde die tatsächliche Steam-Startoption `SteamDeck=0 /home/deck/.local/bin/mako-run %command%` fotografiert. Sie wurde vom Nutzer nach einer früheren Empfehlung manuell gesetzt; die gesicherten Originaloptionen waren leer. RC9 erkennt ausschließlich diese vollständige manuelle Zeile bei ausdrücklich angefordertem MAKO-Rückbau und leerem Original und gibt das leere Original an Steam zurück. Bei weiteren unbekannten Zeichen oder anderem Original erfolgt kein Eingriff. Offline geprüft; Rückbau auf dem Steam Deck noch offen.
+ 
+ **MAKO-Rückbau, offener OLED-Nachtest:** Beim Wechsel von MAKO ×2 zu Spielstandard und FG Aus meldete DeckBild abweichende Steam-Startoptionen; ein zweiter Rückbauversuch scheiterte genauso. Der ursprüngliche Optionswert war laut Fehlermeldung leer. RC8 lässt einen Rückbau nur zu, wenn der aktuell vorhandene MAKO-Wrapper exakt dem gespeicherten DeckBild-Wrapper entspricht; alle anderen aktuellen Optionen bleiben erhalten. Ein bereits entfernter Wrapper mit nur `%command%` ist bei zuvor leerem Original ebenfalls zulässig. Unbekannte Wrapper werden nicht entfernt. Ohne die tatsächlichen Steam-Startoptionen ist weder die Ursache der Abweichung noch die Wirksamkeit dieser Korrektur auf dem betroffenen Gerät nachgewiesen.
+ 
+--- a/main.py
++++ b/main.py
+@@ -828,6 +828,9 @@
+             self._mako_root(), options, state["launch"])
+         if not known and not duplicate and state.get("fg") == "mako":
+             restore_to = mako.remove_owned(self._mako_root(), options, state["launch"])
++            if restore_to is None:
++                restore_to = mako.legacy_reset_target(
++                    self._mako_root(), options, state["launch"], state["original"])
+         if restore_to is None or (not known and not duplicate and state.get("fg") != "mako"):
+             raise ValueError(
+                 "Steam-Startoptionen wurden extern geändert; der DeckBild-Wrapper ist nicht eindeutig. "
+--- a/package.json
++++ b/package.json
+@@ -1 +1 @@
+-{"name":"deckbild","version":"0.3.56","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
++{"name":"deckbild","version":"0.3.57","type":"module","description":"DeckBild für Decky Loader","releaseRepository":"linuskemmann-bot/DeckBild"}
+--- a/py_modules/deckbild_mako.py
++++ b/py_modules/deckbild_mako.py
+@@ -184,6 +184,23 @@
+     return remaining
+ 
+ 
++def legacy_reset_target(root, options, stored, original):
++    """Allow explicit reset of the one documented manual MAKO launch recipe.
++
++    The recipe was supplied to DeckBild users when its own MAKO launch path
++    was not working. Only a profile saved before that recipe was entered, with
++    an empty original, may remove it. Any extra option remains a conflict.
++    """
++    if original != "" or not isinstance(options, str):
++        return None
++    _, expected = split_managed(root, stored)
++    if len(expected) != 1:
++        return None
++    if options.strip() == "SteamDeck=0 /home/deck/.local/bin/mako-run %command%":
++        return ""
++    return None
++
++
+ def launch(root, original):
+     if original.count("%command%") > 1:
+         raise ValueError("Die Startoptionen enthalten mehrere Spielbefehle.")
+--- a/tests/test_stabilization.py
++++ b/tests/test_stabilization.py
+@@ -58,6 +58,16 @@
+         self.assertIsNone(mako.remove_owned(self.root,
+                           saved.replace('MAKO_PROFILE=DeckBild', 'MAKO_PROFILE=other'), saved))
+         self.assertIsNone(mako.remove_owned(self.root, 'other %command%', saved))
++
++    def test_manual_legacy_reset_is_exact_and_requires_empty_original(self):
++        saved, _ = mako.launch(self.root, '')
++        manual = 'SteamDeck=0 /home/deck/.local/bin/mako-run %command%'
++        self.assertEqual(mako.legacy_reset_target(self.root, manual, saved, ''), '')
++        for altered in (manual+' -foreign', manual.replace('mako-run', 'other-run'),
++                        manual.replace('SteamDeck=0', 'SteamDeck=1'), 'mako-run %command%'):
++            self.assertIsNone(mako.legacy_reset_target(self.root, altered, saved, ''))
++        self.assertIsNone(mako.legacy_reset_target(self.root, manual, saved, 'MANGOHUD=1'))
++        self.assertIsNone(mako.legacy_reset_target(self.root, manual, 'other %command%', ''))
+ 
+     def test_foreign_mako_and_ambiguous_commands_rejected(self):
+         for original in ('mako-run %command%', '/opt/mako-launch -- %command%',
+--- a/tests/test_transitions.py
++++ b/tests/test_transitions.py
+@@ -313,6 +313,22 @@
+         self.plugin._finish(self.appid,'')
+         self.assertFalse(self.profile.exists())
+ 
++    def test_reset_documented_manual_mako_recipe(self):
++        self.apply('stock','mako','')
++        manual='SteamDeck=0 /home/deck/.local/bin/mako-run %command%'
++        result=self.plugin._reset(self.appid,manual)
++        self.assertEqual(result['restore_to'],'')
++        self.assertTrue(result['files_ready'])
++        self.plugin._finish(self.appid,'')
++        self.assertFalse(self.profile.exists())
++
++    def test_reset_rejects_manual_recipe_with_other_options(self):
++        self.apply('stock','mako','')
++        manual='SteamDeck=0 /home/deck/.local/bin/mako-run %command% -foreign'
++        with self.assertRaisesRegex(ValueError,'nicht eindeutig'):
++            self.plugin._reset(self.appid,manual)
++        self.assertEqual(self.plugin._read(self.appid)['phase'],'done')
++
+     def test_foreign_marker_blocks_switch_and_reset(self):
+         current=self.apply('fsr3','off',self.original)
+         marker=self.target/bundle.MARKER_FILENAME; meta=files.read_json(marker); meta['appid']='99'; files.write_json(marker,meta)
