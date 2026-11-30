@@ -1,0 +1,29 @@
+name: Inspect previous Direct Updater compatibility build
+on:
+  push:
+    paths: ['.github/workflows/inspect-direct-updater.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          mkdir -p /tmp/ddu && cd /tmp/ddu
+          gh release download direct-updater-fix-0.2.6 --pattern upstream.patch --pattern test_case_fix.py --pattern Decky-Direct-Updater-Fix.zip --pattern SHA256SUMS
+          cat upstream.patch
+          cat test_case_fix.py
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('Decky-Direct-Updater-Fix.zip') as z:
+              for n in z.namelist():
+                  if n.count('/')==1 and n.endswith(('plugin.json','package.json')):
+                      print(n,z.read(n).decode())
+                  if n.endswith('/direct_updater/package_validation.py'):
+                      c=z.read(n).decode()
+                      i=c.index('def stage_download')
+                      print(c[i:i+1000])
+          PY
