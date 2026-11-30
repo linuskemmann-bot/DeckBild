@@ -1,0 +1,25 @@
+# DeckBild 1.0 – aktueller Abnahmestand
+
+**Stand: 30. November 2026.** Grundlage ist die installierbare Version 0.3.57 RC9. Diese Datei dokumentiert Beobachtungen und bewusst offene Grenzen; sie erklärt nicht alle 33 offline geprüften Konfigurationen zu Hardware-PASS. Die ältere `RELEASE-ABNAHME.md` in der 0.3.57-ZIP ist ein damaliger Stand und enthält inzwischen überholte `OFFEN`-Einträge.
+
+| Bereich | Befund auf Steam Deck OLED | Einordnung für 1.0 |
+| --- | --- | --- |
+| Update | Nutzer installierte 0.3.49 und später 0.3.57 über die integrierte Updatefunktion. 0.3.57 startete und konnte Fallout 4 verwalten. | **Bestätigt für diese Updatewege**, keine Aussage über beliebige Altversionen. |
+| MAKO ×2 in Fallout 4 | Nach erneutem Anwenden startete das Spiel auf dem eingebauten Display. Grüner FG-Statuspunkt; subjektiv sehr flüssig; Steam zeigte etwa 90 FPS. | **Start, zugeordnete MAKO-Aktivitätsmeldung und Nutzbarkeit bestätigt.** Steam-FPS sind keine getrennte native/FG-Messung. XR-FPS unbekannt. |
+| MAKO-Rückbau | Unter 0.3.57 bereinigte „Profil zurücksetzen“ die auf frühere Empfehlung manuell eingetragene exakte `mako-run`-Zeile. Nach erneutem MAKO-Anwenden und Beenden waren die Startoptionen nach Rückbau wieder leer. | **Für diesen konkreten Startoptionspfad auf dem Deck bestätigt.** Gesicherte Spieldateien wurden dabei nicht separat byteweise am Deck verglichen. |
+| Witcher 3 – Upscaler | Im OptiScaler-Menü wurden nach Wechseln FSR 2.2.1 und FSR 3.1.6 gesehen. Frühere Fotos zeigten FSR 4.1.2 und XeSS 2.0.2, letzteres mit FFX-DX12-Eingang durch AMD FSR im Spiel. | **Diese sichtbaren Auswahlen bestätigt**, keine pauschale Garantie für andere Spiele. |
+| Witcher 3 – XeFG | OptiScaler zeigte XeFG „Active“ mit FSR 2.2/3.1; Nutzer berichtete bei weiteren Wechseln über passende Flüssigkeit. | **Menüaktivierung bestätigt; erzeugte FPS nicht getrennt gemessen.** |
+| Live-Anzeige | Bei Fallout 4 + MAKO zeigte die aktuelle Version einen grünen FG-Punkt. | **Ein konkretes Laufzeitsignal bestätigt.** Kein genereller Nachweis, dass alle Statusarten und deren Aktualisierung in jedem Spiel funktionieren. |
+| Witcher 3 – extremer Einbruch | An einem bestimmten Monsternest westlich von Benkelheim wiederholt bis 1–4 FPS und Schwarzbild, auch mit Spielstandard und FG Aus nach neuerem Save. CD PROJEKT RED erhielt den Bericht. | **Ursache offen.** Die Gegenprobe spricht gegen FSR 4/XeFG als notwendige Bedingung; keine belegte DeckBild-Ursache. Den Fehler nicht erneut zum Test provozieren. |
+| RDR2, HelixSR, LSFG-VK | Einzelne frühere Beobachtungen bzw. Offline-Prüfungen; keine abgeschlossene allgemeine Hardwarefreigabe für alle Kombinationen. | **Spiel- und pfadspezifische Grenzen dokumentieren; keine globale Kompatibilitätszusage.** |
+| HDR, XR, Standby | HDR und XR wurden in früheren Spielsitzungen verwendet. Für Standby wurde auch eine mögliche Unschärfe gemeldet; eine kontrollierte Wiederholung auf 0.3.57 ist nicht bestätigt. | **Keine Behauptung, dass 1080p/120 Hz, HDR oder Suspend/Resume durch DeckBild eingestellt oder garantiert werden.** Die bekannte Standby-Beobachtung bleibt offen. |
+| Spielupdates | Witcher 3 5.02 und ein fehlender Upscaler-Eingang wurden beobachtet; ob eine Datei durch das Update ersetzt wurde, blieb unbestätigt. Reparaturpfade wurden offline geprüft. | **Kein bestätigter realer Reparaturtest nach einem Spielupdate.** Bei Konflikt abbrechen und nur eindeutig eigene Dateien reparieren. |
+| Steuerkreuz-Scrollposition | Offline korrigiert in 0.3.52; keine ausdrückliche Bestätigung des konkreten Tests „unten → Decky-Zurück-Pfeil“ dokumentiert. | **Sichttest offen; kein Grafik-Backend-Blocker.** |
+
+## Noch zu entscheiden vor dem 1.0-Tag
+
+1. **Standby:** Wegen des bereits gemeldeten Unschärfe-Befunds einmal an einer unkritischen Spielstelle vor/nach Standby mit demselben Profil vergleichen. Falls reproduzierbar: Ursache beheben oder den betroffenen Modus klar als bekannte Einschränkung abgrenzen; keine allgemeine Stabilitätsaussage. Kein Monsternest erneut aufsuchen.
+2. **Knapper UI-Nachtest:** Im Decky-Panel einmal bis ganz nach unten und per Steuerkreuz zurück zum Pfeil; Kopf und Spielauswahl sollen wieder sichtbar sein. Die Live-Karte braucht keine erfundene FPS-Zahl.
+3. **Dokumentation und Paket:** Die bestehende ZIP-Dokumentation mit diesem aktuellen Befund abgleichen, bekannte Grenzen benennen, Versionsnummer 1.0 erst nach Entscheidung über die beiden Punkte erhöhen. Vollständige installierbare ZIP, Offline-Regressionen, Updater-Annahme, GitHub-Release-Asset und tatsächlichen Download mit SHA-256 prüfen.
+
+Die beiden kurzen Deck-Prüfungen sind gezielt; 33 Kombinationen oder viele Spiele erneut zu starten ist keine Bedingung. Wenn ein Test nicht durchgeführt wird, bleibt die entsprechende Aussage in 1.0 ausdrücklich unbestätigt. Alle Verfahren für jedes Spiel zu garantieren wäre technisch falsch: Für OptiScaler/HelixSR muss das Spiel einen passenden Upscaling-Eingang bereitstellen; externe MAKO-/LSFG-VK-Frame-Generation hat andere Voraussetzungen. Siehe [Funktionsblatt](FUNKTIONSBLATT.md).
