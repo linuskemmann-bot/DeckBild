@@ -1,0 +1,126 @@
+// Standalone D3D12 compute verification. No injection or external game resources.
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+#include <vector>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <cmath>
+#include <limits>
+#include <cstring>
+using Microsoft::WRL::ComPtr;
+static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
+#define OK(x) check((x),#x)
+using Res=ComPtr<ID3D12Resource>;
+struct Test{
+ ComPtr<ID3D12Device> dev;ComPtr<ID3D12CommandQueue> queue;ComPtr<ID3D12CommandAllocator> alloc;
+ ComPtr<ID3D12GraphicsCommandList> cmd;ComPtr<ID3D12Fence> fence;ComPtr<ID3D12RootSignature> root;
+ ComPtr<ID3D12PipelineState> area,infer;ComPtr<ID3D12DescriptorHeap> heap;
+ UINT step=0;UINT64 signal=0;
+ Test(){
+  ComPtr<IDXGIFactory4> factory;OK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+  ComPtr<IDXGIAdapter> adapter;OK(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)));
+  OK(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&dev)));
+  D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;OK(dev->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)));
+  OK(dev->CreateCommandAllocator(q.Type,IID_PPV_ARGS(&alloc)));
+  OK(dev->CreateCommandList(0,q.Type,alloc.Get(),nullptr,IID_PPV_ARGS(&cmd)));OK(cmd->Close());
+  OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));
+  D3D12_DESCRIPTOR_RANGE ranges[2]{};
+  ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;ranges[0].NumDescriptors=2;
+  ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV;ranges[1].NumDescriptors=1;
+  D3D12_ROOT_PARAMETER params[3]{};
+  for(int i=0;i<2;i++){params[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[i].DescriptorTable.NumDescriptorRanges=1;params[i].DescriptorTable.pDescriptorRanges=&ranges[i];params[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;}
+  params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[2].Constants.Num32BitValues=3;params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+  D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=params;
+  ComPtr<ID3DBlob> sig,err;OK(D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));OK(dev->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&root)));
+  area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");
+  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=6;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+  OK(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=dev->GetDescriptorHandleIncrementSize(hd.Type);
+ }
+ ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path){
+  ComPtr<ID3DBlob> shader,err;
+  HRESULT hr=D3DCompileFromFile(path,nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&shader,&err);
+  if(err)std::cerr.write((char*)err->GetBufferPointer(),err->GetBufferSize());check(hr,"D3DCompileFromFile");
+  D3D12_COMPUTE_PIPELINE_STATE_DESC p{};p.pRootSignature=root.Get();p.CS={shader->GetBufferPointer(),shader->GetBufferSize()};
+  ComPtr<ID3D12PipelineState> ps;OK(dev->CreateComputePipelineState(&p,IID_PPV_ARGS(&ps)));return ps;
+ }
+ Res resource(D3D12_RESOURCE_DESC d,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state){
+  D3D12_HEAP_PROPERTIES h{};h.Type=type;h.CreationNodeMask=h.VisibleNodeMask=1;
+  Res r;OK(dev->CreateCommittedResource(&h,D3D12_HEAP_FLAG_NONE,&d,state,nullptr,IID_PPV_ARGS(&r)));return r;
+ }
+ Res buffer(UINT64 n,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state){
+  D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=n;d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;return resource(d,type,state);
+ }
+ Res tex(UINT w,UINT h,DXGI_FORMAT fmt,D3D12_RESOURCE_STATES state,bool output){
+  D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=w;d.Height=h;d.DepthOrArraySize=1;d.MipLevels=1;d.Format=fmt;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_UNKNOWN;d.Flags=output?D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS:D3D12_RESOURCE_FLAG_NONE;return resource(d,D3D12_HEAP_TYPE_DEFAULT,state);
+ }
+ void transition(Res r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after){
+  D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=r.Get();b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=before;b.Transition.StateAfter=after;cmd->ResourceBarrier(1,&b);
+ }
+ struct Transfer{Res buf;D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};UINT rows=0;UINT64 rowBytes=0,bytes=0;};
+ Transfer transfer(Res r,bool up){
+  Transfer t;auto d=r->GetDesc();dev->GetCopyableFootprints(&d,0,1,0,&t.fp,&t.rows,&t.rowBytes,&t.bytes);
+  t.buf=buffer(t.bytes,up?D3D12_HEAP_TYPE_UPLOAD:D3D12_HEAP_TYPE_READBACK,up?D3D12_RESOURCE_STATE_GENERIC_READ:D3D12_RESOURCE_STATE_COPY_DEST);return t;
+ }
+ void copy(Res tex,const Transfer& t,bool up){
+  D3D12_TEXTURE_COPY_LOCATION a{},b{};a.pResource=tex.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.pResource=t.buf.Get();b.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;b.PlacedFootprint=t.fp;
+  cmd->CopyTextureRegion(up?&a:&b,0,0,0,up?&b:&a,nullptr);
+ }
+ D3D12_CPU_DESCRIPTOR_HANDLE cpu(UINT n){auto h=heap->GetCPUDescriptorHandleForHeapStart();h.ptr+=SIZE_T(n)*step;return h;}
+ D3D12_GPU_DESCRIPTOR_HANDLE gpu(UINT n){auto h=heap->GetGPUDescriptorHandleForHeapStart();h.ptr+=UINT64(n)*step;return h;}
+ void srv(Res r,UINT n){
+  D3D12_SHADER_RESOURCE_VIEW_DESC d{};d.Format=r->GetDesc().Format;d.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;d.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;d.Texture2D.MipLevels=1;dev->CreateShaderResourceView(r.Get(),&d,cpu(n));
+ }
+ void weightsSrv(Res r,UINT n){D3D12_SHADER_RESOURCE_VIEW_DESC d{};d.Format=DXGI_FORMAT_UNKNOWN;d.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;d.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;d.Buffer.NumElements=375;d.Buffer.StructureByteStride=4;dev->CreateShaderResourceView(r.Get(),&d,cpu(n));}
+ void uav(Res r,UINT n){D3D12_UNORDERED_ACCESS_VIEW_DESC d{};d.Format=r->GetDesc().Format;d.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;dev->CreateUnorderedAccessView(r.Get(),nullptr,&d,cpu(n));}
+ void dispatch(ID3D12PipelineState* p,UINT n,UINT w,UINT h,UINT enabled,UINT sdr){
+  cmd->SetPipelineState(p);cmd->SetComputeRootDescriptorTable(0,gpu(n));cmd->SetComputeRootDescriptorTable(1,gpu(n+2));UINT settings[]={enabled,sdr,0};cmd->SetComputeRoot32BitConstants(2,3,settings,0);cmd->Dispatch((w+7)/8,(h+7)/8,1);
+ }
+ void finish(){
+  OK(cmd->Close());ID3D12CommandList* list[]={cmd.Get()};queue->ExecuteCommandLists(1,list);OK(queue->Signal(fence.Get(),++signal));
+  HANDLE e=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!e)throw std::runtime_error("CreateEvent");
+  HRESULT hr=fence->SetEventOnCompletion(signal,e);if(FAILED(hr)){CloseHandle(e);check(hr,"fence");}
+  DWORD wait=WaitForSingleObject(e,30000);CloseHandle(e);if(wait!=WAIT_OBJECT_0)throw std::runtime_error("GPU timeout");
+  OK(dev->GetDeviceRemovedReason());
+ }
+ void save(const Transfer& t,const std::string& path){
+  std::ofstream out(path,std::ios::binary);if(!out)throw std::runtime_error("open readback");
+  void* ptr=nullptr;D3D12_RANGE read{0,SIZE_T(t.bytes)};OK(t.buf->Map(0,&read,&ptr));
+  for(UINT y=0;y<t.rows;y++)out.write((char*)ptr+t.fp.Offset+UINT64(y)*t.fp.Footprint.RowPitch,t.rowBytes);
+  D3D12_RANGE written{0,0};t.buf->Unmap(0,&written);if(!out)throw std::runtime_error("write readback");
+ }
+ void run(const std::vector<float>& pixels,const std::vector<float>& weights,UINT w,UINT h,UINT lw,UINT lh,UINT on,UINT sdr,const std::string& prefix){
+  auto src=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+  auto low=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+  auto raw=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+  auto wb=buffer(1500,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);void* p=nullptr;D3D12_RANGE none{0,0};OK(wb->Map(0,&none,&p));memcpy(p,weights.data(),1500);wb->Unmap(0,nullptr);
+  auto upload=transfer(src,true),lrb=transfer(low,false),rrb=transfer(raw,false);
+  OK(upload.buf->Map(0,&none,&p));
+  for(UINT y=0;y<h;y++)memcpy((char*)p+upload.fp.Offset+UINT64(y)*upload.fp.Footprint.RowPitch,pixels.data()+size_t(y)*w*4,w*16);
+  upload.buf->Unmap(0,nullptr);
+  srv(src,0);weightsSrv(wb,1);uav(low,2);srv(low,3);weightsSrv(wb,4);uav(raw,5);
+  OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+  copy(src,upload,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+  ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+  dispatch(area.Get(),0,lw,lh,on,sdr);
+  transition(low,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+  dispatch(infer.Get(),3,lw,lh,on,sdr);
+  transition(low,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(low,lrb,false);
+  transition(raw,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(raw,rrb,false);
+  finish();save(lrb,prefix+"-low.f16");save(rrb,prefix+"-raw.f16");
+ }
+};
+int main(int argc,char** argv){try{
+ if(argc!=3)throw std::runtime_error("usage: dispatch.exe model.bin output-dir");
+ std::vector<float> weights(375);std::ifstream in(argv[1],std::ios::binary);in.read((char*)weights.data(),1500);if(!in||in.peek()!=EOF)throw std::runtime_error("weight size");
+ constexpr UINT W=17,H=13;std::vector<float> pixels(W*H*4);
+ for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){size_t i=(y*W+x)*4;pixels[i]=float(x)/W;pixels[i+1]=float(y)/H;pixels[i+2]=float((x+3*y)%13)/13;pixels[i+3]=1;}
+ auto bad=pixels;bad[(5*W+5)*4]=std::numeric_limits<float>::quiet_NaN();bad[(10*W+14)*4+1]=1.25f;
+ Test t;struct Case{UINT w,h,on,sdr;bool invalid;};Case cases[]={{9,7,1,1,false},{5,4,1,1,false},{5,4,0,1,false},{5,4,1,0,false},{4,4,1,1,false},{5,4,1,1,true}};
+ for(int i=0;i<6;i++){auto c=cases[i];t.run(c.invalid?bad:pixels,weights,W,H,c.w,c.h,c.on,c.sdr,std::string(argv[2])+"/case"+std::to_string(i));}
+ std::cout<<"d3d12_warp_cases_dispatched=6\n";return 0;
+ }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
