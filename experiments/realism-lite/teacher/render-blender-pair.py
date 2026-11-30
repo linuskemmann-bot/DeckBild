@@ -25,8 +25,11 @@ def main():
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=400)
     parser.add_argument("--samples", type=int, default=128)
-    parser.add_argument("--appearance-teacher", action="store_true", help="Controlled area-light softness and skin subsurface ablation")
+    parser.add_argument("--appearance-teacher", action="store_true", help="Controlled area-light softness ablation")
+    parser.add_argument("--skin-ablation", action="store_true", help="Additionally disable input skin subsurface; experimental")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
+    if args.skin_ablation and not args.appearance_teacher:
+        parser.error("--skin-ablation requires --appearance-teacher")
     if not (64 <= args.width <= 1920 and 64 <= args.height <= 1080 and 32 <= args.samples <= 1024):
         parser.error("invalid size or sample count")
     if not args.asset_id.strip() or not args.credit.strip() or not args.source_url.startswith("https://"):
@@ -85,8 +88,10 @@ def main():
                     socket = node.inputs.get("Subsurface Weight")
                     if socket and not socket.is_linked:
                         skin_nodes.append((socket, socket.default_value))
-    if args.appearance_teacher and (not area_sizes or not skin_nodes):
-        raise RuntimeError("Appearance mode requires area lights and an explicit Scan skin proxy material")
+    if args.appearance_teacher and not area_sizes:
+        raise RuntimeError("Appearance mode requires area lights")
+    if args.skin_ablation and not skin_nodes:
+        raise RuntimeError("Skin ablation requires an explicit Scan skin proxy material")
     appearance = {}
     files = {}
     for name, profile in profiles.items():
@@ -96,7 +101,7 @@ def main():
                 light.size = max(0.01, size * factor)
                 light.size_y = max(0.01, size_y * factor)
             for socket, original in skin_nodes:
-                socket.default_value = 0.0 if name == "input" else original
+                socket.default_value = 0.0 if args.skin_ablation and name == "input" else original
             appearance[name] = {"area_size_factor": factor, "subsurface_weights": [s.default_value for s, _ in skin_nodes]}
         for key, value in profile.items():
             setattr(scene.cycles, key, value)
@@ -112,7 +117,7 @@ def main():
         "scene_sha256": digest(source), "frame": args.frame, "width": args.width, "height": args.height,
         "blender": bpy.app.version_string, "encoding": "scene-linear multilayer EXR",
         "samples": args.samples, "profiles": profiles, "files": files,
-        "appearance_teacher": args.appearance_teacher, "appearance_profiles": appearance,
+        "appearance_teacher": args.appearance_teacher, "skin_ablation": args.skin_ablation, "appearance_profiles": appearance,
         "geometry_passes_requested": ["Depth", "Normal", "DiffCol", "IndexOB"],
     }
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
