@@ -12,3 +12,14 @@ Target: nine fixed area-light samples, material-dependent diffuse/specular respo
 Self-test (16 scenes at 64×40) passed: 40,960 pixels, 36,992 valid geometry pixels, all 36,992 with teacher differences, 1,651 geometry pixels with partial area-light visibility. Checks array sizes, color bounds, valid depth and normals, background passthrough, nontrivial changes and determinism. No student training yet, no gameplay data, no GPU performance.
 
 Next: train small convolutional student with RGB residual output; evaluate held-out scenes versus identity, include depth/normal model only as privileged-input upper bound (real game availability not assumed); render previews and test edge bleed. Scene generator must expand beyond spheres (faces, cloth, terrain, complex geometry) before visual quality conclusions. The 12/4 split is only a smoke-test dataset, not sufficient for generalization.
+
+## Phase 0.5.1 — first trained spatial RGB student
+Files: train-student.mjs and student-v051.json. Original CPU JavaScript training (Adam, 2,200 batches of 48 samples, fixed RNG seed 90317). 12 training scenes (10–21), 4 validation scenes (22–25), 8 independent test scenes (101–108), each 96×60. Fixed 3×3 RGB neighborhood centered at 0.5, 8 ReLU features and 1×1 RGB residual output. 251 trainable scalars, 240 MACs/pixel. Inference clamps residual to +/-0.35 and RGB to [0,1]. No depth or normals required for this first RGB-only model. 
+Results normalized sRGB channel MAE (identity / per-channel affine fit on training set / student):
+- validation: 0.02226358 / 0.02413900 / 0.01176475
+- independent test: 0.02199618 / 0.02383795 / 0.01131432
+- test geometry only: 0.02394142 / 0.02497227 / 0.01167057
+- test background: 0 / 0.01101133 / 0.00728599
+Student improves mean error on all 8 test seeds compared with identity. Background error is a failure: teacher sky is exactly unchanged. Models are trained on the same limited sphere/plane scene family; no human geometry, real games, physical relighting, or cross-family generalization demonstrated.
+Compute estimates for network only: 15.36M MACs at 320×200; 61.44M at 640×400; 245.76M at 1280×800. Excludes downsample/upsample, edge-aware reconstruction, GPU data movement, dispatch overhead and other passes. No compiled shader, measured latency or compatibility claim.
+Reproduce with node train-student.mjs new-output.json (refuses overwrite). Frozen weights saved in student-v051.json. Next gate: protect unchanged regions and edges using independently evaluated confidence/geometry gating, diversify scene geometry and lighting (including faces), validate low-resolution residual reconstruction on full-resolution pairs. Do not select or tune using the fixed test seeds. No runtime or main branch modifications.
