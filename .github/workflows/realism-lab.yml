@@ -22,7 +22,7 @@ jobs:
           python-version: '3.11'
       - name: Test local collector and private synchronization
         run: |
-          python -m py_compile main.py worker.py gamescope_metrics.py telemetry.py private_sync.py
+          python -m py_compile main.py worker.py gamescope_metrics.py telemetry.py hardware.py private_sync.py
           python -m unittest -v test_lab
       - uses: pnpm/action-setup@v4
         with:
@@ -44,13 +44,13 @@ jobs:
           cp dist/index.js 'build/DeckBild Lab/dist/'
           git rev-parse HEAD > 'build/DeckBild Lab/COMMIT.txt'
           cd build
-          zip -qr DeckBild-Lab-0.1.0.zip 'DeckBild Lab'
-          unzip -t DeckBild-Lab-0.1.0.zip
-          sha256sum DeckBild-Lab-0.1.0.zip > SHA256SUMS
+          zip -qr DeckBild-Lab-0.2.0.zip 'DeckBild Lab'
+          unzip -t DeckBild-Lab-0.2.0.zip
+          sha256sum DeckBild-Lab-0.2.0.zip > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckBild-Lab-0.1.0
+          name: DeckBild-Lab-0.2.0
           path: |
-            experiments/realism-lite/lab/build/DeckBild-Lab-0.1.0.zip
+            experiments/realism-lite/lab/build/DeckBild-Lab-0.2.0.zip
             experiments/realism-lite/lab/build/SHA256SUMS
           retention-days: 30
