@@ -1,0 +1,47 @@
+name: Realism teacher integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-teacher.yml'
+      - 'experiments/realism-lite/teacher/*.py'
+permissions:
+  contents: read
+jobs:
+  render-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install render and EXR dependencies
+        run: python -m pip install 'numpy<2' 'bpy==4.2.0' 'OpenEXR>=3.3,<4'
+      - name: Tensor unit tests
+        run: python -m unittest -v test_prepare_tensors
+      - name: Render paired synthetic fixture
+        env:
+          OMP_NUM_THREADS: '2'
+        run: python smoke-blender.py smoke-output
+      - name: Verify and convert actual EXR passes
+        run: python prepare_tensors.py smoke-output/pair/manifest.json smoke-output/pair.npz
+      - name: Inspect training arrays
+        run: |
+          python - <<'PY'
+          import numpy as np
+          with np.load('smoke-output/pair.npz',allow_pickle=False) as d:
+              assert d['input'].shape == (64,96,3)
+              assert d['valid'].any()
+              np.testing.assert_allclose(d['input']+d['residual'],d['target'],atol=1e-7)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: synthetic-render-pair
+          path: experiments/realism-lite/teacher/smoke-output/
+          retention-days: 7
