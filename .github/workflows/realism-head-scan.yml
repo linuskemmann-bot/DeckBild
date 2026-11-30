@@ -10,6 +10,7 @@ on:
       - 'experiments/realism-lite/teacher/prepare_tensors.py'
       - 'experiments/realism-lite/teacher/head-view-ablation.py'
       - 'experiments/realism-lite/teacher/head-gate-study.py'
+      - 'experiments/realism-lite/teacher/head-reconstruction-study.py'
 permissions:
   contents: read
 jobs:
@@ -52,6 +53,10 @@ jobs:
         env:
           OPENBLAS_NUM_THREADS: '1'
         run: python head-gate-study.py head-output/renders/view-*/pair.npz --output head-output/renders/gate-study.json
+      - name: Evaluate reconstruction quality on held-out head views
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python head-reconstruction-study.py head-output/renders/view-*/pair.npz --output head-output/renders/reconstruction-study.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
