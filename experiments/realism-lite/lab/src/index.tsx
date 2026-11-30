@@ -4,13 +4,14 @@ import { useState, useEffect } from "react";
 import { FaFlask } from "react-icons/fa";
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
-type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;error:string|null} };
+type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
 const configureUpload=callable<[repo:string,token:string],{ok:boolean;error?:string}>("configure_upload");
 const disableUpload=callable<[],boolean>("disable_upload");
 const setImageAnalysis=callable<[enabled:boolean],Status>("set_image_analysis");
+const adapterLaunch=callable<[],string>("adapter_launch_option");
 const markIssue=callable<[kind:string],boolean>("mark_issue");
 function Content() {
   const [s,setS]=useState<Status|null>(null);
@@ -29,6 +30,9 @@ function Content() {
   const connect=async()=>{setSyncBusy(true);try{const result=await configureUpload(repo.trim(),token.trim());setToken("");if(result.ok){setSetup(false);setS(await status());}else setError(result.error??"Verbindung fehlgeschlagen");}catch{setToken("");setError("Verbindung fehlgeschlagen");}finally{setSyncBusy(false);}};
   const disconnect=async()=>{setSyncBusy(true);try{await disableUpload();setS(await status());}catch{setError("Deaktivierung fehlgeschlagen");}finally{setSyncBusy(false);}};
   const t=s?.session;
+  const a=s?.graphics?.latest_adapter;
+  const [launch,setLaunch]=useState("");
+  const copyLaunch=async()=>{try{const v=await adapterLaunch();setLaunch(v);try{await navigator.clipboard.writeText(v);}catch{}}catch{setError("Adapterpfad nicht verfügbar");}};
   return <>
     <PanelSection title="Datensammlung">
       <PanelSectionRow><ToggleField label="Automatische Aufzeichnung (auch nach Neustart)" checked={s?.recording??false} disabled={busy||!s} onChange={v=>void toggle(v)}/></PanelSectionRow>
@@ -55,7 +59,10 @@ function Content() {
       <PanelSectionRow><div>HDR-fähig: {s?.graphics?.display?.hdr_supported===undefined?"–":s.graphics.display.hdr_supported?"Ja":"Nein"} · VRR-fähig: {s?.graphics?.display?.vrr_supported===undefined?"–":s.graphics.display.vrr_supported?"Ja":"Nein"}<br/>Unterstützte Hz: {s?.graphics?.display?.supported_refresh_hz?.join(", ")||"–"}</div></PanelSectionRow>
       <PanelSectionRow><ToggleField label="Optionale Bildanalyse" checked={s?.image_analysis??false} disabled={!s} onChange={async v=>{try{setS(await setImageAnalysis(v));}catch{setError("Bildanalyse konnte nicht geändert werden");}}}/></PanelSectionRow>
       <PanelSectionRow><div>Alle zwei Minuten temporäre Spielbildaufnahme; nur Farb-, Helligkeits- und Kantenstatistik. Keine Bilddatei im Bericht. Kann kurz Leistung kosten. {s?.graphics?.error??""}</div></PanelSectionRow>
-      <PanelSectionRow><div>Bildproben: {s?.graphics?.image_samples??0} · Renderadapter-Proben: {s?.graphics?.bridge_samples??0}<br/>Tiefen-, Bewegungs- und Materialdaten nur mit externem Adapter; aktuell nicht angebunden.</div></PanelSectionRow>
+      <PanelSectionRow><div>Bildproben: {s?.graphics?.image_samples??0} · Renderadapter-Proben: {s?.graphics?.bridge_samples??0}<br/>Tiefen-, Bewegungs- und Materialdaten benötigen passende Spieladapter.</div></PanelSectionRow>
+      <PanelSectionRow><div>Renderadapter: {a?.producer??"Keine Daten"} · {a?.api??"–"}<br/>Ausgabe: {a?.output_width??"–"} × {a?.output_height??"–"} · Farbraum: {a?.color_encoding??"–"}<br/>Tiefenkandidat: {a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?`${a.depth_candidate_width} × ${a.depth_candidate_height} (unbestätigt)`:"Nicht beobachtet"}</div></PanelSectionRow>
+      <PanelSectionRow><ButtonItem onClick={()=>void copyLaunch()}>Adapterpfad / Startoption kopieren</ButtonItem></PanelSectionRow>
+      {launch&&<PanelSectionRow><textarea aria-label="Adapter-Startoption" readOnly value={launch} style={{width:"100%",height:75}}/></PanelSectionRow>}
     </PanelSection>
     <PanelSection title="Realism – Experimental">
       <PanelSectionRow><div>Bildverarbeitung noch nicht im Spiel angebunden. Baseline-Aufzeichnung ohne Effekt. Kein Eingriff in DeckBild, SteamOS oder Startoptionen.</div></PanelSectionRow>
