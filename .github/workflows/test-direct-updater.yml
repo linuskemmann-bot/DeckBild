@@ -53,3 +53,17 @@ jobs:
               assert approved['security_authorized'] and approved['version']=='0.3.59'
               print('Actual updater download, ZIP validation, staging and security authorization passed.')
           PY
+      - name: Exercise DeckBild's own updater using its actual previous-release test harness
+        run: |
+          mkdir /tmp/deckbild-old
+          unzip -q /tmp/old.zip -d /tmp/deckbild-old
+          cd /tmp/deckbild-old/DeckBild
+          PYTHONPATH=tests:py_modules python3 - <<'PY'
+          import json, pathlib
+          from test_stabilization import main
+          plugin=main.Plugin()
+          result=plugin._update_request(pathlib.Path('/tmp/new.zip'),'0.3.58','0.3.59','4d38ad26310dfd748f2d4f977e78809e75ba06c8d6f8d1db62901f6af11f671f')
+          req=result['request']
+          assert req[1]=='DeckBild' and req[2]=='0.3.59'
+          print('DeckBild native update request:',json.dumps(req))
+          PY
