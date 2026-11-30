@@ -41,11 +41,7 @@ jobs:
                       s=data.decode('utf-8-sig')
                       old='        return runtime.evidence(self._addons_root(), appid, self._read(appid), self._mako_root())'
                       assert s.count(old)==1
-                      s=s.replace(old,'''        result = runtime.evidence(self._addons_root(), appid, self._read(appid), self._mako_root())
-        if isinstance(result, dict):
-            from live_diagnosis import read_live
-            result["measurement"] = read_live(decky.DECKY_PLUGIN_RUNTIME_DIR, appid) if result.get("kind") == "active" else None
-        return result''')
+                      s=s.replace(old,'\n'.join(['        result = runtime.evidence(self._addons_root(), appid, self._read(appid), self._mako_root())','        if isinstance(result, dict):','            from live_diagnosis import read_live','            result["measurement"] = read_live(decky.DECKY_PLUGIN_RUNTIME_DIR, appid) if result.get("kind") == "active" else None','        return result']))
                       ast.parse(s);data=s.encode();changed.add(item.filename)
                   elif item.filename=='DeckBild/package.json':
                       p=json.loads(data);assert p['version']=='0.3.59'
