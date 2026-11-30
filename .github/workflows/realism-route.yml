@@ -1,0 +1,16 @@
+name: Realism independent routing contract
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['experiments/realism-lite/route-*.mjs','.github/workflows/realism-route.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node experiments/realism-lite/route-test.mjs

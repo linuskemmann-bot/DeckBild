@@ -1,6 +1,8 @@
 # DeckBild Realism Lite 0.1.0 — experimental
 Separate research branch based on DeckBild 0.3.54 RC6. Not an installable Decky release.
 
+**Current architecture and acceptance criteria:** [ALPHA-COMPATIBILITY.md](ALPHA-COMPATIBILITY.md). Native rendering and multiple upscalers are first-class targets; historical FSR-first notes below are not current architecture requirements.
+
 ## Implementation
 - Original ReShade FX shader: single full-screen pass, five color samples per pixel when active; no depth, history, AI model or extra effect-owned render targets.
 - Bounded luminance-local detail and gentle shadow/midtone lift; RGB ratios and alpha preserved for SDR input. Strong edges receive less local detail to reduce halos. Not real relighting, material reconstruction or NVIDIA DLSS 5.
