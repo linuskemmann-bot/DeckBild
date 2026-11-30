@@ -135,9 +135,9 @@ function Content() {
     </PanelSection>}
     {page==="connect"&&<PanelSection title="GitHub verbinden">
       {info("1. Privates Repository auf GitHub erstellen.")}
-      <PanelSectionRow><TextField label="Repository" value={repo} placeholder="owner/repo" onChange={e=>setRepo(e.target.value)} disabled={busy}/></PanelSectionRow>
+      <PanelSectionRow><TextField label="Repository" value={repo} onChange={e=>setRepo(e.target.value)} disabled={busy}/></PanelSectionRow>
       {info("2. Fine-grained Token nur für dieses Repo erstellen: Contents – Read and write.")}
-      <PanelSectionRow><TextField label="Zugriffstoken" bIsPassword value={token} placeholder="github_pat_…" onChange={e=>setToken(e.target.value)} disabled={busy}/></PanelSectionRow>
+      <PanelSectionRow><TextField label="Zugriffstoken" bIsPassword value={token} onChange={e=>setToken(e.target.value)} disabled={busy}/></PanelSectionRow>
       {info("3. Verbinden. Token bleibt lokal. Vorhandene Berichte werden ebenfalls übertragen.")}
       {btn(busy?"Prüfe Verbindung …":"Verbinden",connect,busy||!repo.trim()||!token.trim())}
       {btn("Abbrechen",()=>navigate("sync"),busy)}
