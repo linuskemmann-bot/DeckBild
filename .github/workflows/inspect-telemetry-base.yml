@@ -1,0 +1,19 @@
+name: Inspect pinned DeckBild release for telemetry integration
+on:
+  push:
+    branches: [experimental/optiscaler-telemetry]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact published source archive
+        run: curl --fail --location --retry 2 --max-time 60 --output /tmp/DeckBild-0.3.57.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.57/DeckBild-0.3.57.zip
+      - name: Inspect source only after verification
+        run: python3 experiments/optiscaler-telemetry/inspect_release.py /tmp/DeckBild-0.3.57.zip
