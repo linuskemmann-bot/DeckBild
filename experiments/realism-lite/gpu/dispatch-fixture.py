@@ -19,7 +19,7 @@ def fixture(path):
     mask=np.zeros_like(full);mask[2:11,3:16,0]=1;mask[5:7,7:9,0]=0
     for name,value in [('full',full),('low',low),('mask',mask)]:value.tofile(path/(name+'.f32'))
 
-def verify(path,model):
+def verify(path,model,fast=False):
     def read(name,h,w,fmt):
         return np.fromfile(path/name,dtype=fmt).reshape(h,w,4).astype(np.float32)
     full=read('full.f32',H,W,'<f4');low=read('low.f32',LH,LW,'<f4');mask=read('mask.f32',H,W,'<f4')[...,0]>=.5
@@ -48,14 +48,19 @@ def verify(path,model):
                     gate=1. if case==0 else np.clip((pad[y:y+3,x:x+3].sum()-4)/5,0,1)
                     uv=(np.array([x,y])+.5)*np.array([LW/W,LH/H])-.5
                     base=np.floor(uv).astype(int);f=uv-base
-                    total=0.;delta=np.zeros(3)
+                    total=0.;delta=np.zeros(3);mixed_color=np.zeros(3)
                     for dy in range(2):
                         for dx in range(2):
                             ix,iy=np.clip(base+[dx,dy],[0,0],[LW-1,LH-1])
                             diff=full[y,x,:3]-low[iy,ix,:3]
-                            weight=(f[0] if dx else 1-f[0])*(f[1] if dy else 1-f[1])*np.exp(-np.dot(diff,diff)/.0128)
-                            total+=weight;delta+=weight*expected[iy,ix,:3]
-                    target[y,x,:3]=np.clip(full[y,x,:3]+(delta/total if total>1e-8 else 0)*np.clip(total/.25,0,1)*gate,0,1)
+                            weight=(f[0] if dx else 1-f[0])*(f[1] if dy else 1-f[1])
+                            if not fast:weight*=np.exp(-np.dot(diff,diff)/.0128)
+                            total+=weight;delta+=weight*expected[iy,ix,:3];mixed_color+=weight*low[iy,ix,:3]
+                    confidence=np.clip(total/.25,0,1)
+                    if fast:
+                        diff=full[y,x,:3]-mixed_color
+                        confidence=np.clip(4*np.exp(-np.dot(diff,diff)/.0128),0,1)
+                    target[y,x,:3]=np.clip(full[y,x,:3]+(delta/total if total>1e-8 else 0)*confidence*gate,0,1)
         result=read('out%d.f16'%case,H,W,'<f2')
         rounded=full.astype(np.float16).astype(np.float32)
         assert np.isfinite(result).all()
@@ -69,8 +74,8 @@ def verify(path,model):
     print(json.dumps(summary,indent=2))
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=['generate','verify']);p.add_argument('fixture',type=Path);p.add_argument('--model',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=['generate','verify']);p.add_argument('fixture',type=Path);p.add_argument('--model',type=Path);p.add_argument('--fast',action='store_true');a=p.parse_args()
     if a.mode=='generate':fixture(a.fixture)
     else:
         if not a.model:p.error('--model required')
-        verify(a.fixture,a.model)
+        verify(a.fixture,a.model,a.fast)
