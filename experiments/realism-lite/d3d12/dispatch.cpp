@@ -14,6 +14,7 @@
 #include <cstring>
 #include <memory>
 #include "pipeline-factory.h"
+#include "shadow-record.h"
 #ifdef REALISM_NATIVE_ONLY
 #include "frame-runtime.h"
 #else
@@ -239,6 +240,31 @@ struct Test{
     std::cout<<"runtime_slot_reused=1 handoff_consumer_dispatched=1\n";
   }else finish();
   save(lrb,prefix+"-low.f16");save(rrb,prefix+"-raw.f16");save(orb,prefix+"-out.f16");
+  if(!hdr&&on==1&&sdr==1&&strength==1.f&&w<=lw*4&&h<=lh*4&&lw==(w+3)/4&&lh==(h+3)/4){
+    // Exercise the real read-only copy path on a synthetic PRESENT-state texture.
+    // Includes invalid-pixel case: the same rejection rules must apply.
+    realism::ShadowRecord shadow(dev.Get(),src->GetDesc());
+    auto sl=transfer(shadow.Low(),false),sr=transfer(shadow.Residual(),false),unchanged=transfer(src,false);
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    transition(src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_PRESENT);
+    if(shadow.Record(cmd.Get(),src.Get(),false,true)||shadow.Record(cmd.Get(),src.Get(),true,false))
+        throw std::runtime_error("unverified shadow source accepted");
+    if(!shadow.Record(cmd.Get(),src.Get(),true,true)||shadow.Record(cmd.Get(),src.Get(),true,true))
+        throw std::runtime_error("shadow one-shot failed");
+    transition(shadow.Low(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(shadow.Low(),sl,false);
+    transition(shadow.Residual(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(shadow.Residual(),sr,false);
+    transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(src,unchanged,false);
+    transition(src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
+    finish();
+    void* original=nullptr;D3D12_RANGE bytes{0,SIZE_T(unchanged.bytes)};
+    OK(unchanged.buf->Map(0,&bytes,&original));
+    bool identical=true;
+    for(UINT y=0;y<h;y++)if(std::memcmp((char*)original+unchanged.fp.Offset+UINT64(y)*unchanged.fp.Footprint.RowPitch,pixels.data()+size_t(y)*w*4,w*16)!=0)identical=false;
+    D3D12_RANGE noneWritten{0,0};unchanged.buf->Unmap(0,&noneWritten);
+    if(!identical)throw std::runtime_error("shadow modified source texture");
+    save(sl,prefix+"-shadow-low.f16");save(sr,prefix+"-shadow-raw.f16");save(unchanged,prefix+"-shadow-source.f32");
+    std::cout<<"shadow_dispatch_verified=1\n";
+  }
  }
 };
 int main(int argc,char** argv){try{

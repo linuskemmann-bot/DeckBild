@@ -1,0 +1,90 @@
+#pragma once
+// Diagnostic compute only: copy from a verified PRESENT-state texture to an
+// owned texture, then run area + inference. Never write the original or expose
+// the result as a scene correction. No geometry/HUD/native-frame claims.
+// The host must own the queue ordering and keep the source alive until its
+// submission fence completes. No CPU readback or per-frame waits here.
+#include "pipeline-factory.h"
+namespace realism {
+class ShadowRecord {
+    ComPtr<ID3D12Device> device_;
+    Pipelines p_;
+    ComPtr<ID3D12Resource> staging_,low_,raw_;
+    ComPtr<ID3D12DescriptorHeap> heap_;
+    D3D12_RESOURCE_DESC sourceDesc_{};
+    UINT lw_=0,lh_=0,step_=0;
+    bool recorded_=false;
+    ComPtr<ID3D12Resource> texture(D3D12_RESOURCE_DESC d,D3D12_RESOURCE_STATES state){
+        D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;heap.CreationNodeMask=heap.VisibleNodeMask=1;
+        ComPtr<ID3D12Resource> r;Check(device_->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&d,state,nullptr,IID_PPV_ARGS(&r)));return r;
+    }
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu(UINT i)const{auto h=heap_->GetCPUDescriptorHandleForHeapStart();h.ptr+=SIZE_T(i)*step_;return h;}
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu(UINT i)const{auto h=heap_->GetGPUDescriptorHandleForHeapStart();h.ptr+=UINT64(i)*step_;return h;}
+    void srv(ID3D12Resource* r,UINT i){
+        D3D12_SHADER_RESOURCE_VIEW_DESC d{};d.Format=r->GetDesc().Format;d.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;d.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;d.Texture2D.MipLevels=1;
+        device_->CreateShaderResourceView(r,&d,cpu(i));
+    }
+    void uav(ID3D12Resource* r,UINT i){
+        D3D12_UNORDERED_ACCESS_VIEW_DESC d{};d.Format=r->GetDesc().Format;d.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;
+        device_->CreateUnorderedAccessView(r,nullptr,&d,cpu(i));
+    }
+    static void barrier(ID3D12GraphicsCommandList* l,ID3D12Resource* r,D3D12_RESOURCE_STATES a,D3D12_RESOURCE_STATES b){
+        D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;v.Transition.pResource=r;v.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;v.Transition.StateBefore=a;v.Transition.StateAfter=b;l->ResourceBarrier(1,&v);
+    }
+    bool sameDevice(ID3D12DeviceChild* r)const{
+        if(!r)return false;ComPtr<ID3D12Device> d;ComPtr<IUnknown> a,b;
+        return SUCCEEDED(r->GetDevice(IID_PPV_ARGS(&d)))&&SUCCEEDED(device_.As(&a))&&SUCCEEDED(d.As(&b))&&a.Get()==b.Get();
+    }
+    void dispatch(ID3D12GraphicsCommandList* l,ID3D12PipelineState* p,UINT offset){
+        UINT args[8]={1,1,0,0,0,0,0,0};
+        l->SetPipelineState(p);l->SetComputeRootDescriptorTable(0,gpu(offset));l->SetComputeRootDescriptorTable(1,gpu(offset+4));
+        l->SetComputeRoot32BitConstants(2,8,args,0);l->Dispatch((lw_+7)/8,(lh_+7)/8,1);
+    }
+public:
+    static bool Supported(const D3D12_RESOURCE_DESC& d){
+        return d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D&&d.Width>=4&&d.Width<=2560&&d.Height>=4&&d.Height<=1600&&
+            d.DepthOrArraySize==1&&d.MipLevels==1&&d.SampleDesc.Count==1&&d.SampleDesc.Quality==0&&
+            (d.Format==DXGI_FORMAT_R8G8B8A8_UNORM||d.Format==DXGI_FORMAT_B8G8R8A8_UNORM||
+             d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT||d.Format==DXGI_FORMAT_R32G32B32A32_FLOAT);
+    }
+    ShadowRecord(ID3D12Device* device,const D3D12_RESOURCE_DESC& d):device_(device),sourceDesc_(d){
+        if(!device||!Supported(d))throw std::invalid_argument("unsupported shadow texture");
+        p_=CreateEmbeddedPipelines(device);
+        D3D12_FEATURE_DATA_FORMAT_SUPPORT support{d.Format};
+        Check(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
+        if(!(support.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)||!(support.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD))throw std::runtime_error("shadow source format unsupported");
+        auto copy=d;copy.Flags=D3D12_RESOURCE_FLAG_NONE;copy.Layout=D3D12_TEXTURE_LAYOUT_UNKNOWN;copy.Alignment=0;
+        staging_=texture(copy,D3D12_RESOURCE_STATE_COPY_DEST);
+        lw_=static_cast<UINT>((d.Width+3)/4);lh_=(d.Height+3)/4;
+        copy.Width=lw_;copy.Height=lh_;copy.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;copy.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        low_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);raw_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;heap.NumDescriptors=10;heap.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        Check(device->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&heap_)));step_=device->GetDescriptorHandleIncrementSize(heap.Type);
+        for(UINT i=0;i<4;i++)srv(staging_.Get(),i);
+        uav(low_.Get(),4);srv(low_.Get(),5);srv(low_.Get(),7);srv(low_.Get(),8);uav(raw_.Get(),9);
+        D3D12_SHADER_RESOURCE_VIEW_DESC weights{};weights.Format=DXGI_FORMAT_UNKNOWN;weights.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;
+        weights.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;weights.Buffer.NumElements=375;weights.Buffer.StructureByteStride=4;
+        device_->CreateShaderResourceView(p_.weights.Get(),&weights,cpu(6));
+    }
+    ShadowRecord(const ShadowRecord&)=delete;ShadowRecord& operator=(const ShadowRecord&)=delete;
+    bool Record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,bool presentStateVerified,bool sdrCodeVerified){
+        if(recorded_||!presentStateVerified||!sdrCodeVerified||!sameDevice(list)||!sameDevice(source)||
+            list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT)return false;
+        auto d=source->GetDesc();
+        if(!Supported(d)||d.Width!=sourceDesc_.Width||d.Height!=sourceDesc_.Height||d.Format!=sourceDesc_.Format)return false;
+        recorded_=true;
+        barrier(list,source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        list->CopyResource(staging_.Get(),source);
+        barrier(list,source,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
+        barrier(list,staging_.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        ID3D12DescriptorHeap* heaps[]={heap_.Get()};list->SetDescriptorHeaps(1,heaps);list->SetComputeRootSignature(p_.root.Get());
+        dispatch(list,p_.area.Get(),0);
+        barrier(list,low_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        dispatch(list,p_.infer.Get(),5);
+        barrier(list,raw_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        return true;
+    }
+    ID3D12Resource* Low()const{return low_.Get();}
+    ID3D12Resource* Residual()const{return raw_.Get();}
+};
+}

@@ -60,6 +60,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python hdr-verify.py build build/model.bin
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python shadow-verify.py build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python handoff-verify.py build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build native-only recorder without any upscaler SDK
@@ -77,6 +79,8 @@ jobs:
           python verify.py build/native build/model.bin
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python hdr-verify.py build/native build/model.bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python shadow-verify.py build/native
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python handoff-verify.py build/native
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
