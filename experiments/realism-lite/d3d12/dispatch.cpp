@@ -19,7 +19,7 @@ using Res=ComPtr<ID3D12Resource>;
 struct Test{
  ComPtr<ID3D12Device> dev;ComPtr<ID3D12CommandQueue> queue;ComPtr<ID3D12CommandAllocator> alloc;
  ComPtr<ID3D12GraphicsCommandList> cmd;ComPtr<ID3D12Fence> fence;ComPtr<ID3D12RootSignature> root;
- ComPtr<ID3D12PipelineState> area,infer,composite;ComPtr<ID3D12DescriptorHeap> heap;
+ ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite;ComPtr<ID3D12DescriptorHeap> heap;
  UINT step=0;UINT64 signal=0;
  Test(){
   ComPtr<IDXGIFactory4> factory;OK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
@@ -34,10 +34,10 @@ struct Test{
   ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV;ranges[1].NumDescriptors=1;
   D3D12_ROOT_PARAMETER params[3]{};
   for(int i=0;i<2;i++){params[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;params[i].DescriptorTable.NumDescriptorRanges=1;params[i].DescriptorTable.pDescriptorRanges=&ranges[i];params[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;}
-  params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[2].Constants.Num32BitValues=4;params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+  params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[2].Constants.Num32BitValues=8;params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
   D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=params;
   ComPtr<ID3DBlob> sig,err;OK(D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));OK(dev->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&root)));
-  area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");composite=pipeline(L"composite.hlsl");
+  area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");composite=pipeline(L"composite.hlsl");hdrArea=pipeline(L"hdr-area.hlsl");hdrComposite=pipeline(L"hdr-composite.hlsl");
   D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=15;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   OK(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=dev->GetDescriptorHandleIncrementSize(hd.Type);
  }
@@ -77,8 +77,8 @@ struct Test{
  }
  void weightsSrv(Res r,UINT n){D3D12_SHADER_RESOURCE_VIEW_DESC d{};d.Format=DXGI_FORMAT_UNKNOWN;d.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;d.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;d.Buffer.NumElements=375;d.Buffer.StructureByteStride=4;dev->CreateShaderResourceView(r.Get(),&d,cpu(n));}
  void uav(Res r,UINT n){D3D12_UNORDERED_ACCESS_VIEW_DESC d{};d.Format=r->GetDesc().Format;d.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;dev->CreateUnorderedAccessView(r.Get(),nullptr,&d,cpu(n));}
- void dispatch(ID3D12PipelineState* p,UINT n,UINT w,UINT h,UINT enabled,UINT sdr,UINT mode=0,float strength=0){
-  cmd->SetPipelineState(p);cmd->SetComputeRootDescriptorTable(0,gpu(n));cmd->SetComputeRootDescriptorTable(1,gpu(n+4));UINT bits=0;memcpy(&bits,&strength,4);UINT settings[]={enabled,sdr,mode,bits};cmd->SetComputeRoot32BitConstants(2,4,settings,0);cmd->Dispatch((w+7)/8,(h+7)/8,1);
+ void dispatch(ID3D12PipelineState* p,UINT n,UINT w,UINT h,UINT enabled,UINT sdr,UINT mode=0,float strength=0,float exposure=1){
+  cmd->SetPipelineState(p);cmd->SetComputeRootDescriptorTable(0,gpu(n));cmd->SetComputeRootDescriptorTable(1,gpu(n+4));UINT bits=0;memcpy(&bits,&strength,4);UINT expBits=0;memcpy(&expBits,&exposure,4);UINT settings[]={enabled,sdr,mode,bits,expBits,0,0,0};cmd->SetComputeRoot32BitConstants(2,8,settings,0);cmd->Dispatch((w+7)/8,(h+7)/8,1);
  }
  void finish(){
   OK(cmd->Close());ID3D12CommandList* list[]={cmd.Get()};queue->ExecuteCommandLists(1,list);OK(queue->Signal(fence.Get(),++signal));
@@ -93,7 +93,7 @@ struct Test{
   for(UINT y=0;y<t.rows;y++)out.write((char*)ptr+t.fp.Offset+UINT64(y)*t.fp.Footprint.RowPitch,t.rowBytes);
   D3D12_RANGE written{0,0};t.buf->Unmap(0,&written);if(!out)throw std::runtime_error("write readback");
  }
- void run(const std::vector<float>& pixels,const std::vector<float>& weights,UINT w,UINT h,UINT lw,UINT lh,UINT on,UINT sdr,float strength,const std::string& prefix){
+ void run(const std::vector<float>& pixels,const std::vector<float>& weights,UINT w,UINT h,UINT lw,UINT lh,UINT on,UINT sdr,float strength,const std::string& prefix,bool hdr=false,float exposure=1){
   auto src=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
   auto low=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
   auto raw=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
@@ -118,11 +118,11 @@ struct Test{
   copy(src,upload,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   copy(mask,maskUpload,true);transition(mask,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
-  dispatch(area.Get(),0,lw,lh,on,sdr);
+  dispatch(hdr?hdrArea.Get():area.Get(),0,lw,lh,on,sdr,0,0,exposure);
   transition(low,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   dispatch(infer.Get(),5,lw,lh,on,sdr);
   transition(raw,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-  dispatch(composite.Get(),10,w,h,on,sdr,2,strength);
+  dispatch(hdr?hdrComposite.Get():composite.Get(),10,w,h,on,sdr,2,strength,exposure);
   transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,orb,false);
   transition(low,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(low,lrb,false);
   transition(raw,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(raw,rrb,false);
@@ -137,5 +137,17 @@ int main(int argc,char** argv){try{
  auto bad=pixels;bad[(5*W+5)*4]=std::numeric_limits<float>::quiet_NaN();bad[(10*W+14)*4+1]=1.25f;
  Test t;struct Case{UINT w,h,on,sdr;bool invalid;};Case cases[]={{9,7,1,1,false},{5,4,1,1,false},{5,4,0,1,false},{5,4,1,0,false},{4,4,1,1,false},{5,4,1,1,true},{5,4,1,1,false},{5,4,1,1,false}};
  for(int i=0;i<8;i++){auto c=cases[i];t.run(c.invalid?bad:pixels,weights,W,H,c.w,c.h,c.on,c.sdr,i==6?0.f:i==7?.35f:1.f,std::string(argv[2])+"/case"+std::to_string(i));}
- std::cout<<"d3d12_warp_cases_dispatched=8\n";return 0;
+ std::cout<<"d3d12_warp_cases_dispatched=8\n";
+ // Same scene at two pre-exposures, plus unknown/disabled/invalid cases.
+ auto scene=pixels;
+ for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){size_t i=(y*W+x)*4;scene[i]=.02f+8.f*float(x)/W;scene[i+1]=.01f+2.f*float(y)/H;scene[i+2]=.04f+4.f*float((x+3*y)%13)/13;}
+ scene[(6*W+8)*4]=scene[(6*W+8)*4+1]=scene[(6*W+8)*4+2]=0;
+ struct HCase{float exposure;UINT on,confirmed;float strength;bool bad;};
+ HCase hc[]={{1,1,1,1,false},{2,1,1,1,false},{1,0,1,1,false},{1,1,0,1,false},{0,1,1,1,false},{1,1,1,0,false},{1,1,1,.35f,false},{1,1,1,1,true}};
+ for(int i=0;i<8;i++){auto h=hc[i];auto data=scene;float mul=h.exposure>0?h.exposure:1;
+    for(size_t p=0;p<data.size();p++)if(p%4!=3)data[p]*=mul;
+    if(h.bad){data[(5*W+5)*4]=std::numeric_limits<float>::quiet_NaN();data[(10*W+14)*4+1]=-1;}
+    t.run(data,weights,W,H,5,4,h.on,h.confirmed,h.strength,std::string(argv[2])+"/hdr"+std::to_string(i),true,h.exposure);
+ }
+ std::cout<<"d3d12_hdr_cases_dispatched=8\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
