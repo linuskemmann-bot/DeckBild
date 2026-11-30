@@ -25,22 +25,26 @@ def taper(mask):
     count=sum(p[j:j+h,i:i+w].astype(np.float32) for j in range(3) for i in range(3))
     return mask*np.clip((count-4)/5,0,1)
 
-def reconstruct(x,low,delta,gate,fast):
+def reconstruct(x,low,delta,gate,fast,hybrid=False):
     h,w=x.shape[:2];lh,lw=low.shape[:2]
     yy,xx=np.mgrid[:h,:w];u=(xx+.5)*lw/w-.5;v=(yy+.5)*lh/h-.5
     ix=np.floor(u).astype(int);iy=np.floor(v).astype(int);fx=u-ix;fy=v-iy
-    total=np.zeros((h,w));acc=np.zeros_like(x,dtype=np.float64);colors=np.zeros_like(acc)
+    total=np.zeros((h,w));acc=np.zeros_like(x,dtype=np.float64);colors=np.zeros_like(acc);linear=np.zeros_like(acc);linear_colors=np.zeros_like(acc)
     for dy in (0,1):
         for dx in (0,1):
             qx=np.clip(ix+dx,0,lw-1);qy=np.clip(iy+dy,0,lh-1)
             c=low[qy,qx];r=delta[qy,qx]
             weight=(fx if dx else 1-fx)*(fy if dy else 1-fy)
+            linear+=weight[...,None]*r;linear_colors+=weight[...,None]*c
             if not fast:weight*=np.exp(-np.sum((x-c)**2,axis=-1)/.0128)
             total+=weight;acc+=weight[...,None]*r;colors+=weight[...,None]*c
     confidence=np.clip(total/.25,0,1)
     if fast:confidence=np.clip(4*np.exp(-np.sum((x-colors)**2,axis=-1)/.0128),0,1)
     residual=np.divide(acc,total[...,None],out=np.zeros_like(acc),where=total[...,None]>1e-8)
-    return np.clip(x+residual*(confidence*gate)[...,None],0,1).astype(np.float32)
+    use_fast=(gate==1)&(np.sum((x-linear_colors)**2,axis=-1)<=.0025) if hybrid else np.zeros((h,w),bool)
+    if hybrid:
+        residual=np.where(use_fast[...,None],linear,residual);confidence=np.where(use_fast,1.,confidence)
+    return np.clip(x+residual*(confidence*gate)[...,None],0,1).astype(np.float32),use_fast
 
 def metric(x,y,p,mask,edge):
     e=np.abs(p-y);result={}
@@ -68,10 +72,17 @@ def main():
             images={}
             for fast in (False,True):
                 name=('fast' if fast else 'guided')+'_s'+str(scale)
-                pred=reconstruct(x,low,delta,gate,fast)
+                pred,_=reconstruct(x,low,delta,gate,fast)
                 results[name]=metric(x,y,pred,mask,edge)
                 if results[name]['background_change']!=0:raise RuntimeError('masked background modified')
                 images[name]=pred
+            pred,selected=reconstruct(x,low,delta,gate,False,True)
+            name='hybrid_s'+str(scale)
+            results[name]=metric(x,y,pred,mask,edge)
+            results[name]['fast_fraction_geometry']=float(selected[mask].mean())
+            if results[name]['background_change']!=0:raise RuntimeError('masked background modified')
+            np.testing.assert_array_equal(pred[edge],images['guided_s'+str(scale)][edge])
+            Image.fromarray(np.uint8(np.clip(pred,0,1)*255+.5)).save(a.output.parent/(d['name']+'-hybrid-s'+str(scale)+'.png'))
             diff=np.abs(images['fast_s'+str(scale)]-images['guided_s'+str(scale)])
             results['difference_s'+str(scale)]={'geometry':float(diff[mask].mean()),'boundary':float(diff[edge].mean()),'max':float(diff.max())}
             preview.extend([images['guided_s'+str(scale)],images['fast_s'+str(scale)]])
