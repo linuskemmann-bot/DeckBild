@@ -1,0 +1,41 @@
+name: Publish DeckBild updater RC 0.3.58
+on:
+  push:
+    branches: [experimental/optiscaler-telemetry]
+    paths: ['.github/workflows/publish-updater-rc.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify the tested package and prepare conventional asset name
+        run: |
+          curl -fL --retry 2 -o /tmp/DeckBild-0.3.58.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.58-telemetry-test/DeckBild-0.3.58-telemetry-test.zip
+          echo '926df2b762210b721a255d555007d1184d78319d99f83b6f3571e1275037f591  /tmp/DeckBild-0.3.58.zip' | sha256sum -c
+          python3 - <<'PY'
+          import json,zipfile
+          with zipfile.ZipFile('/tmp/DeckBild-0.3.58.zip') as z:
+              assert z.testzip() is None
+              assert json.loads(z.read('DeckBild/package.json'))['version']=='0.3.58'
+          PY
+          cd /tmp
+          sha256sum DeckBild-0.3.58.zip > SHA256SUMS
+      - name: Publish updater-visible RC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: linuskemmann-bot/DeckBild
+        run: |
+          if gh release view v0.3.58 >/dev/null 2>&1; then exit 0; fi
+          cat >/tmp/notes.md <<'EOF'
+          **Experimenteller, über Direct Updater auffindbarer Release Candidate.** Das Grafikdaten-Testprofil wird nicht automatisch aktiviert. Spiel vor Profiländerungen vollständig beenden.
+          
+          Identische geprüfte ZIP aus dem Telemetry-Test, lediglich mit regulärem Assetnamen. Nur Witcher 3 DX12, FSR 4 und optional XeFG für die experimentelle Messung. Originaler OptiScaler 0.9.5 erforderlich. Normales Anwenden verwendet die reguläre Bibliothek. Lab 0.4.10 separat aus dem Lab-Repository aktualisieren. Kein aktiver Realism-Effekt.
+          
+          Automatisierte Paket-, Installations- und isolierte Rückbautests bestanden. Steam-Deck-Praxistest offen. Die vorige Version 0.3.57 bleibt als Rückfallversion verfügbar.
+          
+          GPLv3-Quellcode und Lizenz des modifizierten OptiScalers: https://github.com/linuskemmann-bot/DeckBild/releases/tag/v0.3.58-telemetry-test (entsprechender Quellcode, Lizenz, Prüfsummen).
+          EOF
+          gh release create v0.3.58 /tmp/DeckBild-0.3.58.zip /tmp/SHA256SUMS --target 4adc5ab48232c783f105c2089f62fcea97d70c9b --latest --title "DeckBild 0.3.58 RC – OptiScaler-Test" --notes-file /tmp/notes.md
