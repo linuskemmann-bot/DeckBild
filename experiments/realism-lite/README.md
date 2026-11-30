@@ -1,0 +1,20 @@
+# DeckBild Realism Lite 0.1.0 — experimental
+Separate research branch based on DeckBild 0.3.54 RC6. Not an installable Decky release.
+
+## Implementation
+- Original ReShade FX shader: single full-screen pass, five color samples per pixel when active; no depth, history, AI model or extra effect-owned render targets.
+- Bounded luminance-local detail and gentle shadow/midtone lift; RGB ratios and alpha preserved for SDR input. Strong edges receive less local detail to reduce halos. Not real relighting, material reconstruction or NVIDIA DLSS 5.
+- Strength defaults to 0.35. 0 bypasses the effect. Known HDR color spaces bypass when the host exposes BUFFER_COLOR_SPACE. An absent/unknown macro does NOT guarantee HDR safety: manually disable HDR and do not enable this experiment in HDR games.
+- No changes to launch options, game files, OptiScaler, Frame Generation or existing DeckBild profile management. Not intended for multiplayer/anti-cheat testing.
+
+## ReShade test host
+DeckBildRealismLite.fx is source, not a compiled binary. Copy only into an independently working ReShade FX host's shader search path, then select the technique in SDR. The example preset is for ReShade, not a validated vkBasalt config. ReShade compilation, Vulkan compatibility, SteamOS/Gamescope, and Decky integration have not been verified. No auto-installer.
+
+## Tests
+Run `node reference-test.mjs`: deterministic CPU reference, 10,000 random input pixels, 60,007 assertions (passed in JavaScript execution). Checks bypass, normalized gamut, alpha, RGB ratios, bounded luminance shift and extreme colors. Does not compile FX, test visual quality or measure GPU performance.
+
+## Hardware gate
+Witcher 3 DX12 (Steam Deck OLED): SDR, same save/scene, same graphics, resolution and power settings. Test 800p and 900p separately. First disable frame generation and compare identical FSR settings. Warm up 60 seconds, record 60 seconds each, alternate baseline/active/baseline for at least 3 pairs. Use GPU timing if available and report median and 1% lows, frametime, artifact checks. Check forest foliage, night shadows, faces, HUD, motion and cutscenes. Start at strength 0.35. Target <=1 ms added GPU frametime at 800p and <=5% median native FPS loss; no claim that this is reached. Then test FSR4 + XeFG separately, avoiding the known Witcher monster-nest slowdown as benchmark. HDR stays disabled for the experiment.
+
+## Next gate
+Compile on a real FX host and measure first. Only then consider a separate DeckBild profile field (default off), reversible per-game launch integration, host capability checks and rollback. Do not merge or publish a stable release before hardware validation.
