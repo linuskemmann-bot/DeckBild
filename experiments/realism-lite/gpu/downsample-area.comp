@@ -1,0 +1,33 @@
+#version 450
+// Exact area-weighted box reduction for arbitrary native render dimensions.
+// Integer overlap coordinates preserve pixel coverage on odd-size FSR inputs.
+// Host must verify SDR code-value domain, resource alignment and native frame.
+// Limit scale to [1,4] and dimensions to <=16384; no extrapolation or invalid reads.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D fullColor;
+layout(rgba16f,set=0,binding=1) uniform writeonly image2D lowColor;
+layout(push_constant) uniform Settings {uint enabled;uint sdrConfirmed;uint factor;} cfg;
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),size=imageSize(lowColor),full=textureSize(fullColor,0);
+    if(any(greaterThanEqual(p,size)))return;
+    if(cfg.enabled!=1u||cfg.sdrConfirmed!=1u||cfg.factor!=4u||
+        any(lessThan(full,size))||any(greaterThan(full,size*4))||
+        any(greaterThan(full,ivec2(16384)))){
+        imageStore(lowColor,p,vec4(-1,-1,-1,0));return;
+    }
+    ivec2 lo=p*full,hi=(p+1)*full;
+    ivec2 begin=lo/size,end=(hi+size-1)/size;
+    vec3 sum=vec3(0);float mass=0.0;
+    for(int y=begin.y;y<end.y;y++)for(int x=begin.x;x<end.x;x++){
+        ivec2 q=ivec2(x,y);
+        ivec2 overlap=min(hi,(q+1)*size)-max(lo,q*size);
+        if(any(lessThanEqual(overlap,ivec2(0))))continue;
+        vec3 c=texelFetch(fullColor,q,0).rgb;
+        if(any(isnan(c))||any(isinf(c))||any(lessThan(c,vec3(0)))||any(greaterThan(c,vec3(1)))){
+            imageStore(lowColor,p,vec4(-1,-1,-1,0));return;
+        }
+        float weight=float(overlap.x)*float(overlap.y);
+        sum+=c*weight;mass+=weight;
+    }
+    imageStore(lowColor,p,mass>0.0?vec4(sum/mass,1):vec4(-1,-1,-1,0));
+}
