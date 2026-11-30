@@ -36,6 +36,13 @@ jobs:
                       match=matches[0]
                       assert 'dbx-live' in match.group() and 'frame_generation' in match.group()
                       s=s[:match.start()]+ui+s[match.end():]
+                      # Retire the research activation control, not an already applied profile.
+                      # The regular Apply/Reset transaction and existing adapter binary remain untouched.
+                      pattern=r'    id === "292030" && scale === "fsr4" && \["off", "xe"\]\.includes\(fg\) && !resetRequired && button\(\n.*?    \),\n'
+                      matches=list(re.finditer(pattern,s,re.S))
+                      assert len(matches)==1 and 'Grafikdaten-Test anwenden' in matches[0].group()
+                      s=re.sub(pattern,'',s,count=1,flags=re.S)
+                      assert 'Grafikdaten-Test anwenden' not in s
                       data=s.encode();changed.add(item.filename)
                   elif item.filename=='DeckBild/main.py':
                       s=data.decode('utf-8-sig')
