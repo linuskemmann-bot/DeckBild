@@ -1,3 +1,5 @@
+> **Historischer Quellstand – seit 30.11.2026 weitergeführt im eigenständigen [DeckBild-Lab-Repository](https://github.com/linuskemmann-bot/DeckBild-Lab).** Neue Lab-Versionen ausschließlich dort entwickeln und veröffentlichen. Die Dateien in diesem Branch bleiben als Forschungsreferenz erhalten; kein zweiter aktiver Releasekanal. Realism-Shaderforschung verbleibt hier unter `experiments/realism-lite`.
+
 # DeckBild Lab 0.3.0 — separate research plugin
 Experimental, independent Decky plugin. No change to DeckBild, game files, launch options, Gamescope settings or SteamOS. Does not use _root or graphics injection. First milestone is baseline telemetry only: Realism effect remains unavailable until verified game resource acquisition and safe rendering integration. It does NOT run the four-stage shader in the game yet.
 
