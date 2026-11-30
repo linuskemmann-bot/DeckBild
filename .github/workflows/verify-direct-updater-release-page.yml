@@ -1,0 +1,33 @@
+name: Diagnose Direct Updater release page
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/verify-direct-updater-release-page.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare public GitHub HTML structure
+        run: |
+          python3 - <<'PY'
+          import urllib.request,urllib.parse
+          from html.parser import HTMLParser
+          class Probe(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.sections=[];self.fragments=[];self.filter=None
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='section' and 'data-release-anchor' in a:self.sections.append(a['data-release-anchor'])
+                  if tag=='include-fragment' and 'expanded_assets' in a.get('src',''):self.fragments.append(a['src'])
+                  if tag=='input' and a.get('id')=='release-filter':self.filter=a.get('value')
+          for repo in ('linuskemmann-bot/DeckBild','linuskemmann-bot/deckbild','nukeador/deckyup'):
+              url='https://github.com/'+repo+'/releases?q='+urllib.parse.quote('prerelease:false draft:false')
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'Decky-Direct-Updater/0.1','Accept-Language':'en-US'}),timeout=15) as response:
+                      data=response.read(4194304).decode();p=Probe();p.feed(data);print('PROBE',repo,'FINAL',response.geturl(),'FILTER',p.filter,'SECTIONS',p.sections[:3],'FRAGMENTS',p.fragments[:3],flush=True)
+              except Exception as e: print('PROBE_ERROR',repo,type(e).__name__,str(e))
+          PY
