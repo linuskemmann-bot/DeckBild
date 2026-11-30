@@ -20,6 +20,11 @@ def inspect_archive(path):
             full="DeckBild/"+name
             print("=== "+full+" ===")
             print(z.read(full).decode("utf-8-sig"))
+        print("\nActual patcher and existing fixture tests:")
+        for name in ("py_modules/deckyscaler/application/patcher.py","py_modules/deckyscaler/domain/patch_plan.py","py_modules/deckyscaler/domain/version_placement.py","tests/test_transitions.py","tests/test_proxy_repair.py"):
+            full="DeckBild/"+name
+            print("=== "+full+" ===")
+            print(z.read(full).decode("utf-8-sig"))
         print("\nRelevant integration points:")
         for f in z.infolist():
             if not f.filename.endswith(".py") or f.file_size>MAX_SOURCE or "/tests/" in f.filename:continue
