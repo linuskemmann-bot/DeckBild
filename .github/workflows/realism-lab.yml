@@ -1,0 +1,56 @@
+name: DeckBild Lab plugin package
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-lab.yml'
+      - 'experiments/realism-lite/lab/**'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test local collector and private synchronization
+        run: |
+          python -m py_compile main.py worker.py gamescope_metrics.py telemetry.py private_sync.py
+          python -m unittest -v test_lab
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned dependencies and build Decky UI
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm build
+          test -s dist/index.js
+      - name: Assemble separate non-root plugin ZIP
+        run: |
+          mkdir -p 'build/DeckBild Lab/dist'
+          cp main.py worker.py gamescope_metrics.py telemetry.py private_sync.py plugin.json package.json README.md THIRD-PARTY-LICENSE.txt 'build/DeckBild Lab/'
+          cp dist/index.js 'build/DeckBild Lab/dist/'
+          git rev-parse HEAD > 'build/DeckBild Lab/COMMIT.txt'
+          cd build
+          zip -qr DeckBild-Lab-0.1.0.zip 'DeckBild Lab'
+          unzip -t DeckBild-Lab-0.1.0.zip
+          sha256sum DeckBild-Lab-0.1.0.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-Lab-0.1.0
+          path: |
+            experiments/realism-lite/lab/build/DeckBild-Lab-0.1.0.zip
+            experiments/realism-lite/lab/build/SHA256SUMS
+          retention-days: 30
