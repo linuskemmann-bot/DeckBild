@@ -51,13 +51,13 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('appid')
     p.add_argument('--preset', choices=PRESETS, default='lite')
-    p.add_argument('--model', choices=('classic', 'local-light'), default='classic')
+    p.add_argument('--model', choices=('classic', 'local-light', 'neural'), default='classic')
     p.add_argument('--sdr', action='store_true')
     p.add_argument('--root', type=Path, default=Path.home()/'.local/share/deckbild-realism-test')
     args = p.parse_args()
     try:
-        name = 'DeckBildLocalLight.fx' if args.model == 'local-light' else 'DeckBildRealismLite.fx'
-        root = args.root / 'local-light' if args.model == 'local-light' else args.root
+        name = {'classic': 'DeckBildRealismLite.fx', 'local-light': 'DeckBildLocalLight.fx', 'neural': 'DeckBildNeuralRealism.fx'}[args.model]
+        root = args.root / args.model if args.model != 'classic' else args.root
         print(prepare(Path(__file__).with_name(name), root, args.appid, args.preset, args.sdr))
     except (OSError, ValueError) as err:
         p.exit(2, str(err) + '\n')
