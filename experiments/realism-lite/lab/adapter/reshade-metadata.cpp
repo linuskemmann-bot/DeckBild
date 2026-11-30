@@ -10,6 +10,8 @@
 #include <ctime>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
+#include <array>
 using namespace reshade::api;
 static std::atomic<uint64_t> last_ms{0}, frame_id{0};
 static std::atomic<uint32_t> depth_w{0},depth_h{0},depth_format{0};
@@ -17,6 +19,18 @@ static std::atomic<uint64_t> depth_seen{0};
 static std::atomic<bool> depth_observed{false};
 static wchar_t target[1024]={};
 static uint32_t app=0;
+struct Bucket{uint32_t w=0,h=0,fmt=0,usage=0,count=0;};
+static std::array<Bucket,24> catalog{};
+static std::mutex catalog_mutex;
+static std::atomic<uint32_t> catalog_dropped{0};
+static void on_resource(device*,const resource_desc& d,const subresource_data*,resource_usage,resource){
+ if(d.type!=resource_type::texture_2d||d.texture.width<64||d.texture.height<64)return;
+ uint32_t usage=static_cast<uint32_t>(d.usage)&static_cast<uint32_t>(resource_usage::render_target|resource_usage::depth_stencil|resource_usage::unordered_access);if(!usage)return;
+ std::unique_lock<std::mutex> lock(catalog_mutex,std::try_to_lock);if(!lock.owns_lock()){++catalog_dropped;return;}
+ for(auto& b:catalog){if(b.count&&b.w==d.texture.width&&b.h==d.texture.height&&b.fmt==static_cast<uint32_t>(d.texture.format)&&b.usage==usage){if(b.count<1000000000)++b.count;return;}}
+ for(auto& b:catalog)if(!b.count){b={d.texture.width,d.texture.height,static_cast<uint32_t>(d.texture.format),usage,1};return;}
+ ++catalog_dropped;
+}
 static bool setup(){
  wchar_t path[900]={};DWORD n=GetEnvironmentVariableW(L"DECKBILD_LAB_BRIDGE",path,900);
  if(n<2||n>=900||path[0]!=L'/')return false;
@@ -50,8 +64,12 @@ static void on_present(command_queue*,swapchain* sc,const rect*,const rect*,uint
  auto desc=dev->get_resource_desc(back);if(desc.type!=resource_type::texture_2d&&desc.type!=resource_type::surface)return;
  auto cs=sc->get_color_space();bool depth=depth_observed.load()&&now-depth_seen.load()<10000;
  // Swapchain metadata, not internal render resolution, nor confirmed depth semantics.
- char out[2048];int n=snprintf(out,sizeof(out),"{\"schema\":1,\"app_id\":%u,\"unix\":%lld,\"frame_id\":%llu,\"producer\":\"reshade_metadata\",\"api\":\"%s\",\"color_encoding\":\"%s\",\"output_width\":%u,\"output_height\":%u,\"output_format_id\":%u,\"depth_candidate_bound\":%s,\"depth_candidate_width\":%u,\"depth_candidate_height\":%u,\"depth_candidate_format_id\":%u,\"buffers\":{\"color\":true},\"frame_kind\":\"unknown\"%s}",app,(long long)time(nullptr),(unsigned long long)seq,api_name(dev->get_api()),encoding(cs),desc.texture.width,desc.texture.height,(uint32_t)desc.texture.format,depth?"true":"false",depth?depth_w.load():0,depth?depth_h.load():0,depth?depth_format.load():0,cs==color_space::unknown?"":cs==color_space::srgb?",\"hdr_active\":false":",\"hdr_active\":true");
+ char out[6144];int n=snprintf(out,sizeof(out),"{\"schema\":1,\"app_id\":%u,\"unix\":%lld,\"frame_id\":%llu,\"producer\":\"reshade_metadata\",\"api\":\"%s\",\"color_encoding\":\"%s\",\"output_width\":%u,\"output_height\":%u,\"output_format_id\":%u,\"depth_candidate_bound\":%s,\"depth_candidate_width\":%u,\"depth_candidate_height\":%u,\"depth_candidate_format_id\":%u,\"buffers\":{\"color\":true},\"frame_kind\":\"unknown\"%s}",app,(long long)time(nullptr),(unsigned long long)seq,api_name(dev->get_api()),encoding(cs),desc.texture.width,desc.texture.height,(uint32_t)desc.texture.format,depth?"true":"false",depth?depth_w.load():0,depth?depth_h.load():0,depth?depth_format.load():0,cs==color_space::unknown?"":cs==color_space::srgb?",\"hdr_active\":false":",\"hdr_active\":true");
  if(n<=0||n>=sizeof(out))return;
+ // Cumulative creation descriptors, no handles or inferred material/light roles.
+ --n;int add=snprintf(out+n,sizeof(out)-n,",\"resource_catalog\":[");if(add<0||add>=sizeof(out)-n)return;n+=add;
+ {std::unique_lock<std::mutex> lock(catalog_mutex,std::try_to_lock);if(lock.owns_lock()){bool comma=false;for(const auto& b:catalog){if(!b.count)continue;add=snprintf(out+n,sizeof(out)-n,"%s{\"width\":%u,\"height\":%u,\"format_id\":%u,\"usage_bits\":%u,\"created\":%u}",comma?",":"",b.w,b.h,b.fmt,b.usage,b.count);if(add<0||add>=sizeof(out)-n)return;n+=add;comma=true;}}}
+ add=snprintf(out+n,sizeof(out)-n,"],\"resource_catalog_dropped\":%u}",catalog_dropped.load());if(add<0||add>=sizeof(out)-n)return;n+=add;
  // Small throttled local write. No network, no process-wide hook installation.
  wchar_t tmp[1100];if(swprintf_s(tmp,L"%ls.%lu.tmp",target,GetCurrentProcessId())<0)return;
  HANDLE f=CreateFileW(tmp,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);if(f==INVALID_HANDLE_VALUE)return;
@@ -64,6 +82,7 @@ BOOL APIENTRY DllMain(HMODULE module,DWORD reason,LPVOID){
  if(reason==DLL_PROCESS_ATTACH){
   if(!setup())return FALSE;
   if(!reshade::register_addon(module))return FALSE;
+  reshade::register_event<reshade::addon_event::init_resource>(on_resource);
   reshade::register_event<reshade::addon_event::present>(on_present);
   reshade::register_event<reshade::addon_event::reshade_present>(on_effect);
  }else if(reason==DLL_PROCESS_DETACH){reshade::unregister_addon(module);}
