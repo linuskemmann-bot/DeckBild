@@ -5,10 +5,38 @@ import decky
 # Decky loads main.py dynamically; resolve only our sibling modules.
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from telemetry import Store
+from private_sync import GitHubSync
 class Plugin:
     async def _main(self):
         self.store=Store(Path(decky.DECKY_RUNTIME_DIR)/'reports')
         self.process=None;self.task=None;self.lock=asyncio.Lock();self.enabled=False
+        self.sync=GitHubSync(Path(decky.DECKY_SETTINGS_DIR)/'private-upload.json')
+        self.sync_lock=asyncio.Lock();self.sync_error=None;self.sync_count=0;self.closing=False
+        self.synced=set();self.sync_task=asyncio.create_task(self._sync_loop())
+    async def _sync_loop(self):
+        while not self.closing:
+            await asyncio.sleep(30)
+            if self.closing:break
+            async with self.sync_lock:
+                if not self.sync.config():continue
+                try:
+                    reports=json.loads(self.store.export())['reports']
+                    for report in reports:
+                        if report.get('status')=='recording' or not report.get('sample_count') or report.get('session_id') in self.synced:continue
+                        if await asyncio.to_thread(self.sync.upload,report):
+                            self.synced.add(report['session_id']);self.sync_count+=1;self.sync_error=None
+                        break
+                except Exception:self.sync_error='sync_failed'
+    async def configure_upload(self,repo:str,token:str):
+        async with self.sync_lock:
+            try:await asyncio.to_thread(self.sync.configure,repo,token)
+            except Exception:return {'ok':False,'error':'Private repo or authorization could not be verified'}
+            self.synced.clear();self.sync_error=None
+            return {'ok':True}
+    async def disable_upload(self):
+        async with self.sync_lock:
+            self.sync.disable();self.synced.clear();self.sync_error=None
+        return True
     async def _collect(self):
         try:
             while self.enabled:
@@ -57,11 +85,17 @@ class Plugin:
                 await self._terminate();self.store.finish('stopped')
         return await self.status()
     async def status(self):
-        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'local_only'}
+        return {'recording':self.enabled,'session':self.store.report(),'error':self.store.error,'saved':len(list(self.store.path.glob('*.json'))),'effect':'unavailable','upload':'private_github' if self.sync.config() else 'local_only','sync_count':self.sync_count,'sync_error':self.sync_error}
     async def export_reports(self):
         self.store.checkpoint();return self.store.export()
     async def _unload(self):
         if hasattr(self,'lock'):await self.set_recording(False)
+        if hasattr(self,'sync_lock'):
+            self.closing=True
+            async with self.sync_lock:pass
+            self.sync_task.cancel()
+            try:await self.sync_task
+            except asyncio.CancelledError:pass
     async def _uninstall(self):
-        # Do not silently erase reports.
-        pass
+        # Remove authorization, keep local reports.
+        if hasattr(self,'sync'):self.sync.disable()
