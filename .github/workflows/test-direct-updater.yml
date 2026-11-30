@@ -1,0 +1,55 @@
+name: Reproduce Direct Updater staging for DeckBild
+on:
+  push:
+    branches: [experimental/optiscaler-telemetry]
+    paths: ['.github/workflows/test-direct-updater.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          persist-credentials: false
+      - name: Fetch exact installed and candidate packages
+        run: |
+          curl -fL --retry 2 -o /tmp/old.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.58/DeckBild-0.3.58.zip
+          curl -fL --retry 2 -o /tmp/new.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.59/DeckBild-0.3.59.zip
+          echo '926df2b762210b721a255d555007d1184d78319d99f83b6f3571e1275037f591  /tmp/old.zip' | sha256sum -c
+          echo '4d38ad26310dfd748f2d4f977e78809e75ba06c8d6f8d1db62901f6af11f671f  /tmp/new.zip' | sha256sum -c
+      - name: Run upstream archive and security staging checks
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, tempfile, zipfile, shutil
+          from direct_updater.package_validation import validate_package, stage_download
+          from direct_updater.security_staging import SecurityStaging
+          from direct_updater.installed_plugins import installed_plugins
+          import hashlib
+          for p,v in [('/tmp/old.zip','0.3.58'),('/tmp/new.zip','0.3.59')]:
+              with zipfile.ZipFile(p) as z:
+                  print('Package metadata',json.loads(z.read('DeckBild/package.json')),json.loads(z.read('DeckBild/plugin.json')))
+              info=validate_package(p,'DeckBild',v)
+              print('Validated',v,info['root'],info['package_name'])
+          with tempfile.TemporaryDirectory() as tmp:
+              root=pathlib.Path(tmp);plugins=root/'plugins';plugins.mkdir()
+              with zipfile.ZipFile('/tmp/old.zip') as z:z.extractall(plugins)
+              inv=installed_plugins(plugins)
+              print('Installed fixture',[(p['id'],p['name'],p['version'],p['valid_identity']) for p in inv])
+              assert len(inv)==1 and inv[0]['valid_identity']
+              new=pathlib.Path('/tmp/new.zip')
+              asset={'browser_download_url':'https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.59/DeckBild-0.3.59.zip','size':new.stat().st_size,'digest':'sha256:'+hashlib.sha256(new.read_bytes()).hexdigest()}
+              stage=root/'staged'
+              prepared=stage_download(asset,'linuskemmann-bot/DeckBild','DeckBild','0.3.59',stage,expected_root=inv[0]['id'],expected_package_name=inv[0]['package_name'])
+              review=SecurityStaging(plugins,stage)
+              candidate=review.register(prepared,updating=True)
+              print('Security review required:',candidate['security']['requires_acknowledgment'])
+              # Test only on disposable CI fixture, never bypass on a real device.
+              approved=review.authorize(candidate['review_token'],acknowledged=True)
+              assert approved['security_authorized'] and approved['version']=='0.3.59'
+              print('Actual updater download, ZIP validation, staging and security authorization passed.')
+          PY
