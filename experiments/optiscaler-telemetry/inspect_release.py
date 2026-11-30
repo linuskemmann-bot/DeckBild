@@ -27,7 +27,7 @@ def inspect_archive(path):
             print(z.read(full).decode("utf-8-sig"))
         print("\nFrontend callsites and backend operation contracts:")
         js=z.read("DeckBild/dist/index.js").decode("utf-8-sig")
-        for key in ('"apply"','"installed_versions"','"remove_component"','"Anwenden"','"fsr4"','"finish"','changeProfile','rpc.apply','rpc.finish','setLaunch','setMessage','const dirty','const missing','const ready','profile.version'):
+        for key in ('"apply"','"installed_versions"','"remove_component"','"Anwenden"','"fsr4"','"finish"','changeProfile','rpc.apply','rpc.finish','setLaunch','setMessage','const dirty','const missing','const ready','profile.version','rpc.self_update','rpc.zip_update','ZIP','updatePlugin','rpc.plugin_version'):
             matches=list(re.finditer(re.escape(key),js))
             print("FRONTEND",key,"matches",len(matches))
             for m in matches[:8]:
@@ -35,7 +35,7 @@ def inspect_archive(path):
         main=z.read("DeckBild/main.py").decode("utf-8-sig")
         main_lines=main.splitlines()
         for node in ast.walk(ast.parse(main)):
-            if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name in ('_run','_game','_transition_preflight','_patcher','_library','_reset','_finish','remove_component','_remove_component','_read','_file'):
+            if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name in ('_run','_game','_transition_preflight','_patcher','_library','_reset','_finish','remove_component','_remove_component','_read','_file','_update_request','_zip_update','_self_update','self_update','zip_update','update_source','plugin_version','_plugin_version'):
                 print("BACKEND",node.name)
                 print("\n".join(main_lines[node.lineno-1:node.end_lineno]))
         print("\nRelevant integration points:")
