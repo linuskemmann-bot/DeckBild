@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/realism-head-scan.yml'
       - 'experiments/realism-lite/teacher/render-head-scan.py'
+      - 'experiments/realism-lite/teacher/render-blender-pair.py'
+      - 'experiments/realism-lite/teacher/prepare_tensors.py'
 permissions:
   contents: read
 jobs:
@@ -41,8 +43,9 @@ jobs:
                   Image.fromarray(np.uint8(np.clip(a,0,1)*255+.5)).save(p.parent/'comparison.png')
           PY
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: always()
         with:
           name: attributed-head-scan-pairs
           path: experiments/realism-lite/teacher/head-output/renders/
           retention-days: 7
+          if-no-files-found: warn
