@@ -8,6 +8,7 @@ on:
       - 'experiments/realism-lite/teacher/render-head-scan.py'
       - 'experiments/realism-lite/teacher/render-blender-pair.py'
       - 'experiments/realism-lite/teacher/prepare_tensors.py'
+      - 'experiments/realism-lite/teacher/head-view-ablation.py'
 permissions:
   contents: read
 jobs:
@@ -42,6 +43,10 @@ jobs:
                   a=np.concatenate([d['input'],d['target']],axis=1)
                   Image.fromarray(np.uint8(np.clip(a,0,1)*255+.5)).save(p.parent/'comparison.png')
           PY
+      - name: Compare local and multiscale students across held-out views
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python head-view-ablation.py head-output/renders/view-*/pair.npz --output head-output/renders/view-ablation.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
