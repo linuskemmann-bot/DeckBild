@@ -15,7 +15,7 @@ class Store:
         self.finish('focus_changed')
         if app:
             self.active={'schema':3,'session_id':uuid.uuid4().hex,'app_id':app,'mode':'baseline_no_effect','start_unix':int(time.time()),'sample_count':0,'sum_ms':0.,'max_ms':0.,'over_33ms':0,'over_50ms':0,'histogram_ms':[0]*1001,'status':'recording'}
-            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None
+            self.recent.clear();self.last=0;self.started=time.monotonic();self.hw={};self.windows.clear();self.window=None;self.markers=[];self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0
     def ingest(self,data):
         if not isinstance(data,dict):return
         kind=data.get('kind')
@@ -105,7 +105,7 @@ class Store:
     def finish(self,reason):
         if self.active:
             self.active['status']=reason;self.checkpoint();self.saved+=1;self.active=None
-        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None
+        self.recent.clear();self.latest_hw={};self.display={};self.images.clear();self.bridge_samples.clear();self.graphics_error=None;self.resource_catalog=[];self.catalog_dropped=0
     def export(self,limit=20):
         records=[]
         for file in sorted(self.path.glob('*.json'),key=lambda f:f.stat().st_mtime,reverse=True)[:max(1,min(100,limit))]:
