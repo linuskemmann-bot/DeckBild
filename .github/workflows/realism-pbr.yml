@@ -1,0 +1,61 @@
+name: Realism external PBR material evaluation
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-pbr.yml'
+      - 'experiments/realism-lite/teacher/render-pbr-study.py'
+      - 'experiments/realism-lite/teacher/polyhaven-maps.py'
+      - 'experiments/realism-lite/teacher/pbr-study.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pbr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install renderer and numerical dependencies
+        run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: material-appearance-study
+          run-id: 46391846130
+          github-token: ${{ github.token }}
+          path: experiments/realism-lite/teacher/pbr-training/materials
+      - uses: actions/download-artifact@v4
+        with:
+          name: attributed-head-scan-pairs
+          run-id: 46388136907
+          github-token: ${{ github.token }}
+          path: experiments/realism-lite/teacher/pbr-training/heads
+      - name: Download verified maps and render independent textured fixtures
+        env:
+          OMP_NUM_THREADS: '2'
+        run: python render-pbr-study.py pbr-output
+      - name: Verify render pairs and convert tensors
+        run: |
+          for view in pbr-output/pbr-*/; do
+            python prepare_tensors.py "$view/manifest.json" "$view/pair.npz"
+          done
+      - name: Evaluate external textures without fitting
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python pbr-study.py pbr-training/materials pbr-training/heads pbr-output --output pbr-output/pbr-study.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: external-pbr-evaluation
+          path: |
+            experiments/realism-lite/teacher/pbr-output/**/*.json
+            experiments/realism-lite/teacher/pbr-output/**/*.png
+            experiments/realism-lite/teacher/pbr-output/pbr-*/pair.npz
+          retention-days: 7
