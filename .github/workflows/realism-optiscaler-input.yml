@@ -1,0 +1,36 @@
+name: Realism OptiScaler input compatibility
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-optiscaler-input.yml','experiments/realism-lite/optiscaler-input/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python experiments/realism-lite/optiscaler-input/instrument.py upstream
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile exact upstream with read-only resource adapter
+        working-directory: upstream
+        run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+      - name: Verify binary exists (not published or installed)
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
+          $dlls | Get-FileHash -Algorithm SHA256
