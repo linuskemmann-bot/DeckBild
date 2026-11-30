@@ -27,11 +27,11 @@ def inspect_archive(path):
             print(z.read(full).decode("utf-8-sig"))
         print("\nFrontend callsites and backend operation contracts:")
         js=z.read("DeckBild/dist/index.js").decode("utf-8-sig")
-        for key in ('"apply"','"installed_versions"','"remove_component"','"Anwenden"','"fsr4"','"finish"'):
+        for key in ('"apply"','"installed_versions"','"remove_component"','"Anwenden"','"fsr4"','"finish"','changeProfile','rpc.apply','rpc.finish','setLaunch','setMessage','const dirty','const missing','const ready','profile.version'):
             matches=list(re.finditer(re.escape(key),js))
             print("FRONTEND",key,"matches",len(matches))
-            for m in matches[:5]:
-                print(js[max(0,m.start()-350):m.end()+350])
+            for m in matches[:8]:
+                print(js[max(0,m.start()-900):m.end()+1400])
         main=z.read("DeckBild/main.py").decode("utf-8-sig")
         main_lines=main.splitlines()
         for node in ast.walk(ast.parse(main)):
