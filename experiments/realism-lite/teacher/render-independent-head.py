@@ -27,6 +27,9 @@ def fetch(root):
     models=list(dst.rglob('*.obj'))+list(dst.rglob('*.OBJ'))
     if len(models)!=1:raise ValueError('expected one OBJ, got '+str(models))
     model=models[0]
+    inventory={'archive_sha256':hashlib.sha256(data).hexdigest(),'archive_members':[{'name':i.filename,'bytes':i.file_size} for i in zipfile.ZipFile(archive).infolist()],'extracted_files':[str(p.relative_to(dst)) for p in dst.rglob('*') if p.is_file()]}
+    (root/'source-provenance.json').write_text(json.dumps(inventory,indent=2))
+    print('Archive inventory:',json.dumps(inventory),flush=True)
     # Resolve archived exporter references only to unique files inside our extracted tree.
     # Never open an absolute path or a path outside the extraction directory.
     import re
