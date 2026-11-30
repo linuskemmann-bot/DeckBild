@@ -21,4 +21,4 @@ jobs:
         run: python3 experiments/optiscaler-telemetry/instrument_selection.py /tmp/DeckBild-0.3.57.zip
       - name: Test stable defaults and experimental scope
         working-directory: experiments/optiscaler-telemetry
-        run: python3 -m unittest -v test_policy
+        run: python3 -m unittest -v test_policy test_candidate
