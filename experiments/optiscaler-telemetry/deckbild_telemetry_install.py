@@ -17,7 +17,12 @@ def ensure(home,user):
         raise ValueError("Steam-Benutzer nicht gefunden.") from exc
     if account.pw_uid==0 or os.geteuid() not in (0,account.pw_uid) or Path(account.pw_dir).resolve()!=Path(home).resolve():
         raise ValueError("Steam-Bibliothek nicht eindeutig.")
-    args=[sys.executable,"-E","-s",str(Path(__file__).resolve()),"install"]
+    # Decky ships as a PyInstaller binary. sys.executable may be PluginLoader,
+    # not a Python interpreter; never invoke it as a child.
+    python=Path("/usr/bin/python3")
+    if not python.is_file() or not os.access(python,os.X_OK):
+        raise ValueError("System-Python ist nicht verfügbar.")
+    args=[str(python),"-E","-s",str(Path(__file__).resolve()),"install"]
     kwargs=dict(user=account.pw_uid,group=account.pw_gid,extra_groups=[]) if os.geteuid()==0 else {}
     try:
         result=subprocess.run(args,env={"HOME":account.pw_dir,"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"},
