@@ -18,3 +18,15 @@ Witcher 3 DX12 (Steam Deck OLED): SDR, same save/scene, same graphics, resolutio
 
 ## Next gate
 Compile on a real FX host and measure first. Only then consider a separate DeckBild profile field (default off), reversible per-game launch integration, host capability checks and rollback. Do not merge or publish a stable release before hardware validation.
+
+## Phase 0.1.1 — Vulkan test preparation (vkBasalt)
+Reference: https://github.com/DadSchoorse/vkBasalt#usage (custom FX, DXVK/VKD3D, configuration and debugging).
+The new Python 3 script generates isolated per-game, per-preset configs and shader copies. It does not install vkBasalt or change Steam options. Requires a working vkBasalt layer visible to the game's actual Steam/Proton runtime. No root privileges or SteamOS read-only changes are needed for profile generation.
+
+1. Copy the experiment folder onto the Deck. In Desktop Mode disable HDR both globally and in the test game. Use offline single-player games only.
+2. Run `python3 prepare-vkbasalt.py 292030 --preset lite --sdr` for Witcher 3. Other strengths are balanced (0.65) and strong (1.0); these are intensity changes, not separate computational models.
+3. Save existing Steam launch options verbatim before testing. The script prints a standalone launch string with one %command%. Do not replace managed DeckBild options or combine wrappers blindly. Start with a clean game profile for the test. The debug log should confirm that vkBasalt loaded and compiled the effect. A game starting successfully is not evidence that the effect is active.
+4. Restore the exact previous launch options to disable the test. HOME toggling may not work in Wayland/Gamescope, so use separate game runs for A/B tests. Do not benchmark with debug logging enabled; switch to warn only after establishing activation.
+5. The generator requires manual SDR confirmation, not actual HDR detection. It intentionally refuses differing existing configs. New profile directories are under ~/.local/share/deckbild-realism-test by default.
+
+Eight Python unittest cases passed locally: presets/idempotence, SDR confirmation, app ID validation, conflict refusal, template validation, app-directory symlink refusal, per-game isolation, and log symlink refusal. Run `python3 test_prepare.py -v` to repeat. The shader still has not been compiled or run on Vulkan here. No Vulkan loader/driver/compiler is available in the test environment. No installable Decky release or main-branch change.
