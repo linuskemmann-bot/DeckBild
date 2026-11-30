@@ -25,7 +25,10 @@ def prepare(a, b, shape):
     valid_b = np.isfinite(b['depth']) & (b['depth'] > 0) & (b['depth'] < 1e9) & (np.linalg.norm(b['normal'],axis=-1) > .5)
     if not valid.any() or not np.array_equal(valid, valid_b): raise ValueError('empty or inconsistent geometry mask')
     if not np.allclose(a['depth'][valid],b['depth'][valid],atol=1e-4,rtol=1e-4): raise ValueError('depth mismatch')
-    if not np.allclose(a['normal'][valid],b['normal'][valid],atol=1e-3,rtol=1e-3): raise ValueError('normal mismatch')
+    if not np.allclose(a['normal'][valid],b['normal'][valid],atol=1e-3,rtol=1e-3):
+        av,bv=a['normal'][valid],b['normal'][valid]
+        bad=~np.isclose(av,bv,atol=1e-3,rtol=1e-3).all(axis=1)
+        raise ValueError(f'normal mismatch: {bad.sum()}/{len(bad)} geometry pixels; max component delta {np.abs(av-bv).max():.6g}')
     if not np.array_equal(a['index'],b['index']): raise ValueError('object index mismatch')
     if np.any(a['index']<0) or not np.allclose(a['index'],np.round(a['index'])): raise ValueError('invalid object index')
     x,y=proxy(a['rgb']),proxy(b['rgb'])
@@ -71,7 +74,7 @@ def convert(manifest, output, layer='ViewLayer'):
     result=prepare(*passes,(h,w))
     result['metadata']=np.array(json.dumps({'asset_id':record['asset_id'],'split':record['split'],'source':record,'layer':layer,'proxy':'fixed shoulder + sRGB; shared input/target mapping'}))
     with output.open('xb') as f: np.savez_compressed(f,**result)
-    return {'shape':[h,w,3],'geometry_pixels':int(result['valid'].sum()),'mae':float(np.abs(result['residual']).mean())}
+    return {'shape':[h,w,3],'geometry_pixels':int(result['valid'].sum()),'mae':float(np.abs(result['residual']).mean()),'geometry_mae':float(np.abs(result['residual'][result['valid']]).mean()),'background_mae':float(np.abs(result['residual'][~result['valid']]).mean()) if (~result['valid']).any() else None}
 
 
 if __name__=='__main__':
