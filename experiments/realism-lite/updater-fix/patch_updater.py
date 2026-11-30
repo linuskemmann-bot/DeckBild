@@ -19,10 +19,9 @@ replace('class ReleasePage(HTMLParser):','''def _repo_prefix_match(value, prefix
         return False
     x=a.path.split("/")
     y=b.path.split("/")
-    return len(x)>=len(y) and x[1:3]==y[1:3] and value.startswith(prefix) or (
-        len(x)>=len(y) and [v.lower() for v in x[1:3]]==[v.lower() for v in y[1:3]]
-        and a.path[len("/"+"/".join(x[1:3])):].startswith(b.path[len("/"+"/".join(y[1:3])):])
-    )
+    return (len(x)>=3 and len(y)>=3
+        and [v.lower() for v in x[1:3]]==[v.lower() for v in y[1:3]]
+        and a.path[len("/"+"/".join(x[1:3])):].startswith(b.path[len("/"+"/".join(y[1:3])):]))
 
 
 class ReleasePage(HTMLParser):''')
