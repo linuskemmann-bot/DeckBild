@@ -10,6 +10,7 @@
 #include <string>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #define VK(call) do { VkResult r=(call); if(r!=VK_SUCCESS) throw std::runtime_error(std::string(#call)+": "+std::to_string(r)); } while(0)
 struct Buffer { VkBuffer b{}; VkDeviceMemory m{}; VkDeviceSize n{}; };
 struct Image { VkImage i{}; VkImageView v{}; VkDeviceMemory m{}; uint32_t w{},h{}; };
@@ -46,7 +47,11 @@ struct Context {
 };
 std::vector<float> read(const std::string& p,size_t count){std::ifstream f(p,std::ios::binary|std::ios::ate);if(!f||f.tellg()!=std::streamoff(count*4))throw std::runtime_error("bad input "+p);std::vector<float> v(count);f.seekg(0);f.read(reinterpret_cast<char*>(v.data()),count*4);return v;}
 int main(int argc,char** argv){try{
- if(argc!=3)throw std::runtime_error("usage: dispatch-test build fixture");std::string build=argv[1],dir=argv[2];Context c;constexpr uint32_t W=19,H=13,LW=7,LH=5;
+ if(argc!=3&&argc!=7)throw std::runtime_error("usage: dispatch-test build fixture [full-width full-height low-width low-height]");
+ std::string build=argv[1],dir=argv[2];Context c;
+ bool bench=argc==7;
+ uint32_t W=19,H=13,LW=7,LH=5;
+ if(bench){auto dim=[](const char* s){unsigned long n=std::stoul(s);if(n<1||n>1920)throw std::runtime_error("Invalid benchmark dimension");return uint32_t(n);};W=dim(argv[3]);H=dim(argv[4]);LW=dim(argv[5]);LH=dim(argv[6]);if(LW>W||LH>H)throw std::runtime_error("Low resolution exceeds full size");}
  auto input=[&](const std::string& name,uint32_t w,uint32_t h){auto v=read(dir+"/"+name+".f32",w*h*4);return std::pair{c.image(w,h,VK_FORMAT_R32G32B32A32_SFLOAT,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT),c.buffer(v.size()*4,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,v.data())};};
  auto [full,fb]=input("full",W,H);auto [low,lb]=input("low",LW,LH);auto [mask,mb]=input("mask",W,H);
  auto weights=read(build+"/model-v054.bin",375);auto wb=c.buffer(1500,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,weights.data());
@@ -68,5 +73,34 @@ int main(int argc,char** argv){try{
  for(size_t i=0;i<results.size();i++){if(i)c.barrier(output,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT,VK_ACCESS_SHADER_WRITE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);c.dispatch(comp,&settings[i],16,output);c.barrier(output,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT);c.copyout(output,results[i]);}
  VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};host.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);VK(vkEndCommandBuffer(c.cmd));
  VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.commandBufferCount=1;submit.pCommandBuffers=&c.cmd;auto start=std::chrono::steady_clock::now();VK(vkQueueSubmit(c.queue,1,&submit,VK_NULL_HANDLE));VK(vkQueueWaitIdle(c.queue));std::cout<<"batch_wall_ms_including_transfers="<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<"\n";
- c.save(rb,dir+"/residual.f16");for(size_t i=0;i<results.size();i++)c.save(results[i],dir+"/out"+std::to_string(i)+".f16");return 0;
+ if(!bench){c.save(rb,dir+"/residual.f16");for(size_t i=0;i<results.size();i++)c.save(results[i],dir+"/out"+std::to_string(i)+".f16");return 0;}
+ uint32_t count=0;vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&count,nullptr);std::vector<VkQueueFamilyProperties> families(count);vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&count,families.data());
+ uint32_t bits=families[c.family].timestampValidBits;if(!bits)throw std::runtime_error("Selected queue does not support timestamps");
+ VkPhysicalDeviceProperties props{};vkGetPhysicalDeviceProperties(c.gpu,&props);
+ constexpr uint32_t warm=5, samples=30, frames=warm+samples;
+ VkQueryPool qp{};VkQueryPoolCreateInfo qc{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};qc.queryType=VK_QUERY_TYPE_TIMESTAMP;qc.queryCount=3*frames;VK(vkCreateQueryPool(c.dev,&qc,nullptr,&qp));
+ VK(vkResetCommandPool(c.dev,c.pool,0));VK(vkBeginCommandBuffer(c.cmd,&begin));
+ vkCmdResetQueryPool(c.cmd,qp,0,3*frames);
+ c.barrier(output,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_TRANSFER_READ_BIT,VK_ACCESS_SHADER_WRITE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+ for(uint32_t i=0;i<frames;i++){
+   c.barrier(residual,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_GENERAL,VK_ACCESS_SHADER_READ_BIT,VK_ACCESS_SHADER_WRITE_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+   if(i){VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;b.dstAccessMask=VK_ACCESS_SHADER_WRITE_BIT;vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&b,0,nullptr,0,nullptr);}
+   // BOTTOM_OF_PIPE timestamps delimit serialized work; no uploads/readback in measured region.
+   vkCmdWriteTimestamp(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,qp,3*i);
+   vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,0,nullptr,0,nullptr,0,nullptr);
+   c.dispatch(infer,enabled,8,residual);
+   vkCmdWriteTimestamp(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,qp,3*i+1);
+   vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,0,nullptr,0,nullptr,0,nullptr);
+   c.barrier(residual,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_SHADER_READ_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+   c.dispatch(comp,&settings[1],16,output);
+   vkCmdWriteTimestamp(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,qp,3*i+2);
+ }
+ VK(vkEndCommandBuffer(c.cmd));VK(vkQueueSubmit(c.queue,1,&submit,VK_NULL_HANDLE));VK(vkQueueWaitIdle(c.queue));
+ std::vector<uint64_t> ts(3*frames);VK(vkGetQueryPoolResults(c.dev,qp,0,3*frames,ts.size()*sizeof(uint64_t),ts.data(),sizeof(uint64_t),VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT));vkDestroyQueryPool(c.dev,qp,nullptr);
+ uint64_t maskbits=bits>=64?~uint64_t(0):(uint64_t(1)<<bits)-1;
+ auto ms=[&](uint64_t a,uint64_t b){return double((b-a)&maskbits)*props.limits.timestampPeriod/1e6;};
+ std::vector<double> infer_ms,comp_ms,total_ms;for(uint32_t i=warm;i<frames;i++){auto a=ms(ts[3*i],ts[3*i+1]),b=ms(ts[3*i+1],ts[3*i+2]);infer_ms.push_back(a);comp_ms.push_back(b);total_ms.push_back(a+b);}
+ auto stats=[](std::vector<double> v){std::sort(v.begin(),v.end());std::cout<<"{\"median_ms\":"<<(v[14]+v[15])/2<<",\"p95_ms\":"<<v[28]<<",\"min_ms\":"<<v[0]<<",\"max_ms\":"<<v.back()<<"}";};
+ std::cout<<"benchmark_json={\"full\":["<<W<<","<<H<<"],\"low\":["<<LW<<","<<LH<<"],\"warmup\":"<<warm<<",\"samples\":"<<samples<<",\"device_type\":"<<props.deviceType<<",\"inference\":";stats(infer_ms);std::cout<<",\"composite_including_barrier\":";stats(comp_ms);std::cout<<",\"total\":";stats(total_ms);std::cout<<"}\n";
+ return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
