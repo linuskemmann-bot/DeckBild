@@ -1,0 +1,34 @@
+"""Read the exact released DeckBild source; no installation or writes to Steam."""
+import ast, hashlib, io, pathlib, re, sys, zipfile
+
+EXPECTED="de22b05403bf81600079cb4db6693d0906c0bb23fee6a9feed3e01540672dc79"
+MAX_ARCHIVE=8*1024*1024
+MAX_SOURCE=2*1024*1024
+
+def inspect_archive(path):
+    if path.stat().st_size>MAX_ARCHIVE:raise ValueError("unexpected archive size")
+    raw=path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=EXPECTED:raise ValueError("release hash mismatch")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        if z.testzip() is not None:raise ValueError("invalid zip")
+        print("Verified original release 0.3.57; contents:")
+        for f in z.infolist():
+            if f.filename.endswith((".py","package.json","plugin.json")):
+                print(f.filename,f.file_size)
+        print("\nRelevant integration points:")
+        for f in z.infolist():
+            if not f.filename.endswith(".py") or f.file_size>MAX_SOURCE or "/tests/" in f.filename:continue
+            src=z.read(f).decode("utf-8-sig")
+            tree=ast.parse(src)
+            lines=src.splitlines()
+            for node in ast.walk(tree):
+                if not isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)):continue
+                name=node.name.lower()
+                if not re.search(r'component|optiscaler|apply|rollback|restore|runtime|install|status|update|launch',name):continue
+                print(f"{f.filename}:{node.lineno}-{node.end_lineno}: {node.name}")
+                # Exact short context for design review; not an installation.
+                if re.search(r'optiscaler|component|runtime_status|apply_profile|restore_profile',name):
+                    print("\n".join(lines[node.lineno-1:min(node.end_lineno,node.lineno+119)]))
+    print("Release inspected; no game or release modifications.")
+
+if __name__=="__main__":inspect_archive(pathlib.Path(sys.argv[1]))
