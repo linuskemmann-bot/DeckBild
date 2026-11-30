@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--height", type=int, default=400)
     parser.add_argument("--samples", type=int, default=128)
+    parser.add_argument("--appearance-teacher", action="store_true", help="Controlled area-light softness and skin subsurface ablation")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:])
     if not (64 <= args.width <= 1920 and 64 <= args.height <= 1080 and 32 <= args.samples <= 1024):
         parser.error("invalid size or sample count")
@@ -72,8 +73,31 @@ def main():
         "input": dict(max_bounces=2, diffuse_bounces=0, glossy_bounces=1, transmission_bounces=1, transparent_max_bounces=8),
         "target": dict(max_bounces=12, diffuse_bounces=6, glossy_bounces=6, transmission_bounces=8, transparent_max_bounces=8),
     }
+    # Optional appearance teacher: fixed geometry/albedo/light position and power,
+    # but vary source radius and skin subsurface transport explicitly.
+    # This is a controlled appearance ablation, NOT a DLSS 5 teacher.
+    area_sizes = [(o.data, o.data.size, o.data.size_y) for o in scene.objects if o.type == "LIGHT" and o.data.type == "AREA"]
+    skin_nodes = []
+    for mat in bpy.data.materials:
+        if mat.name == "Scan skin proxy" and mat.use_nodes:
+            for node in mat.node_tree.nodes:
+                if node.type == "BSDF_PRINCIPLED":
+                    socket = node.inputs.get("Subsurface Weight")
+                    if socket and not socket.is_linked:
+                        skin_nodes.append((socket, socket.default_value))
+    if args.appearance_teacher and (not area_sizes or not skin_nodes):
+        raise RuntimeError("Appearance mode requires area lights and an explicit Scan skin proxy material")
+    appearance = {}
     files = {}
     for name, profile in profiles.items():
+        if args.appearance_teacher:
+            factor = 0.08 if name == "input" else 1.0
+            for light, size, size_y in area_sizes:
+                light.size = max(0.01, size * factor)
+                light.size_y = max(0.01, size_y * factor)
+            for socket, original in skin_nodes:
+                socket.default_value = 0.0 if name == "input" else original
+            appearance[name] = {"area_size_factor": factor, "subsurface_weights": [s.default_value for s, _ in skin_nodes]}
         for key, value in profile.items():
             setattr(scene.cycles, key, value)
         path = args.output / (name + ".exr")
@@ -88,6 +112,7 @@ def main():
         "scene_sha256": digest(source), "frame": args.frame, "width": args.width, "height": args.height,
         "blender": bpy.app.version_string, "encoding": "scene-linear multilayer EXR",
         "samples": args.samples, "profiles": profiles, "files": files,
+        "appearance_teacher": args.appearance_teacher, "appearance_profiles": appearance,
         "geometry_passes_requested": ["Depth", "Normal", "DiffCol", "IndexOB"],
     }
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
