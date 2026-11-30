@@ -33,6 +33,10 @@ def fetch(root):
     def resolve_local(owner,raw,extensions):
         raw=raw.strip().strip('"').replace(chr(92),'/')
         name=PurePosixPath(raw).name
+        if not name and extensions=={'.mtl'}:
+            candidates=[p for p in dst.rglob('*') if p.is_file() and p.suffix.lower()=='.mtl']
+            if len(candidates)==1:return candidates[0]
+            raise ValueError('empty mtllib with no unique archived MTL')
         if not name or Path(name).suffix.lower() not in extensions:raise ValueError('unsupported reference: '+raw)
         rel=PurePosixPath(raw)
         direct=owner.parent.joinpath(*rel.parts)
