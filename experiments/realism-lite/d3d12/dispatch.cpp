@@ -13,7 +13,11 @@
 #include <limits>
 #include <cstring>
 #include <memory>
+#ifdef REALISM_NATIVE_ONLY
+#include "frame-runtime.h"
+#else
 #include "ffx-handoff.h"
+#endif
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
 #define OK(x) check((x),#x)
@@ -103,7 +107,8 @@ struct Test{
   auto output=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
   auto consumed=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
   auto wb=buffer(1500,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);void* p=nullptr;D3D12_RANGE none{0,0};OK(wb->Map(0,&none,&p));memcpy(p,weights.data(),1500);wb->Unmap(0,nullptr);
-  realism::InputContract contract{hdr?realism::Encoding::SceneLinear709PreExposed:realism::Encoding::SdrCode,on==1,true,true,true,true,exposure,strength};
+  realism::InputContract contract{hdr?realism::Encoding::SceneLinear709PreExposed:realism::Encoding::SdrCode,on==1,true,true,true,true,exposure,strength,true,true,true,true,true,true};
+  contract.encodingVerified=sdr==1;
   std::unique_ptr<realism::FrameSlot> slot;
   if(realism::Eligible(contract)&&w<=lw*4&&h<=lh*4){
     realism::Pipelines ps{root,area,infer,composite,hdrArea,hdrComposite,wb};
@@ -128,8 +133,15 @@ struct Test{
   copy(src,upload,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   copy(mask,maskUpload,true);transition(mask,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   if(slot&&sdr==1){
-    auto denied=contract;denied.preUI=false;
-    if(slot->Record(cmd.Get(),denied)||!slot->Ready())throw std::runtime_error("invalid contract was recorded");
+    // The real recorder must deny every unverified input, not just a JS mock.
+    bool realism::InputContract::*flags[]={&realism::InputContract::enabled,&realism::InputContract::nativeFrame,
+      &realism::InputContract::preUI,&realism::InputContract::binaryMask,&realism::InputContract::resourcesReadable,
+      &realism::InputContract::orderVerified,&realism::InputContract::encodingVerified,&realism::InputContract::resourceStatesVerified,
+      &realism::InputContract::lifetimeVerified,&realism::InputContract::adapterVerified,&realism::InputContract::geometryAligned};
+    for(auto flag:flags){
+      auto denied=contract;denied.*flag=false;
+      if(slot->Record(cmd.Get(),denied)||!slot->Ready())throw std::runtime_error("invalid contract was recorded");
+    }
     if(!slot->Record(cmd.Get(),contract)||slot->Ready()||slot->Record(cmd.Get(),contract))throw std::runtime_error("slot double record");
     transition(output,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,orb,false);
   }else{
@@ -151,6 +163,16 @@ struct Test{
     if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot fence");
     // Record a second frame in the same slot without allocating any images or descriptors.
     OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+#ifdef REALISM_NATIVE_ONLY
+    // Native engine stand-in: no FidelityFX headers, SDK, library, OptiScaler
+    // or upscaler needed. Consume corrected scene texture directly.
+    if(slot->CorrectedFor(cmd.Get(),src.Get()))throw std::runtime_error("stale native result");
+    if(!slot->Record(cmd.Get(),contract))throw std::runtime_error("native slot reuse");
+    if(slot->CorrectedFor(nullptr,src.Get())||slot->CorrectedFor(cmd.Get(),mask.Get()))
+        throw std::runtime_error("wrong native frame accepted");
+    auto* selected=slot->CorrectedFor(cmd.Get(),src.Get());
+    if(!selected||selected!=slot->Output()||selected==src.Get())throw std::runtime_error("native result missing");
+#else
     // Real pinned SDK descriptor and resource factory, simulated consumer.
     ffxDispatchDescUpscale original{};
     original.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
@@ -193,6 +215,7 @@ struct Test{
        candidate.cameraNear!=original.cameraNear||candidate.frameTimeDelta!=original.frameTimeDelta)
         throw std::runtime_error("corrected FFX resource descriptor handoff failed");
     auto* selected=static_cast<ID3D12Resource*>(candidate.color.resource);
+#endif
     for(UINT j=15;j<19;j++)srv(selected,j);uav(consumed,19);
     ID3D12DescriptorHeap* consumerHeaps[]={heap.Get()};
     cmd->SetDescriptorHeaps(1,consumerHeaps);cmd->SetComputeRootSignature(root.Get());
@@ -204,8 +227,12 @@ struct Test{
     for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     finish();
     if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot reuse fence");
+#ifdef REALISM_NATIVE_ONLY
+    if(slot->CorrectedFor(cmd.Get(),src.Get()))throw std::runtime_error("submitted native result reused");
+#else
     if(realism::FfxCorrectedDispatch(original,candidate,*slot,cmd.Get(),true))
         throw std::runtime_error("submitted slot reused as a color descriptor");
+#endif
     save(crb,prefix+"-handoff.f16");
     std::cout<<"runtime_slot_reused=1 handoff_consumer_dispatched=1\n";
   }else finish();

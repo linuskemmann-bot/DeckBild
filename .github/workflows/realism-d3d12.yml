@@ -51,3 +51,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python handoff-verify.py build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build native-only recorder without any upscaler SDK
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DREALISM_NATIVE_ONLY dispatch.cpp /Fe:build\native.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Run independent native pipeline and compare with FFX route
+        run: |
+          New-Item -ItemType Directory -Path build/native
+          build/native.exe build/model.bin build/native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python verify.py build/native build/model.bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python hdr-verify.py build/native build/model.bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python handoff-verify.py build/native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python native-parity.py build build/native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

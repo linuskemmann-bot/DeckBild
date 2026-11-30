@@ -11,26 +11,15 @@
 #include <cstring>
 #include <stdexcept>
 #include <cstdint>
+#include "scene-contract.h"
 namespace realism {
 using Microsoft::WRL::ComPtr;
 inline void Check(HRESULT hr){if(FAILED(hr))throw std::runtime_error("Realism D3D12 preparation failed");}
-enum class Encoding { Unknown, SdrCode, SceneLinear709PreExposed };
-struct InputContract {
-    Encoding encoding=Encoding::Unknown;
-    bool enabled=false, nativeFrame=false, preUI=false, binaryMask=false, resourcesReadable=false;
-    float exposure=1, strength=0;
-};
 struct Pipelines {
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite;
     ComPtr<ID3D12Resource> weights; // immutable 375 floats, readable on GPU
 };
-inline bool Eligible(const InputContract& c){
-    return c.enabled&&c.nativeFrame&&c.preUI&&c.binaryMask&&c.resourcesReadable&&
-      (c.encoding==Encoding::SdrCode||(c.encoding==Encoding::SceneLinear709PreExposed&&
-        std::isfinite(c.exposure)&&c.exposure>=1.f/1024&&c.exposure<=1024))&&
-      std::isfinite(c.strength)&&c.strength>0&&c.strength<=1;
-}
 class FrameSlot {
     ComPtr<ID3D12Device> device_;
     Pipelines p_;
