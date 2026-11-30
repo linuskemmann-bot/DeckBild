@@ -1,4 +1,5 @@
 """Extend the previous unofficial 0.2.6 compatibility build, preserving upstream identity."""
+import copy
 import difflib
 import hashlib
 import io
@@ -61,7 +62,7 @@ with zipfile.ZipFile(old_zip) as src:
     modified = patch(previous)
     with zipfile.ZipFile(new_zip, "w", zipfile.ZIP_DEFLATED) as dst:
         for info in src.infolist():
-            dst.writestr(info, modified if info.filename == target else src.read(info))
+            dst.writestr(copy.copy(info), modified if info.filename == target else src.read(info))
     with zipfile.ZipFile(new_zip) as dst:
         assert dst.testzip() is None and src.namelist() == dst.namelist()
         assert all(src.read(n) == dst.read(n) for n in src.namelist() if n != target)
