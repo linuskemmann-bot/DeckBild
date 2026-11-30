@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { FaFlask } from "react-icons/fa";
 
 type Session = { app_id: number; duration_s: number; sample_count: number; fps_from_mean: number | null; recent_fps: number | null; p95_ms_upper_bin: number | null; over_50ms: number };
-type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
+type Status = { recording: boolean; session: Session | null; error: string | null; saved: number; effect: string; upload: string; sync_count:number; sync_error:string|null; hardware:Record<string,number>; image_analysis:boolean; graphics:{display:{hdr_supported?:boolean;vrr_supported?:boolean;supported_refresh_hz?:number[]};image_samples:number;bridge_samples:number;catalog_count:number;latest_adapter:{api?:string;output_width?:number;output_height?:number;color_encoding?:string;depth_candidate_bound?:boolean;depth_candidate_width?:number;depth_candidate_height?:number;producer?:string}|null;error:string|null} };
 const status = callable<[],Status>("status");
 const setRecording = callable<[enabled:boolean],Status>("set_recording");
 const exportReports = callable<[],string>("export_reports");
@@ -60,7 +60,7 @@ function Content() {
       <PanelSectionRow><ToggleField label="Optionale Bildanalyse" checked={s?.image_analysis??false} disabled={!s} onChange={async v=>{try{setS(await setImageAnalysis(v));}catch{setError("Bildanalyse konnte nicht geändert werden");}}}/></PanelSectionRow>
       <PanelSectionRow><div>Alle zwei Minuten temporäre Spielbildaufnahme; nur Farb-, Helligkeits- und Kantenstatistik. Keine Bilddatei im Bericht. Kann kurz Leistung kosten. {s?.graphics?.error??""}</div></PanelSectionRow>
       <PanelSectionRow><div>Bildproben: {s?.graphics?.image_samples??0} · Renderadapter-Proben: {s?.graphics?.bridge_samples??0}<br/>Tiefen-, Bewegungs- und Materialdaten benötigen passende Spieladapter.</div></PanelSectionRow>
-      <PanelSectionRow><div>Renderadapter: {a?.producer??"Keine Daten"} · {a?.api??"–"}<br/>Ausgabe: {a?.output_width??"–"} × {a?.output_height??"–"} · Farbraum: {a?.color_encoding??"–"}<br/>Tiefenkandidat: {a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?`${a.depth_candidate_width} × ${a.depth_candidate_height} (unbestätigt)`:"Nicht beobachtet"}</div></PanelSectionRow>
+      <PanelSectionRow><div>Renderadapter: {a?.producer??"Keine Daten"} · {a?.api??"–"}<br/>Ausgabe: {a?.output_width??"–"} × {a?.output_height??"–"} · Farbraum: {a?.color_encoding??"–"}<br/>Texturgruppen: {s?.graphics?.catalog_count??0}<br/>Tiefenkandidat: {a?.depth_candidate_bound===undefined?"–":a.depth_candidate_bound?`${a.depth_candidate_width} × ${a.depth_candidate_height} (unbestätigt)`:"Nicht beobachtet"}</div></PanelSectionRow>
       <PanelSectionRow><ButtonItem onClick={()=>void copyLaunch()}>Adapterpfad / Startoption kopieren</ButtonItem></PanelSectionRow>
       {launch&&<PanelSectionRow><textarea aria-label="Adapter-Startoption" readOnly value={launch} style={{width:"100%",height:75}}/></PanelSectionRow>}
     </PanelSection>
