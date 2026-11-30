@@ -1,0 +1,60 @@
+name: Realism Steam Deck benchmark package
+on:
+  workflow_dispatch:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-deck-benchmark.yml'
+      - 'experiments/realism-lite/gpu/run-deck-benchmark.sh'
+      - 'experiments/realism-lite/gpu/HARDWARE-BENCHMARK.md'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/gpu
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ libvulkan-dev glslang-tools spirv-tools mesa-vulkan-drivers
+      - name: Build standalone payload
+        run: |
+          mkdir -p deck-benchmark
+          g++ -std=c++17 -O2 -static-libstdc++ -static-libgcc chain-bench.cpp -lvulkan -o deck-benchmark/chain-bench
+          for shader in downsample local-infer temporal-image hybrid-composite; do
+            glslangValidator -V --target-env vulkan1.1 "$shader.comp" -o "deck-benchmark/$shader.spv"
+            spirv-val --target-env vulkan1.1 "deck-benchmark/$shader.spv"
+          done
+          python3 - <<'PY'
+          import json,struct,math
+          w=json.load(open('../teacher/student-v054.json'))['weights']
+          assert len(w)==375 and all(math.isfinite(x) for x in w)
+          open('deck-benchmark/model-v054.bin','wb').write(struct.pack('<375f',*w))
+          PY
+          cp run-deck-benchmark.sh HARDWARE-BENCHMARK.md deck-benchmark/
+          git rev-parse HEAD > deck-benchmark/COMMIT.txt
+          cd deck-benchmark
+          sha256sum chain-bench *.spv model-v054.bin run-deck-benchmark.sh HARDWARE-BENCHMARK.md COMMIT.txt > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          bash -n run-deck-benchmark.sh
+          ldd chain-bench
+      - name: Software smoke and physical-device rejection
+        run: |
+          ICD="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$ICD"
+          VK_ICD_FILENAMES="$ICD" deck-benchmark/chain-bench deck-benchmark 4 | tee smoke.log
+          grep '^chain_benchmark_json=' smoke.log
+          if DECKBILD_REQUIRE_AMD_GPU=1 VK_ICD_FILENAMES="$ICD" deck-benchmark/chain-bench deck-benchmark 4 > reject.log 2>&1; then
+            echo "Unexpected acceptance of software device"; exit 1
+          fi
+          grep -F 'refusing software fallback' reject.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-Realism-0.9.0-Hardware-Benchmark
+          path: experiments/realism-lite/gpu/deck-benchmark/
+          retention-days: 30
