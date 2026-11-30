@@ -43,3 +43,18 @@ Ran frozen v0.5.1 RGB model without retraining on 8 new bust scenes (501–508, 
 - background (24469): 0 -> 0.01050033
 These are numerical errors, not perceptual ratings. Some facial regions have very few pixels (lips only 14), so do not generalize. The old model fails the cross-family test and must not be presented as a character enhancement. Geometry is unchanged by the render generator, but that is not proof of perceptual identity preservation after inference.
 Next: train on diverse paired scenes with protected-region losses, more varied materials and independent fresh scene seeds; include eye/iris and background regressions as release gates. Use these observed failures as development diagnostics, not untouched future test data. Consider higher-quality licensed character meshes for subsequent reference rendering. No new student weights trained, no GPU execution, no runtime or main-branch changes.
+
+## Phase 0.5.4 — mixed-scene RGB student with protected-region training
+Files train-mixed-v054.mjs, student-v054.json. Original 3x3 RGB convolution 3->12, ReLU, 1x1 12->3 RGB residual, 375 parameters, 360 MACs/pixel. Inference uses only RGB, residual clipped to +/-0.15; region labels used for training only. 12 sphere and 16 stylized bust training scenes; 8 validation and 12 test scenes, disjoint fresh seeds (stored in JSON). 5,200 Adam updates, batch 64, balanced scene-family draws, half of face draws stratified by region; correction penalty 5 for background and 2 for eyes/iris/hair/brows/lips. Model chosen before test evaluation; no test-seed tuning.
+Held-out test normalized RGB-channel MAE (identity / old v0.5.1 / new v0.5.4):
+- Sphere family: 0.02223620 / 0.01167057 / 0.01594055. New model improves on identity but is worse than specialist old model.
+- Bust family: 0.01611941 / 0.02302999 / 0.01519786. New model improves on both baselines.
+- Bust eye (159 pixels): 0.05580581 / 0.17706607 / 0.04379060.
+- Iris (48): 0.01497286 / 0.17783765 / 0.01289304.
+- Face (975): 0.04426941 / 0.06410097 / 0.02832319.
+- Cheek (832): 0.03506726 / 0.02334812 / 0.01839389.
+- Hair (1457): 0.00832256 / 0.06492775 / 0.01687764. Still worse than identity.
+- Background (18580): 0 / 0.01049640 / 0.00060868. Greatly reduced, not eliminated.
+- Ground (18502): 0.02555619 / 0.02740550 / 0.02827842. Worse than both.
+Rare-region sample counts are small, and only synthetic ellipsoid scenes are used. No perceptual or identity-preservation claim. These are development results, not release acceptance. Do not tune on these test seeds.
+Network-only cost at 640x400: 92.16M MACs per image; at 320x200: 23.04M. 50% more model MACs than v0.5.1, excludes all reconstruction/dispatch costs. Low-resolution reconstruction for the new model not yet validated. No shader compile, hardware test or runtime/main-branch change. Next: diversify beyond analytic primitives, use licensed realistic character meshes and richer scene/material/lighting references; validate protection and GPU execution before claiming a DLSS5-like appearance.
