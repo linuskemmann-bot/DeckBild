@@ -917,13 +917,18 @@ struct Test{
    if(!realism::PresentationRing::TwoSlotsAllowed(normal))throw std::runtime_error("expected bounded 1080p ring");
    realism::PresentationPermit permit{true,true,true,true,true,true,true,1.f};
    ComPtr<ID3D12Fence> gate;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));OK(queue->Wait(gate.Get(),1));
-   const auto x=ring.Submit(a.Get(),permit),y=ring.Submit(b.Get(),permit);
+   const auto x=ring.Submit(a.Get(),permit);
+   const auto duplicate=ring.Submit(a.Get(),permit);
+   auto earlyDenied=permit;earlyDenied.enabled=false;
+   const auto deniedDuplicate=ring.Submit(a.Get(),earlyDenied);
+   const auto y=ring.Submit(b.Get(),permit);
    const bool pending=ring.Pending()&&!ring.Retire();
    const auto z=ring.Submit(a.Get(),permit);
    auto denied=permit;denied.enabled=false;const auto off=ring.Submit(a.Get(),denied);
    OK(gate->Signal(1));
    if(x!=realism::PresentationResult::Submitted||y!=realism::PresentationResult::Submitted||!pending||
-      z!=realism::PresentationResult::Busy||off!=realism::PresentationResult::Bypass)
+      z!=realism::PresentationResult::Busy||off!=realism::PresentationResult::Bypass||
+      duplicate!=realism::PresentationResult::Busy||deniedDuplicate!=realism::PresentationResult::Bypass)
        throw std::runtime_error("ring admission/busy contract");
    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
    transition(a,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(a,ra,false);transition(a,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
@@ -939,7 +944,7 @@ struct Test{
    UINT64 nextSerial=0;double nextMs=0;
    if(timing&&(!ring.LastGpuTime(nextSerial,nextMs)||nextSerial!=3))throw std::runtime_error("ring reuse timing serial");
    save(ra,dir+"/ring-reused.rgba8");
-   std::cout<<"presentation_ring_verified=2 in_flight_limit=2 exact_reuse=1 software_warp=1\n";
+   std::cout<<"presentation_ring_verified=2 in_flight_limit=2 exact_reuse=1 duplicate_resource_rejected=1 software_warp=1\n";
  }
  void runScRGBQueue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
   constexpr UINT W=64,H=48;

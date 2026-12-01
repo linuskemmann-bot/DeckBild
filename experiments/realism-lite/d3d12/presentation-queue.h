@@ -108,16 +108,23 @@ public:
     }
     bool Failed()const noexcept{return failed_;}
     bool Pending()const noexcept{return pending_;}
+    bool Retains(ID3D12Resource* source)const noexcept{
+        if(!pending_||!retained_||!source)return false;
+        if(retained_.Get()==source)return true;
+        ComPtr<IUnknown> a,b;
+        return SUCCEEDED(retained_.As(&a))&&SUCCEEDED(source->QueryInterface(IID_PPV_ARGS(&b)))&&a.Get()==b.Get();
+    }
+    bool Accepts(const PresentationPermit& p)const noexcept{
+        return p.enabled&&p.outputAuthorized&&p.presentStateVerified&&p.sdrCodeVerified==(!scrgb_&&!pq_)&&p.scrgbCodeVerified==scrgb_&&p.pqCodeVerified==pq_&&
+            p.queueOrderVerified&&p.hudPolicyAccepted&&p.nativeFrameOrderVerified&&std::isfinite(p.strength)&&p.strength>0&&p.strength<=1;
+    }
     bool TimingAvailable()const noexcept{return timingQueries_&&timingReadback_&&timingFrequency_;}
     bool LastGpuTime(UINT64& serial,double& ms)const noexcept{
         if(!timingSerial_)return false;serial=timingSerial_;ms=timingMs_;return true;
     }
     PresentationResult Submit(ID3D12Resource* source,const PresentationPermit& p) noexcept{
         bool ready=Retire();
-        if(!p.enabled||!p.outputAuthorized||!p.presentStateVerified||p.sdrCodeVerified!=(!scrgb_&&!pq_)||p.scrgbCodeVerified!=scrgb_||p.pqCodeVerified!=pq_||
-           !p.queueOrderVerified||!p.hudPolicyAccepted||!p.nativeFrameOrderVerified||
-           !std::isfinite(p.strength)||p.strength<=0||p.strength>1)
-            return PresentationResult::Bypass;
+        if(!Accepts(p))return PresentationResult::Bypass;
         if(failed_)return PresentationResult::Failed;
         if(!ready)return PresentationResult::Busy;
         if(!compatible(source))return PresentationResult::Bypass;
@@ -211,7 +218,12 @@ public:
     }
     PresentationResult Submit(ID3D12Resource* source,const PresentationPermit& p) noexcept{
         Retire();
+        if(!slots_[0].output->Accepts(p))return PresentationResult::Bypass;
         if(failed_)return PresentationResult::Failed;
+        if(!source)return PresentationResult::Bypass;
+        // An identical resource (even via another COM interface) must not
+        // receive a second correction before the first copyback retires.
+        for(unsigned i=0;i<count_;i++)if(slots_[i].output->Retains(source))return PresentationResult::Busy;
         if(serial_>=UINT64_MAX-1){failed_=true;return PresentationResult::Failed;}
         for(unsigned i=0;i<count_;i++){
             const unsigned index=(next_+i)%count_;auto& s=slots_[index];
