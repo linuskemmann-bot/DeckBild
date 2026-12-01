@@ -1,0 +1,73 @@
+name: Realism HDR half-resolution environmental detail
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-hdr-environment.yml'
+      - 'experiments/realism-lite/teacher/hdr-environment-student.py'
+      - 'experiments/realism-lite/teacher/render-hdr-environment.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15495720578/zip" > /tmp/old.zip
+          echo '95b62d98d70f0e91aea39d1e1cbf05cd3272de6def042ceb2c9621380de1e91d  /tmp/old.zip' | sha256sum -c
+      - run: python render-hdr-environment.py scenes development
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python hdr-environment-student.py train /tmp/old.zip scenes frozen
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hdr-environment-frozen
+          path: experiments/realism-lite/teacher/frozen/
+          if-no-files-found: error
+  test:
+    needs: train
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: hdr-environment-frozen
+          path: frozen
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - run: python render-hdr-environment.py unseen test
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python hdr-environment-student.py test "$GITHUB_WORKSPACE/frozen" unseen evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hdr-environment-independent-holdout
+          path: |
+            experiments/realism-lite/teacher/evidence/
+            experiments/realism-lite/teacher/unseen/**/manifest.json
+          if-no-files-found: error
