@@ -2,7 +2,7 @@ name: Realism direct HDR candidate GPU output
 on:
   push:
     branches: [experimental/realism-lite]
-    paths: ['.github/workflows/realism-hdr-direct-gpu.yml']
+    paths: ['.github/workflows/realism-hdr-direct-gpu.yml','experiments/realism-lite/d3d12/embed-hdr-direct.py','experiments/realism-lite/d3d12/verify-hdr-direct-rendered.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,14 +22,17 @@ jobs:
         with:
           python-version: '3.11'
       - run: |
-          python -m pip install numpy
+          python -m pip install 'numpy<2' 'OpenEXR>=3.3,<4' pillow
           New-Item -ItemType Directory -Path build
       - name: Fetch exact frozen direct HDR candidate (not hardware approved)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15500130470/zip" > build/hdr.zip
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15500130470/zip" -o build/hdr.zip
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15498320610/zip" -o build/scenes.zip
+          echo "f246dc0e8a26ac4529b235121882afb0260c08f51d4cdaef288f9e9138e19610  build/scenes.zip" | sha256sum -c
+          python verify-hdr-direct-rendered.py prepare build/rendered --model build/hdr.zip --scenes build/scenes.zip
           echo "40e34abd6ed9cd66ab24261a18d9031c54b8c20dc487a87a6483898fd2821bd3  build/hdr.zip" | sha256sum -c
       - name: Compile isolated HDR fixture
         shell: cmd
@@ -51,4 +54,10 @@ jobs:
           build/native.exe --hdr-direct build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python verify-hdr-direct-queue.py build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compare exact shader copyback against CPU model on eight rendered exposures
+        run: |
+          build/native.exe --hdr-direct-rendered build/rendered
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python verify-hdr-direct-rendered.py verify build/rendered
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

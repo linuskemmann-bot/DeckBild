@@ -736,6 +736,46 @@ struct Test{
   }
   std::cout<<"area_fast_reference_byte_exact="<<tested<<"\n";
  }
+#ifdef REALISM_INCLUDE_HDR_DIRECT
+ void runDirectRendered(const std::string& dir){
+  constexpr UINT w=384,h=240;
+  for(unsigned i=0;i<8;i++){
+    std::vector<uint16_t> bytes(w*h*4);
+    std::ifstream in(dir+"/source-"+std::to_string(i)+".f16",std::ios::binary);
+    in.read(reinterpret_cast<char*>(bytes.data()),bytes.size()*2);
+    if(!in||in.peek()!=EOF)throw std::runtime_error("direct rendered source size");
+    auto src=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_PRESENT,false);
+    auto up=transfer(src,true),rb=transfer(src,false);
+    void* ptr=nullptr;D3D12_RANGE none{0,0};OK(up.buf->Map(0,&none,&ptr));
+    for(UINT y=0;y<h;y++)memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch,bytes.data()+size_t(y)*w*4,w*8);
+    up.buf->Unmap(0,nullptr);
+    realism::PresentationQueue preview(queue.Get(),src->GetDesc(),true,false,true,false,false,true);
+    auto upload=[&](){
+      OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+      transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);copy(src,up,true);
+      transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();
+    };
+    auto read=[&](const std::string& name){
+      OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+      transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(src,rb,false);
+      transition(src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+      save(rb,dir+"/"+name+"-"+std::to_string(i)+".f16");
+    };
+    upload();
+    realism::PresentationPermit permit{false,true,true,false,true,true,true,1.f};permit.scrgbCodeVerified=true;
+    if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("rendered HDR off");
+    read("off");
+    permit.enabled=true;
+    if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Submitted)throw std::runtime_error("rendered HDR submit");
+    read("actual");
+    if(!preview.Retire()||preview.Failed())throw std::runtime_error("rendered HDR retire");
+    upload();permit.scrgbCodeVerified=false;permit.pqCodeVerified=true;
+    if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("rendered HDR wrong encoding");
+    read("denied");
+  }
+  std::cout<<"hdr_direct_rendered_queue_cases=8\n";
+ }
+#endif
  void runScRGBQueue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
   constexpr UINT W=64,H=48;
   auto source=tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
@@ -780,6 +820,9 @@ struct Test{
 };
 int main(int argc,char** argv){try{
 #ifdef REALISM_INCLUDE_HDR_DIRECT
+ if(argc==3&&std::string(argv[1])=="--hdr-direct-rendered"){
+   Test t;t.runDirectRendered(argv[2]);return 0;
+ }
  if(argc==3&&std::string(argv[1])=="--hdr-direct"){
    Test t;t.runScRGBQueue(argv[2],false,true);t.runPQ10Queue(argv[2],false,true);
    std::cout<<"hdr_direct_output_fixture=1 runtime_unchanged=1\n";return 0;

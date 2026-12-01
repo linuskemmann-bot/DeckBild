@@ -17,7 +17,7 @@ def candidate(archive):
       assert report['selected_by_validation']==name and report['decisions'][name]['development_gate']
     assert m['cap']==.12 and m['output']=='direct_linear_gain' and m['receptive_field']=='axial' and m['runtime_approved'] is False
     w=np.asarray(m['weights'],dtype='<f4')
-    assert w.shape==(375,) and np.isfinite(w).all() and hashlib.sha256(w.tobytes()).hexdigest()==m['sha256']
+    assert w.shape==(375,) and np.isfinite(w).all() and hashlib.sha256(w.tobytes()).hexdigest()==m['sha256']=='fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f'
     params=[w[:324].reshape(12,27).T,w[324:336],w[336:348],w[372]]
     np.testing.assert_array_equal(T['flatten'](params),w)
     return m,params

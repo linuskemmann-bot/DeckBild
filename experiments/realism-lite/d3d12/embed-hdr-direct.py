@@ -14,7 +14,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
 assert m['encoding']=='scRGB' and m['cap']==.12 and m['runtime_approved'] is False and m['output']=='direct_linear_gain' and m['receptive_field']=='axial'
 w=struct.pack('<375f',*m['weights'])
 assert all(math.isfinite(x) for x in struct.unpack('<375f',w))
-assert hashlib.sha256(w).hexdigest()==m['sha256']
+assert hashlib.sha256(w).hexdigest()==m['sha256']=='fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f'
 f=struct.unpack('<375f',w)
 assert f[336:348]==f[348:360]==f[360:372] and f[372]==f[373]==f[374]
 print('hdr_direct_model_sha256='+m['sha256'])

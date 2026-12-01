@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15500130470/zip" > /tmp/model.zip
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15500130470/zip" -o /tmp/model.zip
           echo "40e34abd6ed9cd66ab24261a18d9031c54b8c20dc487a87a6483898fd2821bd3  /tmp/model.zip" | sha256sum -c
       - run: python experiments/realism-lite/teacher/render-hdr-direct-holdout.py renders
       - name: Compare exact weights with unseen HDR scenes and shifts
