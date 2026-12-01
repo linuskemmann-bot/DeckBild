@@ -129,12 +129,12 @@ jobs:
       - name: Execute actual compiled proxy in isolated child processes
         shell: cmd
         run: |
-          call "%ProgramFiles%\\Microsoft Visual Studio\\2022\\Enterprise\\VC\\Auxiliary\\Build\\vcvars64.bat"
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
           mkdir startup-smoke
-          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\\realism-lite\\optiscaler-input\\proxy-startup-smoke.cpp /Fe:startup-smoke\\witcher3.exe /link d3d12.lib user32.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\optiscaler-input\proxy-startup-smoke.cpp /Fe:startup-smoke\witcher3.exe /link d3d12.lib user32.lib
           if errorlevel 1 exit /b 1
-          copy /Y startup-smoke\\witcher3.exe startup-smoke\\REDlauncher.exe
+          copy /Y startup-smoke\witcher3.exe startup-smoke\REDlauncher.exe
           if errorlevel 1 exit /b 1
       - name: Verify launcher bypass, proxy-only and observation-only lifecycle
         shell: pwsh
@@ -157,7 +157,20 @@ jobs:
           Smoke witcher3.exe "" plain
           Smoke witcher3.exe proxy plain
           Smoke witcher3.exe observe wrapped
-          Write-Host "actual_proxy_startup_ladder_verified=4 no_effect_tested=1"
+          # Real shader submission through the actual proxy DLL, with initialized
+          # backbuffers and completed queue work. Use synchronous file logging.
+          @"
+          [Log]
+          LogToFile=true
+          LogFileName=RealismSmoke.log
+          LogLevel=2
+          LogAsync=false
+          "@ | Set-Content -Encoding ascii startup-smoke/OptiScaler.ini
+          Smoke witcher3.exe effect effect
+          $log=Get-Content startup-smoke/RealismSmoke.log -Raw
+          if ($log -notmatch 'native_preview=submitted model=confirmed_auto') { throw 'Effect was not actually submitted' }
+          if ($log -match 'native_preview=stopped reason=') { Write-Host "GPU safety guard triggered in WARP, not a Deck timing claim" }
+          Write-Host "actual_proxy_startup_ladder_verified=5 actual_effect_submitted=1 software_warp=1"
       - name: Package exact review candidate and corresponding source
         shell: pwsh
         run: |

@@ -92,7 +92,7 @@ inline void AfterResize(IDXGISwapChain* sc,HRESULT result) noexcept {
 }
 template<class Log>
 void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT flags,Log log) noexcept {
-    if(!OutputRequested()||nativeQueueChanged||!originalOwner||!creationQueue)return;
+    if(!OutputRequested()||nativeQueueChanged||!originalOwner||!creationQueue||(flags&~DXGI_PRESENT_ALLOW_TEARING)!=0)return;
     Output().Retire();
     UINT64 completed=0;double correctionMs=0;
     if(Output().LastGpuTime(completed,correctionMs)){
