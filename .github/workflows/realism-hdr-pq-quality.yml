@@ -1,0 +1,43 @@
+name: Realism frozen direct HDR10 quantized quality
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - .github/workflows/realism-hdr-pq-quality.yml
+      - experiments/realism-lite/teacher/verify-hdr-pq-quality.py
+      - experiments/realism-lite/teacher/pq-direct-reference.py
+      - experiments/realism-lite/teacher/render-hdr-direct-holdout.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - name: Fetch frozen selected model (no retraining)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15500130470/zip" -o /tmp/model.zip
+          echo "40e34abd6ed9cd66ab24261a18d9031c54b8c20dc487a87a6483898fd2821bd3  /tmp/model.zip" | sha256sum -c
+      - run: python experiments/realism-lite/teacher/render-hdr-direct-holdout.py renders
+      - name: Compare exact weights with quantized HDR10 scenes
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python experiments/realism-lite/teacher/verify-hdr-pq-quality.py /tmp/model.zip renders quality
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-frozen-hdr10-quality
+          path: |
+            quality/
+            renders/**/manifest.json
+          if-no-files-found: error

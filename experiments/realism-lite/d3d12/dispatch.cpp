@@ -737,19 +737,24 @@ struct Test{
   std::cout<<"area_fast_reference_byte_exact="<<tested<<"\n";
  }
 #ifdef REALISM_INCLUDE_HDR_DIRECT
- void runDirectRendered(const std::string& dir){
+ void runDirectRendered(const std::string& dir,bool packed=false){
+  const UINT pixelBytes=packed?4:8;
+  const std::string suffix=packed?".u32":".f16";
+  const auto fmt=packed?DXGI_FORMAT_R10G10B10A2_UNORM:DXGI_FORMAT_R16G16B16A16_FLOAT;
+  D3D12_FEATURE_DATA_FORMAT_SUPPORT support{fmt};OK(dev->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
+  if(!(support.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))throw std::runtime_error("required rendered output format unsupported");
   constexpr UINT w=384,h=240;
   for(unsigned i=0;i<8;i++){
-    std::vector<uint16_t> bytes(w*h*4);
-    std::ifstream in(dir+"/source-"+std::to_string(i)+".f16",std::ios::binary);
-    in.read(reinterpret_cast<char*>(bytes.data()),bytes.size()*2);
+    std::vector<unsigned char> bytes(w*h*pixelBytes);
+    std::ifstream in(dir+"/source-"+std::to_string(i)+suffix,std::ios::binary);
+    in.read(reinterpret_cast<char*>(bytes.data()),bytes.size());
     if(!in||in.peek()!=EOF)throw std::runtime_error("direct rendered source size");
-    auto src=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_PRESENT,false);
+    auto src=tex(w,h,fmt,D3D12_RESOURCE_STATE_PRESENT,false);
     auto up=transfer(src,true),rb=transfer(src,false);
     void* ptr=nullptr;D3D12_RANGE none{0,0};OK(up.buf->Map(0,&none,&ptr));
-    for(UINT y=0;y<h;y++)memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch,bytes.data()+size_t(y)*w*4,w*8);
+    for(UINT y=0;y<h;y++)memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch,bytes.data()+size_t(y)*w*pixelBytes,w*pixelBytes);
     up.buf->Unmap(0,nullptr);
-    realism::PresentationQueue preview(queue.Get(),src->GetDesc(),true,false,true,false,false,true);
+    realism::PresentationQueue preview(queue.Get(),src->GetDesc(),!packed,packed,true,false,false,true);
     auto upload=[&](){
       OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
       transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);copy(src,up,true);
@@ -759,21 +764,21 @@ struct Test{
       OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
       transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(src,rb,false);
       transition(src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
-      save(rb,dir+"/"+name+"-"+std::to_string(i)+".f16");
+      save(rb,dir+"/"+name+"-"+std::to_string(i)+suffix);
     };
     upload();
-    realism::PresentationPermit permit{false,true,true,false,true,true,true,1.f};permit.scrgbCodeVerified=true;
+    realism::PresentationPermit permit{false,true,true,false,true,true,true,1.f};permit.scrgbCodeVerified=!packed;permit.pqCodeVerified=packed;
     if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("rendered HDR off");
     read("off");
     permit.enabled=true;
     if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Submitted)throw std::runtime_error("rendered HDR submit");
     read("actual");
     if(!preview.Retire()||preview.Failed())throw std::runtime_error("rendered HDR retire");
-    upload();permit.scrgbCodeVerified=false;permit.pqCodeVerified=true;
+    upload();permit.scrgbCodeVerified=packed;permit.pqCodeVerified=!packed;
     if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("rendered HDR wrong encoding");
     read("denied");
   }
-  std::cout<<"hdr_direct_rendered_queue_cases=8\n";
+  std::cout<<"hdr_direct_rendered_queue_cases=8 packed_pq="<<packed<<"\n";
  }
 #endif
  void runScRGBQueue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
@@ -820,6 +825,9 @@ struct Test{
 };
 int main(int argc,char** argv){try{
 #ifdef REALISM_INCLUDE_HDR_DIRECT
+ if(argc==3&&std::string(argv[1])=="--hdr-direct-rendered-pq"){
+   Test t;t.runDirectRendered(argv[2],true);return 0;
+ }
  if(argc==3&&std::string(argv[1])=="--hdr-direct-rendered"){
    Test t;t.runDirectRendered(argv[2]);return 0;
  }

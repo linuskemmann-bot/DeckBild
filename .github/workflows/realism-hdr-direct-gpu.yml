@@ -59,5 +59,7 @@ jobs:
         run: |
           build/native.exe --hdr-direct-rendered build/rendered
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          build/native.exe --hdr-direct-rendered-pq build/rendered
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python verify-hdr-direct-rendered.py verify build/rendered
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
