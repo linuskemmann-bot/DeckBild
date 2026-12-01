@@ -47,6 +47,9 @@ def package(root,dll,dest):
             z.write(project/rel,"DeckBild-experiment/"+rel)
         z.write(project.parent.parent/".github/workflows/realism-optiscaler-input.yml",
                 "DeckBild-experiment/realism-optiscaler-input.yml")
+        dual=project.parent.parent/".github/workflows/realism-dual-host.yml"
+        if dual.is_file() and (root/"OptiScaler/inputs/realism-kernel/embedded-hdr-direct.h").is_file():
+            z.write(dual,"DeckBild-experiment/realism-dual-host.yml")
         z.writestr("DeckBild-experiment/UPSTREAM.txt",
                    PIN+"\n"+git(root,"submodule","status","--recursive").decode())
     with zipfile.ZipFile(source) as z:
@@ -61,6 +64,11 @@ def package(root,dll,dest):
     axial=root/"OptiScaler/inputs/realism-kernel/embedded-axial-candidate.h"
     if axial.is_file():
         manifest["axial_sdr_candidate"]={"embedded_header_sha256":digest(axial),"model_sha256":"09e403fb1362bf742f32ce96c5d960626c03760789fd18a9afa54f40d2e3ef38","default_enabled":False,"explicit_flag":"DECKBILD_REALISM_AXIAL_SDR","hdr_supported":False}
+    hdr=root/"OptiScaler/inputs/realism-kernel/embedded-hdr-direct.h"
+    if hdr.is_file():
+        if not axial.is_file():raise ValueError("dual candidate requires both kernels")
+        manifest["dual_model_candidate"]={"hdr_header_sha256":digest(hdr),"hdr_model_sha256":"fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f",
+            "sdr_model_sha256":"09e403fb1362bf742f32ce96c5d960626c03760789fd18a9afa54f40d2e3ef38","default_enabled":False,"explicit_flag":"DECKBILD_REALISM_AUTO_MODEL","hdr_quality_approved":False,"fg_supported":False}
     (dest/"candidate.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
     (dest/"README.txt").write_text(
         "Experimental CI artifact, not an approved installer. Do not replace a working DLL. "

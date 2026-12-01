@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from profile_policy import select,environment,FLAGS,NATIVE_FLAGS,NATIVE_AUTO_FLAGS,FG_DIAGNOSTIC_FLAGS,native_profile
+from profile_policy import select,environment,FLAGS,NATIVE_FLAGS,NATIVE_AUTO_FLAGS,FG_DIAGNOSTIC_FLAGS,native_profile,select_auto_model
 class ProfileTests(unittest.TestCase):
     def setUp(self):
         self.stable=SimpleNamespace(id="stable-0.9.5",family="0.9",channel="stable")
@@ -68,6 +68,15 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(environment(base),{"OTHER":"keep"})
         self.assertNotIn(FG_DIAGNOSTIC_FLAGS[0],environment(base,preview=True))
         self.assertNotIn(FG_DIAGNOSTIC_FLAGS[0],self.native(base=base)[1])
+    def test_dual_model_explicit_approval_and_scrub(self):
+        args=dict(entries=self.entries,app_id="292030",fg="off",requested=self.exp.id,confirmed=True,
+                  auto_color=True,external_fg_off=True,hud_accepted=True,approved_id=self.exp.id,dual_host_verified=True)
+        self.assertIs(select_auto_model(**args),self.exp)
+        for k in ("confirmed","auto_color","external_fg_off","hud_accepted","dual_host_verified"):
+            with self.subTest(k=k),self.assertRaises(ValueError):select_auto_model(**{**args,k:False})
+        for k,v in (("app_id","42"),("fg","xe"),("requested",None),("approved_id","old")):
+            with self.subTest(k=k),self.assertRaises(ValueError):select_auto_model(**{**args,k:v})
+        self.assertEqual(environment({"DECKBILD_REALISM_AUTO_MODEL":"1","OTHER":"keep"}),{"OTHER":"keep"})
     def test_native_planning_does_not_mutate_input(self):
         base={"OTHER":"keep",NATIVE_FLAGS[0]:"old"}
         self.native(base=base)

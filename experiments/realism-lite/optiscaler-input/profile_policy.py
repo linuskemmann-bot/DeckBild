@@ -19,6 +19,11 @@ def _select(entries,app_id,fg,requested=None,*,confirmed=False,color_permitted=F
 def select(entries,app_id,fg,requested=None,*,confirmed=False,sdr=False,external_fg_off=False,hud_accepted=False,approved_id=None):
     return _select(entries,app_id,fg,requested,confirmed=confirmed,color_permitted=sdr is True,
                    external_fg_off=external_fg_off,hud_accepted=hud_accepted,approved_id=approved_id)
+def select_auto_model(entries,app_id,fg,requested,*,confirmed=False,auto_color=False,external_fg_off=False,hud_accepted=False,approved_id=None,dual_host_verified=False):
+    if requested is None or auto_color is not True or dual_host_verified is not True:
+        raise ValueError("Dual-model route not approved")
+    return _select(entries,app_id,fg,requested,confirmed=confirmed,color_permitted=True,
+                   external_fg_off=external_fg_off,hud_accepted=hud_accepted,approved_id=approved_id)
 def environment(base,*,preview=False):
     """Call preview=True only after explicit selection and approval."""
     out=dict(base)
