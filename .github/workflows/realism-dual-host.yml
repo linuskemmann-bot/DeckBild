@@ -46,6 +46,19 @@ jobs:
             echo "$sha  $name.zip" | sha256sum -c
             python -c "import zipfile,json,sys; z=zipfile.ZipFile(sys.argv[1]); n=[n for n in z.namelist() if n=='report.json' or n.endswith('/report.json')]; assert len(n)==1; r=json.loads(z.read(n[0])); assert r['model_sha256']=='fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f' and r['quality_gate'] is True" "$name.zip"
           done
+      - name: Enforce actual output, in-flight, and resize regression evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          for spec in "46672297617:6c6b46112fd6f0c687d9a6aad4e106cbf1756f98" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673192111:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
+            id="${spec%%:*}"
+            sha="${spec#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$sha" '.head_sha==$sha and .event=="push"'
+            timeout 480 gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$sha" '.head_sha==$sha and .conclusion=="success"'
+          done
       - name: Fetch exact SDR candidate weights
         working-directory: experiments/realism-lite/d3d12
         env:

@@ -201,3 +201,52 @@ yet. Version 0.3.66 remains unchanged.
   accepts only attested rendered/generated coverage and retains resources
   until post-execution retirement. WARP fixture pending, not connected to
   actual FSRFG or XeFG. External FG and full scene reconstruction remain open.
+
+
+## Combined output and lifecycle evidence — 2026-12-01, later development
+- Optimized frozen SDR/HDR common host and actual packaged managed/native
+  roundtrip: run [46671834217](https://github.com/linuskemmann-bot/DeckBild/actions/runs/46671834217)
+  succeeded; exact compiled manifest SHA256
+  d9a30e204394dfd4a583c4083ba8010a56b338b2f85669cf6beecce6f49dfe80.
+  This was the pre-ring, pre-resize-rearm build, not a release.
+- Actual owned DXGI swapchains with both embedded models: run 46672657997,
+  all three SDR/scRGB/PQ routes matched explicit-model readback byte-for-byte,
+  exact bypass, safe retirement and DXGI resize, D3D12 debug layer enabled.
+  The subsequent bounded ring version also passed 46672991863.
+- SDK presentation fixture (not the shipped AMD FG runtime): run 46672297617,
+  preallocated paired GPU resources, exact callback ticket/list/fence,
+  two genuinely outstanding lists gated by a real queue wait, both retired,
+  two async output images byte-identical to synchronous reference.
+  The original compositor in this fixture is a test-only copy callback.
+  Neither this nor source inspection establishes actual game FG compatibility.
+- Bounded presentation ring: run 46673192096, two outstanding distinct buffers,
+  duplicate source rejected, third submission busy, denied permit bypassed,
+  both outputs and reuse byte-exact. Additional slot restricted to <=1920x1080
+  with a conservative estimated 48 MiB extra-budget bound, not a measured
+  allocation or a Deck performance claim. Stable profiles stay single-slot.
+- Latest implementation 5edd93436ffcee1e03de8b758be7c735f0e20578 permits the
+  dual route to rearm on successful ordinary resize only after retiring all
+  work and observing a new successful explicit color-space negotiation.
+  Prior fault, failed resize, unknown encoding, unrelated chain and present
+  queue changes do not authorize a new correction. Source changes are
+  implemented; runs 46673968540 / 46673969266 / 46673968263 are the new
+  validation, not yet reported as passed here.
+- Source audit of FidelityFX SDK commit
+  7539ae8b6568ad29ed78a753404351daf3b5cca7:
+  FrameInterpolationSwapchainDX12.cpp::compositeSwapChainFrame calls the
+  existing compositor, executes its actual command list, then signals the
+  provider-owned compositionFenceGPU at frameInfo.presentIndex. This is a
+  possible integration boundary **inside a compatible rebuilt provider**.
+  The public presentation callback descriptor exposes a list and frame kind,
+  not that post-submit fence or proof of coverage. The native/private-data
+  frame-marker helper is not called in the inspected paced presentToSwapChain
+  path, so private data must not be used as proof of all generated frames.
+  OptiScaler's pinned FSRFG route uses a provider DLL and may leave present
+  callback null; registering a replacement callback could replace its
+  original UI composition. Do not do that without exact provider ownership
+  and compatible ABI evidence. XeFG and external FG still lack verified
+  runtime output coverage/order/lifetime. FG stays disabled in the user
+  profile. No actual game, display or Steam Deck test has been performed.
+- Next combined CI build must pass the pinned ring/resize tests and independent
+  SDR/HDR quality evidence. No public intermediate release; latest stable
+  and the existing SDR alpha are unchanged.
