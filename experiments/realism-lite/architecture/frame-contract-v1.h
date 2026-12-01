@@ -56,9 +56,17 @@ inline Plan Choose(const Frame& f,const Capabilities& c,const Policy& p) noexcep
     auto bypass=[](Reason r){return Plan{Decision::Bypass,r,true};};
     if(p.mode==Mode::Off)return bypass(Reason::Off);
     if(!p.explicitConsent)return bypass(Reason::NotApproved);
-    if(!f.session||!f.frame||!f.render.Valid()||!f.output.Valid()||!f.input.Valid())return bypass(Reason::InvalidFrame);
-    // Observe is metadata only, never permission to access or retain GPU buffers.
-    if(p.mode==Mode::Observe)return {Decision::Observe,Reason::Accepted,true};
+    if(!f.session||!f.frame||!f.output.Valid()||!f.input.Valid())return bypass(Reason::InvalidFrame);
+    // Presentation metadata may lack the internal render extent. Never infer
+    // it from the backbuffer. Execution still requires a valid render extent.
+    if(p.mode==Mode::Observe){
+        const bool unknownRender=!f.render.width&&!f.render.height;
+        if(!f.render.Valid()&&!(unknownRender&&f.stage==Stage::Presentation&&
+            f.input.width==f.output.width&&f.input.height==f.output.height))
+            return bypass(Reason::InvalidFrame);
+        return {Decision::Observe,Reason::Accepted,true};
+    }
+    if(!f.render.Valid())return bypass(Reason::InvalidFrame);
     if(!p.runtimeApproved||!c.verifiedBackend||!c.authorizedModel||!c.hardwareMeasured)return bypass(Reason::NotApproved);
     if(!f.model.Valid()||!c.maxModel.Valid()||f.model.width>c.maxModel.width||f.model.height>c.maxModel.height||
        f.model.width>f.input.width||f.model.height>f.input.height||!Supports(c,f.encoding)||!StageSupported(c,f.stage))

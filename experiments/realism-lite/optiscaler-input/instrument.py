@@ -197,8 +197,8 @@ def instrument_native_present(src):
         RealismNative::Correct(_real, _device, _owner == _real, Flags, [](const char* msg) {
             LOG_INFO("DeckBild Realism native: {}", msg);
         });
-        RealismNative::Observe(_real, _device, Flags, [](UINT64 w, UINT h, UINT fmt) {
-            LOG_INFO("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} metadata_only=1", w, h, fmt);
+        RealismNative::Observe(_real, _device, Flags, [](UINT64 w, UINT h, UINT fmt, bool neutral) {
+            LOG_INFO("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} metadata_only=1 neutral_contract_observe={}", w, h, fmt, neutral ? 1 : 0);
         });
         auto hr=_real ? _real->Present(SyncInterval, Flags) : DXGI_ERROR_DEVICE_REMOVED;
         RealismNative::AfterPresent(_real,_device,Flags,hr);
@@ -344,6 +344,9 @@ if __name__=='__main__':
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
     kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h','native-output.h','model-route.h','startup-guard.h')}
+    architecture=source.parent/'architecture'
+    for name in ('frame-contract-v1.h','dxgi-observe-v1.h'):
+        kernel_files[name]=(architecture/name).read_bytes()
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     axial=source/'build/embedded-axial-candidate.h'
     if axial.is_file():kernel_files[axial.name]=axial.read_bytes()

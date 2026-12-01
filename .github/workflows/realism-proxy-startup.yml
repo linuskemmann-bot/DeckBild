@@ -2,7 +2,7 @@ name: Realism actual proxy startup smoke CI only
 on:
   push:
     branches: [experimental/realism-lite]
-    paths: ['.github/workflows/realism-proxy-startup.yml','experiments/realism-lite/optiscaler-input/proxy-startup-smoke.cpp','experiments/realism-lite/d3d12/startup-guard.h']
+    paths: ['.github/workflows/realism-proxy-startup.yml','experiments/realism-lite/optiscaler-input/proxy-startup-smoke.cpp','experiments/realism-lite/d3d12/startup-guard.h','experiments/realism-lite/optiscaler-input/RealismNative.h','experiments/realism-lite/optiscaler-input/instrument.py','experiments/realism-lite/architecture/frame-contract-v1.h','experiments/realism-lite/architecture/dxgi-observe-v1.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -156,9 +156,7 @@ jobs:
           Smoke REDlauncher.exe effect plain
           Smoke witcher3.exe "" plain
           Smoke witcher3.exe proxy plain
-          Smoke witcher3.exe observe wrapped
-          # Real shader submission through the actual proxy DLL, with initialized
-          # backbuffers and completed queue work. Use synchronous file logging.
+          # Log the observe-only path separately from the active effect test.
           @"
           [Log]
           LogToFile=true
@@ -166,6 +164,11 @@ jobs:
           LogLevel=2
           LogAsync=false
           "@ | Set-Content -Encoding ascii startup-smoke/OptiScaler.ini
+          Smoke witcher3.exe observe wrapped
+          $observeLog=Get-Content startup-smoke/RealismSmoke.log -Raw
+          if ($observeLog -notmatch 'metadata_only=1 neutral_contract_observe=1') { throw 'Neutral observation was not reached' }
+          if ($observeLog -match 'native_preview=submitted') { throw 'Observe-only unexpectedly submitted a correction' }
+          Remove-Item startup-smoke/RealismSmoke.log
           Smoke witcher3.exe effect effect
           $log=Get-Content startup-smoke/RealismSmoke.log -Raw
           if ($log -notmatch 'native_preview=submitted model=confirmed_auto') { throw 'Effect was not actually submitted' }

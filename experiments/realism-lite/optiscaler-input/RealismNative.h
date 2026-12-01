@@ -13,6 +13,7 @@
 #include <cstdio>
 #include "realism-kernel/native-output.h"
 #include "realism-kernel/startup-guard.h"
+#include "realism-kernel/dxgi-observe-v1.h"
 namespace RealismNative {
 inline bool active=false;
 inline bool nativeQueueChanged=false;
@@ -145,6 +146,10 @@ void Observe(IDXGISwapChain* sc,IUnknown* creationQueue,UINT flags,Log log) noex
     auto d=buffer->GetDesc();
     if(d.Width<640||d.Height<360||d.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D)return;
     if(observed.exchange(true))return;
-    try{log(d.Width,d.Height,static_cast<UINT>(d.Format));}catch(...){}
+    // The existing one-shot probe is one metadata sample, not a counted native
+    // frame. Local IDs are valid only for this process-lifetime observation.
+    const bool neutral=NativeStage()==Stage::Observe&&
+        deckbild::neural::AcceptDxgiObservation({1,1,d.Width,d.Height,true,true,true});
+    try{log(d.Width,d.Height,static_cast<UINT>(d.Format),neutral);}catch(...){}
 }
 }

@@ -19,3 +19,5 @@ jobs:
           /tmp/frame-contract-test
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address session-guard-test.cpp -o /tmp/session-guard-test
           /tmp/session-guard-test
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address dxgi-observe-test.cpp -o /tmp/dxgi-observe-test
+          /tmp/dxgi-observe-test
