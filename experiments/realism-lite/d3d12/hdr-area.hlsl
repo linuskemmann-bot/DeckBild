@@ -13,6 +13,21 @@ void main(uint3 id : SV_DispatchThreadID){
     [branch] if(enabled!=1||hdrConfirmed!=1||!exposureOK(preExposure)||reserved!=0||any(full<size)||any(full>size*4)||any(full>16384u)){
         lowColor[p]=float4(-1,-1,-1,0);return;
     }
+#ifndef REALISM_DISABLE_AREA_FAST
+    // Exact 4x4 box, same row-major accumulation, no integer division or
+    // overlap calculation per texel. Keep invalid-sample rejection unchanged.
+    [branch] if(all(full==size*4)){
+        float3 total=0;
+        uint2 origin=p*4;
+        [unroll] for(uint y=0;y<4;y++)[unroll] for(uint x=0;x<4;x++){
+            uint2 q=origin+uint2(x,y);
+            float3 c;
+            [branch] if(!prepare(sourceColor.Load(int3(q,0)).rgb,preExposure,c)){lowColor[p]=float4(-1,-1,-1,0);return;}
+            total+=c;
+        }
+        lowColor[p]=float4(total*(1.0/16.0),1);return;
+    }
+#endif
     uint2 lo=p*full,hi=(p+1)*full,begin=lo/size,end=(hi+size-1)/size;
     float3 sum=0;float mass=0;
     [loop] for(uint y=begin.y;y<end.y;y++)[loop] for(uint x=begin.x;x<end.x;x++){

@@ -52,9 +52,10 @@ struct Test{
   D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=20;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   OK(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=dev->GetDescriptorHandleIncrementSize(hd.Type);
  }
- ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path){
+ ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path,bool referenceArea=false){
   ComPtr<ID3DBlob> shader,err;
-  HRESULT hr=D3DCompileFromFile(path,nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|((GetEnvironmentVariableW(L"DECKBILD_D3D12_DEBUG_SHADER",nullptr,0)>0)?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL3),0,&shader,&err);
+  D3D_SHADER_MACRO reference[]={{"REALISM_DISABLE_AREA_FAST","1"},{nullptr,nullptr}};
+  HRESULT hr=D3DCompileFromFile(path,referenceArea?reference:nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|((GetEnvironmentVariableW(L"DECKBILD_D3D12_DEBUG_SHADER",nullptr,0)>0)?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL3),0,&shader,&err);
   if(err)std::cerr.write((char*)err->GetBufferPointer(),err->GetBufferSize());check(hr,"D3DCompileFromFile");
   D3D12_COMPUTE_PIPELINE_STATE_DESC p{};p.pRootSignature=root.Get();p.CS={shader->GetBufferPointer(),shader->GetBufferSize()};
   ComPtr<ID3D12PipelineState> ps;OK(dev->CreateComputePipelineState(&p,IID_PPV_ARGS(&ps)));return ps;
@@ -486,6 +487,51 @@ struct Test{
   }
   std::cout<<"pq10_queue_copyback_cases=5\n";
  }
+ void runAreaParity(){
+  const wchar_t* shaders[]={L"area.hlsl",L"hdr-area.hlsl",L"pq-model-area.hlsl"};
+  unsigned tested=0;
+  for(unsigned mode=0;mode<3;mode++){
+   auto optimized=pipeline(shaders[mode]),reference=pipeline(shaders[mode],true);
+   for(unsigned odd=0;odd<2;odd++)for(unsigned invalid=0;invalid<2;invalid++){
+    const UINT w=64+odd,h=48+odd,lw=(w+3)/4,lh=(h+3)/4;
+    auto src=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+    auto a=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto b=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto up=transfer(src,true),ra=transfer(a,false),rb=transfer(b,false);
+    void* ptr=nullptr;D3D12_RANGE none{0,0};OK(up.buf->Map(0,&none,&ptr));
+    for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+     float v=float((x*13+y*7)%97)/96.f;
+     float q[4]={v,.2f+.6f*v,.1f+.7f*v,1.f};
+     if(mode==1){q[0]*=8;q[1]*=4;q[2]*=2;}
+     if(mode==2)q[0]=q[1]=q[2]=.35f+.3f*v;
+     if(invalid&&x==9&&y==11)q[0]=std::numeric_limits<float>::quiet_NaN();
+     if(invalid&&x==24&&y==21)q[1]=-1;
+     std::memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch+x*16,q,16);
+    }
+    up.buf->Unmap(0,nullptr);
+    for(UINT i=0;i<4;i++){srv(src,i);srv(src,i+5);}
+    uav(a,4);uav(b,9);
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    copy(src,up,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+    dispatch(optimized.Get(),0,lw,lh,1,1,0,0,1.f);
+    dispatch(reference.Get(),5,lw,lh,1,1,0,0,1.f);
+    transition(a,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transition(b,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    copy(a,ra,false);copy(b,rb,false);finish();
+    void* pa=nullptr;void* pb=nullptr;D3D12_RANGE r1{0,SIZE_T(ra.bytes)},r2{0,SIZE_T(rb.bytes)};
+    OK(ra.buf->Map(0,&r1,&pa));OK(rb.buf->Map(0,&r2,&pb));
+    bool identical=true;
+    for(UINT y=0;y<lh&&identical;y++)identical=std::memcmp(
+      static_cast<char*>(pa)+ra.fp.Offset+UINT64(y)*ra.fp.Footprint.RowPitch,
+      static_cast<char*>(pb)+rb.fp.Offset+UINT64(y)*rb.fp.Footprint.RowPitch,lw*8)==0;
+    ra.buf->Unmap(0,&none);rb.buf->Unmap(0,&none);
+    if(!identical)throw std::runtime_error("area optimization not byte exact");
+    ++tested;
+   }
+  }
+  std::cout<<"area_fast_reference_byte_exact="<<tested<<"\n";
+ }
  void runScRGBQueue(const std::string& dir){
   constexpr UINT W=64,H=48;
   auto source=tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
@@ -561,6 +607,7 @@ int main(int argc,char** argv){try{
  }
  for(int i=0;i<5;i++)t.run(sc,weights,SW,SH,SW/4,SH/4,i!=1,i!=2,i==3?0.f:i==4?.35f:1.f,
    std::string(argv[2])+"/scrgb"+std::to_string(i),true,1.f,true);
+ t.runAreaParity();
  t.runScRGBQueue(argv[2]);
  t.runPQ(argv[2]);
  t.runPQ10Queue(argv[2]);
