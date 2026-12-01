@@ -29,7 +29,7 @@ def copy_tree(source,dest):
 
 def test_stage(release_source, upstream_archive, upstream_files, candidate_folder, output, manifest_sha, commit, run_id):
     import zipfile
-    if digest(release_source,8*1024*1024)!="de22b05403bf81600079cb4db6693d0906c0bb23fee6a9feed3e01540672dc79":
+    if digest(release_source,256*1024*1024) not in ("de22b05403bf81600079cb4db6693d0906c0bb23fee6a9feed3e01540672dc79","9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f"):
         raise ValueError("unexpected DeckBild source")
     if digest(upstream_archive,128*1024*1024)!=STABLE_SHA:raise ValueError("upstream hash mismatch")
     output=output.resolve()

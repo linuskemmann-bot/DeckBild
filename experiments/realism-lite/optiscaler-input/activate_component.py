@@ -19,8 +19,10 @@ def overlay_domain(src):
 '''+old
     src=replace_once(src,old,new)
     # Any generic default selection must exclude the experimental component.
-    src=replace_once(src,"    newest = newest_first(installed)\n    return newest[0] if newest else None",
-        "    newest = newest_first([e for e in installed if e.channel not in ('realism','telemetry')])\n    return newest[0] if newest else None")
+    default="    newest = newest_first(installed)\n    return newest[0] if newest else None"
+    existing="    newest = newest_first([e for e in installed if e.channel != 'telemetry'])\n    return newest[0] if newest else None"
+    anchor=existing if existing in src else default
+    src=replace_once(src,anchor,"    newest = newest_first([e for e in installed if e.channel not in ('realism','telemetry')])\n    return newest[0] if newest else None")
     return src
 
 def overlay_patcher(src):
@@ -34,7 +36,16 @@ def overlay_patcher(src):
                 return _error("Experimentelles Profil benötigt eine ausdrückliche Versionsauswahl.")
             installed = [e for e in installed if e.channel != "realism"]
         if version_id:'''
-    src=replace_once(src,old,new)
+    # Current DeckBild already contains a telemetry branch. Insert Realism
+    # before it, preserving the existing explicit telemetry validation.
+    current='        installed = self.library.installed()\n        if version_id and str(version_id).startswith("telemetry-"):'
+    if current in src:
+        head=new[:new.index("        elif not version_id:")]
+        src=replace_once(src,current,head+'        elif version_id and str(version_id).startswith("telemetry-"):')
+        src=replace_once(src,'.startswith("telemetry-"):\n                return _error("Experimentelles Profil benötigt eine ausdrückliche Versionsauswahl.")','.startswith(("telemetry-","realism-")):\n                return _error("Experimentelles Profil benötigt eine ausdrückliche Versionsauswahl.")')
+        src=replace_once(src,'installed = [e for e in installed if e.channel != "telemetry"]','installed = [e for e in installed if e.channel not in ("telemetry","realism")]')
+    else:
+        src=replace_once(src,old,new)
     old="        family = library.FAMILIES[entry.family]\n        source = self.library.version_dir(entry.id) / library.FILES_DIRNAME"
     new=old+f'''
         if entry.channel == "realism":
