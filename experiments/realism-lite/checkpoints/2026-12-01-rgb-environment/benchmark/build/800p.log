@@ -1,0 +1,6 @@
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+vnext_bench_json={"mode":"scalar","run":0,"device_type":4,"samples":20,"max_output_error":0,"downsample":{"median_ms":3.15918,"p95_ms":3.50687},"inference":{"median_ms":12.8509,"p95_ms":13.791},"composite":{"median_ms":34.3496,"p95_ms":36.7271},"total":{"median_ms":50.5316,"p95_ms":53.248}}
+vnext_bench_json={"mode":"vector4","run":1,"device_type":4,"samples":20,"max_output_error":0,"downsample":{"median_ms":3.25822,"p95_ms":3.71187},"inference":{"median_ms":11.8732,"p95_ms":12.3138},"composite":{"median_ms":35.3008,"p95_ms":36.2531},"total":{"median_ms":50.4612,"p95_ms":51.6669}}
+vnext_bench_json={"mode":"vector4","run":2,"device_type":4,"samples":20,"max_output_error":0,"downsample":{"median_ms":3.24899,"p95_ms":3.93228},"inference":{"median_ms":11.6304,"p95_ms":12.2046},"composite":{"median_ms":34.8887,"p95_ms":36.4356},"total":{"median_ms":49.9282,"p95_ms":52.1479}}
+vnext_bench_json={"mode":"scalar","run":3,"device_type":4,"samples":20,"max_output_error":0,"downsample":{"median_ms":3.03675,"p95_ms":3.16957},"inference":{"median_ms":12.3453,"p95_ms":12.8192},"composite":{"median_ms":32.9891,"p95_ms":39.7008},"total":{"median_ms":48.4264,"p95_ms":55.3413}}

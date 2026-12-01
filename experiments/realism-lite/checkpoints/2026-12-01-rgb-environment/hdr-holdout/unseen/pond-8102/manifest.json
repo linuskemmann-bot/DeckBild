@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "asset_id": "pond-8102",
+  "split": "test",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild original environmental wood foliage reflective-water proxy fixture",
+  "scene_sha256": "a16b5174f87f354a3309e925f937fd011d9b8032499f6d1582ac5a50d5585a3b",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 64,
+  "profiles": {
+    "input": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "input": {
+      "file": "input.exr",
+      "sha256": "b2d1b6f15b0145c188cf3098968315549db769b99bc1d5b46dee8835ea422be0",
+      "bytes": 1348586
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "115cbd89bac481210dc383b1e330e2c8ae08e71913d80e59d7c843d0f552c215",
+      "bytes": 1349972
+    }
+  },
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "input": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}
