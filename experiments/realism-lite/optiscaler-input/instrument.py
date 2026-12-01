@@ -299,7 +299,7 @@ def instrument_fsrfg_observation(src):
     auto dispatchResult = FfxApiProxy::D3D12_Dispatch(&_fgContext, &params->header);''')
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('checkout',type=pathlib.Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('checkout',type=pathlib.Path);p.add_argument('--lab-bridge',type=pathlib.Path);a=p.parse_args()
     root=a.checkout.resolve()
     def git(*args):return subprocess.check_output(['git','-C',str(root),*args],text=True).strip()
     if git('rev-parse','HEAD')!=PIN or git('status','--porcelain'):raise SystemExit('wrong or dirty checkout')
@@ -315,6 +315,23 @@ if __name__=='__main__':
     for rel,fn in [('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory),('framegen/xefg/XeFG_Dx12.cpp',instrument_xefg_observation),('framegen/ffx/FSRFG_Dx12.cpp',instrument_fsrfg_observation)]:
         p=root/'OptiScaler'/rel
         changes[p]=fn(p.read_text(encoding='utf-8-sig'))
+    if a.lab_bridge is not None:
+        # Exact first-party telemetry producer. Opt-in CI builds only.
+        # FFX successful dispatch observes metadata, never reads GPU buffers.
+        probe=a.lab_bridge.resolve().read_bytes()
+        if b'namespace DeckBildProbe' not in probe or b'"fsr_dispatch' not in probe:
+            # C++ JSON literals contain escaped quotes.
+            if b'namespace DeckBildProbe' not in probe or b'fsr_dispatch' not in probe:
+                raise ValueError('wrong Lab producer')
+        changes[src]=replace_once(changes[src],'#include "RealismInput.h"','#include "RealismInput.h"\n#include "DeckBildProbe.h"')
+        lab_hook=HOOK.replace('        return FFX_API_RETURN_OK;', '''        DeckBildProbe::Observe(dispatchDesc->renderSize.width, dispatchDesc->renderSize.height,
+            dispatchDesc->upscaleSize.width, dispatchDesc->upscaleSize.height,
+            dispatchDesc->color.resource != nullptr, dispatchDesc->depth.resource != nullptr,
+            dispatchDesc->motionVectors.resource != nullptr, dispatchDesc->exposure.resource != nullptr,
+            reactive != nullptr);
+        return FFX_API_RETURN_OK;''')
+        changes[src]=replace_once(changes[src],HOOK,lab_hook)
+        src.with_name('DeckBildProbe.h').write_bytes(probe)
     kernel=src.parent/'realism-kernel'
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
