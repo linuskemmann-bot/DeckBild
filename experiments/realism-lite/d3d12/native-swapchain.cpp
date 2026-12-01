@@ -126,6 +126,10 @@ int main(){try{
   if(stockMode){
     if(native.Present(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Bypass)
        throw std::runtime_error("unknown native color space accepted");
+    native.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,S_OK);
+    if(native.Present(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Bypass||
+       native.Present(sc.Get(),queue.Get(),0,true,true,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("scRGB authorization accepted RGBA8");
     native.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,S_OK);
     if(native.Present(sc.Get(),queue.Get(),0,false,true)!=realism::PresentationResult::Bypass||
        native.Present(sc.Get(),queue.Get(),0,true,false)!=realism::PresentationResult::Bypass||
@@ -188,6 +192,64 @@ int main(){try{
  OK(sc->ResizeBuffers(2,W,H,DXGI_FORMAT_R8G8B8A8_UNORM,0));
  preview.reset();
  std::cout<<"presentation_queue_resize_verified=1\n";
+ sc.Reset();sc1.Reset();
+ // Optional owned FP16 swapchain: never fake a successful SetColorSpace1.
+ // WARP runners without a supported presentation color space report SKIP,
+ // not a successful scRGB DXGI test. The mandatory FP16 queue fixture still runs.
+ sd.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+ HRESULT createHDR=factory->CreateSwapChainForHwnd(queue.Get(),hwnd,&sd,nullptr,nullptr,&sc1);
+ if(SUCCEEDED(createHDR)){
+   OK(sc1.As(&sc));
+   UINT hdrSupport=0;
+   HRESULT support=sc->CheckColorSpaceSupport(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,&hdrSupport);
+   if(SUCCEEDED(support)&&(hdrSupport&DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)){
+     HRESULT color=sc->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+     OK(color);
+     realism::NativeOutput hdr;
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("unknown HDR color accepted");
+     hdr.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,E_FAIL);
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("failed HDR color accepted");
+     hdr.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,color);
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Bypass||
+        hdr.Present(sc.Get(),queue.Get(),0,false,true,true)!=realism::PresentationResult::Bypass||
+        hdr.Present(sc.Get(),queue.Get(),0,true,false,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("HDR authorization missing");
+     // Initialize buffer deterministically on original direct queue.
+     ComPtr<ID3D12Resource> bb;OK(sc->GetBuffer(sc->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&bb)));
+     D3D12_DESCRIPTOR_HEAP_DESC rh{};rh.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;rh.NumDescriptors=1;
+     ComPtr<ID3D12DescriptorHeap> rtv;OK(dev->CreateDescriptorHeap(&rh,IID_PPV_ARGS(&rtv)));
+     auto handle=rtv->GetCPUDescriptorHandleForHeapStart();dev->CreateRenderTargetView(bb.Get(),nullptr,handle);
+     OK(alloc->Reset());OK(list->Reset(alloc.Get(),nullptr));
+     barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_RENDER_TARGET);
+     const float clear[]={.375f,.625f,1.25f,.5f};list->ClearRenderTargetView(handle,clear,0,nullptr);
+     barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);
+     OK(list->Close());ID3D12CommandList* clearLists[]={list.Get()};queue->ExecuteCommandLists(1,clearLists);wait();
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,true)!=realism::PresentationResult::Submitted)
+       throw std::runtime_error("authorized scRGB submission failed");
+     wait();if(!hdr.Retire())throw std::runtime_error("HDR retirement");
+     OK(sc->Present(0,0));wait();
+     // A real successful color switch is required to arm another mode.
+     // Injecting a failure notification must not unlock SDR or PQ.
+     hdr.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020,E_FAIL);
+     if(hdr.Present(sc.Get(),queue.Get(),DXGI_PRESENT_TEST,true,true,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("HDR test-present accepted");
+     bb.Reset();
+     if(!hdr.Transition(sc.Get())||!hdr.Stopped())throw std::runtime_error("HDR lifecycle stop");
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("HDR transition accepted");
+     std::cout<<"native_scrgb_dxgi_verified=1\n";
+   }else std::cout<<"native_scrgb_dxgi_skipped=unsupported_color_space\n";
+ }else std::cout<<"native_scrgb_dxgi_skipped=swapchain_creation_failed\n";
+ if(info){
+   for(UINT64 i=0;i<info->GetNumStoredMessages();i++){
+     SIZE_T size=0;OK(info->GetMessage(i,nullptr,&size));std::vector<unsigned char> data(size);
+     auto* msg=reinterpret_cast<D3D12_MESSAGE*>(data.data());OK(info->GetMessage(i,msg,&size));
+     if(msg->Severity==D3D12_MESSAGE_SEVERITY_ERROR||msg->Severity==D3D12_MESSAGE_SEVERITY_CORRUPTION)
+       throw std::runtime_error(msg->pDescription);
+   }
+ }
  sc.Reset();sc1.Reset();DestroyWindow(hwnd);UnregisterClassW(wc.lpszClassName,module);
  std::cout<<"native_swapchain_modes_verified=6 debug_layer="<<debugEnabled<<"\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
