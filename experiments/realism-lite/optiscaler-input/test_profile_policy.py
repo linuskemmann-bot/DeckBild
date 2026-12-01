@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from profile_policy import select,environment,FLAGS
+from profile_policy import select,environment,FLAGS,NATIVE_FLAGS,native_profile
 class ProfileTests(unittest.TestCase):
     def setUp(self):
         self.stable=SimpleNamespace(id="stable-0.9.5",family="0.9",channel="stable")
@@ -27,4 +27,27 @@ class ProfileTests(unittest.TestCase):
         self.assertNotIn("DECKBILD_REALISM_SHADOW_SDR",enabled)
         self.assertEqual(environment(enabled),{"PROTON_LOG":"1","OTHER":"keep"})
         self.assertEqual(len(base),6)
+    def native(self,**changes):
+        args=dict(entries=self.entries,base={**dict.fromkeys(FLAGS+NATIVE_FLAGS,"old"),"PROTON_LOG":"1"},
+                  app_id="292030",scale="stock",fg="off",requested=self.exp.id,dll_name="dxgi.dll",
+                  renderer="dx12",native_host_verified=True,**self.permits)
+        args.update(changes)
+        return native_profile(**args)
+    def test_native_route_is_exclusive_and_reversible(self):
+        entry,env=self.native()
+        self.assertIs(entry,self.exp)
+        self.assertEqual(env,{"PROTON_LOG":"1",**dict.fromkeys(NATIVE_FLAGS,"1")})
+        self.assertEqual(environment(env),{"PROTON_LOG":"1"})
+        self.assertEqual(environment(env,preview=True),{"PROTON_LOG":"1","DECKBILD_REALISM_INSPECT":"1","DECKBILD_REALISM_PREVIEW_SDR":"1"})
+    def test_native_route_rejects_unverified_conditions(self):
+        cases=dict(app_id="42",scale="fsr4",fg="xe",requested=None,dll_name="d3d12.dll",renderer="dx11",
+                   native_host_verified=False,confirmed=False,sdr=False,external_fg_off=False,hud_accepted=False,
+                   approved_id="other",entries=[self.exp,self.exp])
+        for key,value in cases.items():
+            with self.subTest(key=key),self.assertRaises(ValueError):self.native(**{key:value})
+        with self.assertRaises(ValueError):self.native(native_host_verified="true")
+    def test_native_planning_does_not_mutate_input(self):
+        base={"OTHER":"keep",NATIVE_FLAGS[0]:"old"}
+        self.native(base=base)
+        self.assertEqual(base,{"OTHER":"keep",NATIVE_FLAGS[0]:"old"})
 if __name__=="__main__":unittest.main()
