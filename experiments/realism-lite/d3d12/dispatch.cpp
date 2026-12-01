@@ -318,6 +318,33 @@ struct Test{
    transition(out,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(out,rb,false);finish();
    save(rb,dir+"/pq"+std::to_string(i)+"-out.f32");
   }
+  // Actual frozen neural model; separate intermediate textures and no synthetic residual.
+  auto low=tex(W/4,H/4,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+  auto raw=tex(W/4,H/4,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+  auto lr=transfer(low,false),rr=transfer(raw,false);
+  auto embedded=realism::CreateEmbeddedPipelines(dev.Get());
+  auto pa=pipeline(L"pq-model-area.hlsl"),pc=pipeline(L"pq-model-presentation.hlsl");
+  srv(source,0);srv(source,1);srv(source,2);srv(source,3);uav(low,4);
+  srv(low,5);weightsSrv(embedded.weights,6);srv(low,7);srv(low,8);uav(raw,9);
+  srv(source,10);srv(low,11);srv(raw,12);srv(source,13);uav(out,14);
+  for(int i=0;i<3;i++){
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   if(i){transition(low,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);transition(raw,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);}
+   transition(out,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+   dispatch(pa.Get(),0,W/4,H/4,1,i!=1,0,0,1);
+   transition(low,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   dispatch(embedded.infer.Get(),5,W/4,H/4,1,i!=1);
+   transition(raw,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   dispatch(pc.Get(),10,W,H,1,i!=1,4,i==2?.35f:1.f);
+   transition(out,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(out,rb,false);
+   transition(low,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(low,lr,false);
+   transition(raw,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(raw,rr,false);finish();
+   save(rb,dir+"/pqmodel"+std::to_string(i)+"-out.f32");
+   save(lr,dir+"/pqmodel"+std::to_string(i)+"-low.f16");
+   save(rr,dir+"/pqmodel"+std::to_string(i)+"-raw.f16");
+  }
+  std::cout<<"pq_model_cases_dispatched=3\n";
   std::cout<<"pq_presentation_cases_dispatched=6\n";
  }
  void runScRGBQueue(const std::string& dir){

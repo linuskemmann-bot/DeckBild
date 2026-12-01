@@ -34,3 +34,24 @@ for i in range(6):
             np.testing.assert_allclose(ratio,expected,rtol=0,atol=.0002)
     outputs.append(out)
 print("pq_presentation_cases_verified=6 st2084_oracle=passed synthetic_residual_only=1")
+
+for i in range(3):
+    out=np.fromfile(root/f'pqmodel{i}-out.f32',dtype='<f4').reshape(h,w,4)
+    low=np.fromfile(root/f'pqmodel{i}-low.f16',dtype='<f2').reshape(h//4,w//4,4).astype('f4')
+    raw=np.fromfile(root/f'pqmodel{i}-raw.f16',dtype='<f2').reshape(h//4,w//4,4).astype('f4')
+    assert np.isfinite(out).all() and np.isfinite(low).all() and np.isfinite(raw).all()
+    np.testing.assert_array_equal(out[:,:,3],baseline[:,:,3])
+    if i==1:
+        np.testing.assert_array_equal(out,baseline)
+        np.testing.assert_array_equal(raw,0)
+        continue
+    np.testing.assert_array_equal(out[36:],baseline[36:])
+    assert np.max(np.abs(raw[:,:,:3]))>0
+    assert np.max(np.abs(raw[:,:,:3]))<=.15004
+    ratio=dec(out[:34,:,:3])/dec(baseline[:34,:,:3])
+    assert ratio.min()>=.959 and ratio.max()<=1.041
+    assert np.max(np.ptp(ratio,axis=-1))<.0005
+    assert np.count_nonzero(out[:30,:,:3]!=baseline[:30,:,:3])>0
+    if i==0: first=out.copy()
+    if i==2: assert np.max(np.abs(out-baseline))<=np.max(np.abs(first-baseline))+.00002
+print("pq_model_cases_verified=3 frozen_neural_model=1")
