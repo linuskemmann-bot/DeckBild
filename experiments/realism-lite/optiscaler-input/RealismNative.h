@@ -49,6 +49,15 @@ inline bool ExactFlag(const char* name) noexcept {
     char f[8]{};
     return GetEnvironmentVariableA(name,f,8)==1&&f[0]=='1';
 }
+inline bool ManagedEvidenceRequested() noexcept {
+    char app[16]{};wchar_t exe[32768]{};
+    const DWORD len=GetModuleFileNameW(nullptr,exe,32768);
+    if(!len||len>=32768||GetEnvironmentVariableA("SteamAppId",app,16)!=6||lstrcmpA(app,"292030"))return false;
+    const wchar_t* name=exe;
+    for(DWORD j=0;j<len;j++)if(exe[j]==L'\\'||exe[j]==L'/')name=exe+j+1;
+    return lstrcmpiW(name,L"witcher3.exe")==0&&ExactFlag("DECKBILD_REALISM_INSPECT")&&
+        ExactFlag("DECKBILD_REALISM_AUTO_MODEL")&&!ExactFlag("DECKBILD_REALISM_NATIVE_PROBE");
+}
 inline bool AxialRequested() noexcept {return ExactFlag("DECKBILD_REALISM_AXIAL_SDR");}
 inline bool AxialAvailable() noexcept {
 #ifdef REALISM_INCLUDE_AXIAL_CANDIDATE

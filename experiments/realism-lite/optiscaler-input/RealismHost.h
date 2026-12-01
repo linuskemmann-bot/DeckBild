@@ -75,7 +75,7 @@ struct PreviewState {
     ULONGLONG memoryChecked=0;
     bool memorySampled=false;
     realism::GpuTimingStats timing;
-    ULONGLONG lastTimingReport=0;
+    ULONGLONG lastTimingReport=0,lastStatusReport=0;
     std::unique_ptr<PreviewOutputController> output;
 };
 inline PreviewState& Preview(){static auto* state=new PreviewState;return *state;}
@@ -134,6 +134,15 @@ inline void RetirePreview() noexcept {
     RetirePreviewLocked(p);
 }
 template<class Log>
+void ManagedStatus(PreviewState& p,const char* reason,Log log) noexcept {
+    const auto now=GetTickCount64();
+    if(p.lastStatusReport&&now-p.lastStatusReport<5000)return;
+    p.lastStatusReport=now;
+    char msg[128]{};
+    snprintf(msg,sizeof(msg),"managed_status reason=%s",reason);
+    try{log(msg);}catch(...){}
+}
+template<class Log>
 void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,UINT flags,Log log) noexcept {
     if(!PreviewOptIn())return;
     auto& p=Preview();std::unique_lock<std::mutex> lock(p.lock,std::try_to_lock);
@@ -149,11 +158,12 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
         if(p.output->LastGpuTime(serial,ms))p.guard.Sample(serial,ms);
         if(p.guard.Stopped()){
             p.stopped=true;RetirePreviewLocked(p);
-            try{log("preview=stopped reason=gpu_budget");}catch(...){}return;
+            try{log("managed_preview=stopped reason=gpu_budget");}catch(...){}return;
         }
     }
-    if(p.stopped||p.encoding==realism::OutputEncoding::Unknown||p.colorOwner!=sc)return;
-    if(!p.guard.Ready(sc,queue))return;
+    if(p.stopped){ManagedStatus(p,"output_stopped",log);return;}
+    if(p.encoding==realism::OutputEncoding::Unknown||p.colorOwner!=sc){ManagedStatus(p,"color_not_observed",log);return;}
+    if(!p.guard.Ready(sc,queue)){ManagedStatus(p,"warmup",log);return;}
     const auto now=GetTickCount64();
     if(!p.memorySampled||now-p.memoryChecked>=1000){
         MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
@@ -161,10 +171,10 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
         p.memorySampled=true;p.memoryChecked=now;
         if(!p.memory.Sample(valid,m.ullAvailPhys,m.ullTotalPhys)){
             p.stopped=true;p.guard.Stop();RetirePreviewLocked(p);
-            try{log("preview=stopped reason=low_memory");}catch(...){}return;
+            try{log("managed_preview=stopped reason=low_memory");}catch(...){}return;
         }
     }
-    if(p.output&&p.output->Pending())return;
+    if(p.output&&p.output->Pending()){ManagedStatus(p,"gpu_busy",log);return;}
     const bool scrgb=p.encoding==realism::OutputEncoding::ScRGB,pq=p.encoding==realism::OutputEncoding::PQ;
     if((scrgb||pq)&&!DualRequested())return;
     const DXGI_FORMAT expected=pq?DXGI_FORMAT_R10G10B10A2_UNORM:scrgb?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -188,7 +198,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
     try{
         if(!p.output){
             p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),scrgb,pq,true,AxialRequested()||model==realism::OutputModel::AxialSDR,false,model==realism::OutputModel::DirectHDR,false);
-            if(!p.output->TimingAvailable()){p.output.reset();p.stopped=true;p.guard.Stop();log("preview=stopped reason=timing_unavailable");return;}
+            if(!p.output->TimingAvailable()){p.output.reset();p.stopped=true;p.guard.Stop();log("managed_preview=stopped reason=timing_unavailable");return;}
             p.owner=sc;p.queue=queue;
         }
         // DXGI requires PRESENT at this actual ordinary Present boundary.
@@ -204,7 +214,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
                 const auto now=GetTickCount64();
                 if(now-p.lastTimingReport>=5000){
                     char msg[256]{};
-                    snprintf(msg,sizeof(msg),"preview_gpu_timing samples=%llu mean_ms=%.4f min_ms=%.4f max_ms=%.4f correction_only=1",
+                    snprintf(msg,sizeof(msg),"managed_gpu_timing samples=%llu mean_ms=%.4f min_ms=%.4f max_ms=%.4f correction_only=1",
                         static_cast<unsigned long long>(p.timing.count),p.timing.mean,p.timing.minimum,p.timing.maximum);
                     try{log(msg);}catch(...){}
                     p.timing.ClearWindow();p.lastTimingReport=now;
@@ -213,14 +223,14 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
         }
         if(result==realism::PresentationResult::Submitted){
             ++p.submitted;
-            if(p.submitted==1)log(model==realism::OutputModel::DirectHDR?(pq?"preview=submitted model=direct_hdr PQ=1":"preview=submitted model=direct_hdr scRGB=1"):(AxialRequested()||model==realism::OutputModel::AxialSDR)?"preview=submitted model=axial_sdr color_only=1 strength=1 SDR=1":"preview=submitted color_only=1 strength=1 SDR=1");
+            if(p.submitted==1)log(model==realism::OutputModel::DirectHDR?(pq?"managed_preview=submitted model=direct_hdr PQ=1":"managed_preview=submitted model=direct_hdr scRGB=1"):(AxialRequested()||model==realism::OutputModel::AxialSDR)?"managed_preview=submitted model=axial_sdr color_only=1 strength=1 SDR=1":"managed_preview=submitted color_only=1 strength=1 SDR=1");
         }else if(result==realism::PresentationResult::Busy){
             ++p.busy;
             // A busy slot is a skipped correction, never a game failure.
-        }else {p.stopped=true;log("preview=stopped reason=unsupported_or_failed");}
+        }else {p.stopped=true;log("managed_preview=stopped reason=unsupported_or_failed");}
         if(p.output->Failed()){p.stopped=true;p.guard.Stop();}
         if(p.stopped)RetirePreviewLocked(p);
-    }catch(...){p.stopped=true;p.guard.Stop();RetirePreviewLocked(p);try{log("preview=initialization_failed");}catch(...){}}
+    }catch(...){p.stopped=true;p.guard.Stop();RetirePreviewLocked(p);try{log("managed_preview=stopped reason=allocation_failed");}catch(...){}}
 }
 inline void AfterPreviewPresent(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,UINT flags,HRESULT hr) noexcept {
     if(!PreviewOptIn()||(flags&DXGI_PRESENT_TEST))return;

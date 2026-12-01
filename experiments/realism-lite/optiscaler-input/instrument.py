@@ -50,7 +50,7 @@ def instrument_present(src):
         State::Instance().currentFG == nullptr && !Config::Instance()->FGEnabled.value_or_default() &&
         !State::Instance().isRunningOnDXVK;
     RealismHost::PresentPreview(pSwapChain, cq, realismEligible,
-        Flags, [](const char* msg) { LOG_INFO("DeckBild Realism host: {}", msg); });
+        Flags, [](const char* msg) { spdlog::info("DeckBild Realism managed: {}", msg); });
     // swapchain present
 ''')
     src=replace_once(src,'    if (willPresent)\n        DeferredRelease::Process();','    RealismHost::AfterPreviewPresent(pSwapChain, cq, realismEligible, Flags, presentResult);\n    if (willPresent)\n        DeferredRelease::Process();')
@@ -96,6 +96,19 @@ def native_entry(src,marker,code):
 def instrument_native_startup(src):
     src=replace_once(src,'#include <hooks/Dxgi_Hooks.h>','#include <hooks/Dxgi_Hooks.h>\n#include "inputs/RealismNative.h"')
     anchor='        CheckForExcludedProcess();\n\n        if (_passThruMode)'
+    src=replace_once(src,'        PrepareLogger();\n\n        spdlog::warn("{0} loaded", VER_PRODUCT_NAME);','''        // Opt-in managed effect gets the same dedicated local evidence log.
+        if (RealismNative::ManagedEvidenceRequested())
+        {
+            Config::Instance()->LogToFile.set_volatile_value(true);
+            Config::Instance()->LogFileName.set_volatile_value(
+                (Util::ExePath().parent_path() / L"DeckBildRealism.log").wstring());
+            Config::Instance()->LogLevel.set_volatile_value(2);
+            Config::Instance()->LogAsync.set_volatile_value(false);
+        }
+        PrepareLogger();
+        if (RealismNative::ManagedEvidenceRequested()) spdlog::info("DeckBild Realism managed: managed_startup=1");
+
+        spdlog::warn("{0} loaded", VER_PRODUCT_NAME);''')
     return replace_once(src,anchor,'''        CheckForExcludedProcess();
 
         // Separate native observation mode: use the existing original-DXGI
