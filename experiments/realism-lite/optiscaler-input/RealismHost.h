@@ -12,8 +12,6 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 namespace RealismHost {
-// Compiled into the host, but no game-output activation until queue/resize,
-// frame-generation order and UI policy are validated in the real host.
 using PreviewOutputController=realism::PresentationQueue;
 using Microsoft::WRL::ComPtr;
 inline std::atomic<unsigned long long> lastPresent{0},lastScene{0},sceneCount{0};
@@ -34,6 +32,89 @@ void CheckKernel(ID3D12Device* device,Log log) noexcept {
     } catch(...) {
         try{log("kernel=initialization_failed status=bypass");}catch(...){}
     }
+}
+// Experimental visible color-only preview. Explicit launch opt-in means
+// SDR, external FG OFF, acceptance of possible HUD color changes. This is
+// NOT a verified pre-UI scene or the complete Realism model.
+inline bool PreviewOptIn() noexcept {
+    char f[8]={};
+    return RealismInput::Enabled()&&GetEnvironmentVariableA("DECKBILD_REALISM_PREVIEW_SDR",f,8)==1&&f[0]=='1';
+}
+struct PreviewState {
+    std::mutex lock;
+    bool stopped=false;
+    IDXGISwapChain* owner=nullptr;
+    ID3D12CommandQueue* queue=nullptr;
+    IDXGISwapChain* colorOwner=nullptr;
+    bool sdrConfirmed=false;
+    unsigned submitted=0,busy=0;
+    std::unique_ptr<PreviewOutputController> output;
+};
+inline PreviewState& Preview(){static auto* state=new PreviewState;return *state;}
+inline void ConfirmColorSpace(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRESULT result) noexcept {
+    if(!PreviewOptIn())return;
+    auto& p=Preview();std::scoped_lock lock(p.lock);
+    p.colorOwner=sc;p.sdrConfirmed=SUCCEEDED(result)&&color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    if(p.owner&&p.owner!=sc)p.stopped=true;
+    if(!p.sdrConfirmed)p.stopped=true;
+}
+// Disable the experimental session BEFORE upstream resize or release starts.
+// Any pending reference is kept until its private GPU fence completes.
+// Never wait inside the presentation hook.
+inline void StopPreview() noexcept {
+    if(!PreviewOptIn())return;
+    auto& p=Preview();std::scoped_lock lock(p.lock);p.stopped=true;
+    if(p.output&&p.output->Retire())p.output.reset();
+}
+inline void RetirePreview() noexcept {
+    if(!PreviewOptIn())return;
+    auto& p=Preview();std::scoped_lock lock(p.lock);
+    if(p.output&&p.output->Retire()&&p.stopped)p.output.reset();
+}
+template<class Log>
+void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,UINT flags,Log log) noexcept {
+    if(!PreviewOptIn())return;
+    auto& p=Preview();std::unique_lock<std::mutex> lock(p.lock,std::try_to_lock);
+    if(!lock.owns_lock())return;
+    if(p.output)p.output->Retire();
+    if(!eligible||!sc||!queue||(flags&~DXGI_PRESENT_ALLOW_TEARING)!=0){
+        if(p.output)p.stopped=true;
+        return;
+    }
+    if(p.stopped||!p.sdrConfirmed||p.colorOwner!=sc)return;
+    if(p.owner&&(p.owner!=sc||p.queue!=queue)){p.stopped=true;return;}
+    ComPtr<IDXGISwapChain3> sc3;
+    if(FAILED(sc->QueryInterface(IID_PPV_ARGS(&sc3))))return;
+    DXGI_SWAP_CHAIN_DESC1 sd{};
+    if(FAILED(sc3->GetDesc1(&sd))||sd.Format!=DXGI_FORMAT_R8G8B8A8_UNORM||
+        sd.SwapEffect!=DXGI_SWAP_EFFECT_FLIP_DISCARD||sd.BufferCount<2||sd.BufferCount>4||
+        (sd.Flags&(DXGI_SWAP_CHAIN_FLAG_HW_PROTECTED|DXGI_SWAP_CHAIN_FLAG_RESTRICTED_CONTENT))||
+        queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return;
+    ComPtr<ID3D12Resource> buffer;
+    if(FAILED(sc3->GetBuffer(sc3->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&buffer))))return;
+    if(!realism::ShadowRecord::Supported(buffer->GetDesc()))return;
+    try{
+        if(!p.output){
+            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc());
+            p.owner=sc;p.queue=queue;
+        }
+        // DXGI requires PRESENT at this actual ordinary Present boundary.
+        // Eligibility comes from original wrapped creation/queue, confirmed
+        // SDR color space, no host FG, plus explicit test-profile consent
+        // to color-only HUD changes and no external FG. No scene claims.
+        realism::PresentationPermit permit{true,true,true,true,true,true,true,1.f};
+        auto result=p.output->Submit(buffer.Get(),permit);
+        if(result==realism::PresentationResult::Submitted){
+            ++p.submitted;
+            if(p.submitted==1)log("preview=submitted color_only=1 strength=1 SDR=1");
+        }else if(result==realism::PresentationResult::Busy){
+            ++p.busy;
+            // Avoid repeated corrected/uncorrected flicker. A busy frame
+            // ends this experimental preview session, not the game.
+            p.stopped=true;log("preview=stopped reason=busy");
+        }else {p.stopped=true;log("preview=stopped reason=unsupported_or_failed");}
+        if(p.output->Failed())p.stopped=true;
+    }catch(...){p.stopped=true;try{log("preview=initialization_failed");}catch(...){}}
 }
 // One explicitly authorized SDR diagnostic per process. No game output is
 // replaced. No native-frame or HUD assertions are inferred from Present.
@@ -59,7 +140,7 @@ inline bool RetireShadow() noexcept {
 template<class Log>
 void TryShadow(IDXGISwapChain* sc,ID3D12CommandQueue* queue,ID3D12Resource* buffer,
                bool hdr,bool fgConfigured,bool fgActive,bool partial,UINT flags,Log log) noexcept {
-    if(!ShadowOptIn()||!sc||!queue||!buffer||hdr||fgConfigured||fgActive||partial||flags!=0)return;
+    if(!ShadowOptIn()||PreviewOptIn()||!sc||!queue||!buffer||hdr||fgConfigured||fgActive||partial||flags!=0)return;
     auto d=buffer->GetDesc();
     // Explicit user SDR confirmation is required in addition to UNORM and
     // absence of declared HDR. This is diagnostic only, never scene eligibility.

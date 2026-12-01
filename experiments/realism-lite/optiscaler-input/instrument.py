@@ -41,15 +41,36 @@ def instrument_present(src):
             fg != nullptr && fg->IsActive(), pPresentParameters != nullptr,
             Flags, [](const char* msg) { LOG_INFO("DeckBild Realism host: {}", msg); });
     if (willPresent && fg != nullptr)''')
+    # Visible preview strictly at the final ordinary DXGI Present boundary.
+    src=replace_once(src,'    // swapchain present\n'.replace('\\n','\n'),'''    // Experimental SDR color-only preview, disabled by default.
+    RealismHost::PresentPreview(pSwapChain, cq,
+        willPresent && isCurrent && !isUWP && pPresentParameters == nullptr &&
+        pSwapChain == State::Instance().currentRealSwapchain &&
+        !State::Instance().isHdrActive && !Config::Instance()->ForceHDR.value_or_default() &&
+        State::Instance().activeFgOutput == FGOutput::NoFG &&
+        State::Instance().currentFG == nullptr && !Config::Instance()->FGEnabled.value_or_default() &&
+        !State::Instance().isRunningOnDXVK,
+        Flags, [](const char* msg) { LOG_INFO("DeckBild Realism host: {}", msg); });
+    // swapchain present
+''')
+    src=replace_once(src,'    return _real3->SetColorSpace1(ColorSpace);','''    auto result = _real3->SetColorSpace1(ColorSpace);
+    RealismHost::ConfirmColorSpace(_real, ColorSpace, result);
+    return result;''')
     # Existing wait also covers earlier shadow work on the same queue.
     # Do not release a live resource on timeout; failed resize can be retried.
     for marker in ('HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers(',
                    'HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers1('):
         start=src.index(marker)
+        entry=src.index('{',start)+1
+        src=src[:entry]+'\n    RealismHost::StopPreview();'+src[entry:]
         end=src.index('    WaitForGPUIdle(_device);',start)+len('    WaitForGPUIdle(_device);')
-        src=src[:end]+'\n    if (RealismHost::ShadowOptIn()) RealismHost::RetireShadow();'+src[end:]
+        src=src[:end]+'\n    RealismHost::RetirePreview();\n    if (RealismHost::ShadowOptIn()) RealismHost::RetireShadow();'+src[end:]
     marker='            const bool isCurrent = IsCurrentSwapchain(this);'
-    src=replace_once(src,marker,marker+'\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
+    src=replace_once(src,marker,marker+'\n            RealismHost::StopPreview();\n            if (RealismHost::PreviewOptIn()) { WaitForGPUIdle(_device); RealismHost::RetirePreview(); }\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
+    # A display-mode transition also ends the experimental session.
+    marker='HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::SetFullscreenState('
+    entry=src.index('{',src.index(marker))+1
+    src=src[:entry]+'\n    RealismHost::StopPreview();'+src[entry:]
     return src
 
 if __name__=='__main__':

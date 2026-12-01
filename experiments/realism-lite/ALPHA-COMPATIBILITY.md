@@ -90,3 +90,15 @@ scene color, geometry, UI protection and GPU lifetime are available.
   disabled pending real host queue, lifecycle and frame-order validation.
 - The preview is color-only, not the pre-UI full model. No performance or game
   quality claim. HDR and FG remain separate open output cases.
+
+## First experimental host output
+Previous shared presentation-controller tests and complete host build passed
+(runs 46602908892, 46602908799). New source enables a separately opted-in SDR
+color-only preview at the ordinary current DX12 swapchain Present boundary.
+It requires an observed successful SDR SetColorSpace1, exact RGBA8 format,
+flip-discard, no host FG, explicit test profile confirming no external FG
+and accepting possible HUD color changes. It stops on busy, failure, resize,
+fullscreen transition or incompatible output. Shadow mode is mutually exclusive.
+This deliberately restricted experiment is not the full scene model, not HDR,
+not universal compatibility, not a released package. No device performance
+or quality claim. Default off; stable DeckBild remains unchanged.
