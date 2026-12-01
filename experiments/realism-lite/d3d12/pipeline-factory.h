@@ -11,10 +11,28 @@
 #ifdef REALISM_INCLUDE_HDR_FIXTURE
 #include "embedded-hdr-fixture.h"
 #endif
+#if __has_include("embedded-hdr-direct.h") && !defined(REALISM_INCLUDE_HDR_DIRECT)
+#define REALISM_INCLUDE_HDR_DIRECT 1
+#endif
 #ifdef REALISM_INCLUDE_HDR_DIRECT
 #include "embedded-hdr-direct.h"
 #endif
+#include "model-route.h"
 namespace realism {
+inline constexpr bool HasAxialModel() noexcept {
+#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
+    return true;
+#else
+    return false;
+#endif
+}
+inline constexpr bool HasDirectHdrModel() noexcept {
+#ifdef REALISM_INCLUDE_HDR_DIRECT
+    return true;
+#else
+    return false;
+#endif
+}
 // Host-owned immutable pipelines, no game resources, queue or dispatch.
 inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
     if(!device)throw std::invalid_argument("missing device");

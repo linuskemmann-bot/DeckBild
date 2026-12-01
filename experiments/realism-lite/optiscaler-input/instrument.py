@@ -46,7 +46,7 @@ def instrument_present(src):
     RealismHost::PresentPreview(pSwapChain, cq,
         willPresent && isCurrent && !isUWP && pPresentParameters == nullptr &&
         pSwapChain == State::Instance().currentRealSwapchain &&
-        !State::Instance().isHdrActive && !Config::Instance()->ForceHDR.value_or_default() &&
+        !isD3D11 && (RealismHost::DualRequested() || (!State::Instance().isHdrActive && !Config::Instance()->ForceHDR.value_or_default())) &&
         State::Instance().activeFgOutput == FGOutput::NoFG &&
         State::Instance().currentFG == nullptr && !Config::Instance()->FGEnabled.value_or_default() &&
         !State::Instance().isRunningOnDXVK,
@@ -301,10 +301,12 @@ if __name__=='__main__':
     kernel=src.parent/'realism-kernel'
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
-    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h','native-output.h')}
+    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h','native-output.h','model-route.h')}
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     axial=source/'build/embedded-axial-candidate.h'
     if axial.is_file():kernel_files[axial.name]=axial.read_bytes()
+    hdr=source/'build/embedded-hdr-direct.h'
+    if hdr.is_file():kernel_files[hdr.name]=hdr.read_bytes()
     kernel.mkdir()
     for name,data in kernel_files.items():(kernel/name).write_bytes(data)
     for path in (header,host,src.with_name('RealismNative.h'),src.with_name('RealismFGObserve.h')):

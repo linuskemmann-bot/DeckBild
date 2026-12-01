@@ -36,19 +36,22 @@ inline bool AxialAvailable() noexcept {
     return false;
 #endif
 }
+inline bool DualRequested() noexcept {return ExactFlag("DECKBILD_REALISM_AUTO_MODEL");}
+inline bool DualAvailable() noexcept {return realism::HasAxialModel()&&realism::HasDirectHdrModel();}
 inline bool AutoColorRequested() noexcept {
     return Active()&&ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR")&&
            !ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR");
 }
 inline bool OutputRequested() noexcept {
     // Mutually exclusive modes; ambiguous launch flags fail closed.
+    if(DualRequested()&&(!DualAvailable()||AxialRequested()||!AutoColorRequested()||ExactFlag("DECKBILD_REALISM_PREVIEW_SDR")))return false;
     if(AxialRequested()&&(!AxialAvailable()||!ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR")||ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR")))return false;
     return Active()&&(ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR")!=
                      ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR"));
 }
 inline std::recursive_mutex& Gate(){static auto* lock=new std::recursive_mutex;return *lock;}
 inline bool MeasureGpu() noexcept {static const bool enabled=ExactFlag("DECKBILD_REALISM_GPU_TIMING");return enabled;}
-inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu(),AxialRequested());return *output;}
+inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu(),AxialRequested(),DualRequested());return *output;}
 inline bool BeforeTransition(IDXGISwapChain* sc) noexcept {
     return !OutputRequested()||Output().Transition(sc);
 }
@@ -77,7 +80,7 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
     }
     if(!logged&&result!=realism::PresentationResult::Bypass){
         logged=true;
-        try{log(result==realism::PresentationResult::Submitted?(AxialRequested()?"native_preview=submitted model=axial_sdr color_only=1":"native_preview=submitted color_only=1"):"native_preview=stopped");}catch(...){}
+        try{log(result==realism::PresentationResult::Submitted?(DualRequested()?"native_preview=submitted model=confirmed_auto color_only=1":AxialRequested()?"native_preview=submitted model=axial_sdr color_only=1":"native_preview=submitted color_only=1"):"native_preview=stopped");}catch(...){}
     }
 }
 inline void StopObservation() noexcept {stopped=true;}

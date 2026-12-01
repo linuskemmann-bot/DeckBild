@@ -40,7 +40,16 @@ void CheckKernel(ID3D12Device* device,Log log) noexcept {
 inline bool AxialRequested() noexcept {
     char f[8]{};return GetEnvironmentVariableA("DECKBILD_REALISM_AXIAL_SDR",f,8)==1&&f[0]=='1';
 }
+inline bool DualRequested() noexcept {
+    char f[8]{};return GetEnvironmentVariableA("DECKBILD_REALISM_AUTO_MODEL",f,8)==1&&f[0]=='1';
+}
 inline bool PreviewOptIn() noexcept {
+    if(DualRequested()){
+        char f[8]{},native[8]{};
+        return realism::HasAxialModel()&&realism::HasDirectHdrModel()&&RealismInput::Enabled()&&!AxialRequested()&&
+            GetEnvironmentVariableA("DECKBILD_REALISM_PREVIEW_SDR",f,8)==0&&
+            GetEnvironmentVariableA("DECKBILD_REALISM_NATIVE_PROBE",native,8)==0;
+    }
 #ifndef REALISM_INCLUDE_AXIAL_CANDIDATE
     if(AxialRequested())return false;
 #endif
@@ -57,7 +66,7 @@ struct PreviewState {
     IDXGISwapChain* owner=nullptr;
     ID3D12CommandQueue* queue=nullptr;
     IDXGISwapChain* colorOwner=nullptr;
-    bool sdrConfirmed=false;
+    realism::OutputEncoding encoding=realism::OutputEncoding::Unknown;
     unsigned submitted=0,busy=0;
     realism::GpuTimingStats timing;
     ULONGLONG lastTimingReport=0;
@@ -67,9 +76,13 @@ inline PreviewState& Preview(){static auto* state=new PreviewState;return *state
 inline void ConfirmColorSpace(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRESULT result) noexcept {
     if(!PreviewOptIn())return;
     auto& p=Preview();std::scoped_lock lock(p.lock);
-    p.colorOwner=sc;p.sdrConfirmed=SUCCEEDED(result)&&color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-    // Startup can negotiate several color spaces before the first frame.
-    if(p.owner&&(p.owner!=sc||!p.sdrConfirmed))p.stopped=true;
+    if(!sc||FAILED(result))return;
+    if(p.owner&&p.owner!=sc)return;
+    const auto next=color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709?realism::OutputEncoding::SDR:
+        color==DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709?realism::OutputEncoding::ScRGB:
+        color==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020?realism::OutputEncoding::PQ:realism::OutputEncoding::Unknown;
+    if(p.owner&&next!=p.encoding)p.stopped=true;
+    p.colorOwner=sc;p.encoding=next;
 }
 // Disable the experimental session BEFORE upstream resize or release starts.
 // Any pending reference is kept until its private GPU fence completes.
@@ -77,7 +90,7 @@ inline void ConfirmColorSpace(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRE
 inline void StopPreview(IDXGISwapChain* sc) noexcept {
     if(!PreviewOptIn())return;
     auto& p=Preview();std::scoped_lock lock(p.lock);
-    if(p.colorOwner==sc){p.colorOwner=nullptr;p.sdrConfirmed=false;}
+    if(p.colorOwner==sc){p.colorOwner=nullptr;p.encoding=realism::OutputEncoding::Unknown;}
     if(p.owner!=sc||!p.owner)return;
     p.stopped=true;
     if(p.output&&p.output->Retire())p.output.reset();
@@ -97,28 +110,38 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
         if(p.output)p.stopped=true;
         return;
     }
-    if(p.stopped||!p.sdrConfirmed||p.colorOwner!=sc)return;
+    if(p.stopped||p.encoding==realism::OutputEncoding::Unknown||p.colorOwner!=sc)return;
+    const bool scrgb=p.encoding==realism::OutputEncoding::ScRGB,pq=p.encoding==realism::OutputEncoding::PQ;
+    if((scrgb||pq)&&!DualRequested())return;
+    const DXGI_FORMAT expected=pq?DXGI_FORMAT_R10G10B10A2_UNORM:scrgb?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM;
     if(p.owner&&(p.owner!=sc||p.queue!=queue)){p.stopped=true;return;}
     ComPtr<IDXGISwapChain3> sc3;
     if(FAILED(sc->QueryInterface(IID_PPV_ARGS(&sc3))))return;
     DXGI_SWAP_CHAIN_DESC1 sd{};
-    if(FAILED(sc3->GetDesc1(&sd))||sd.Format!=DXGI_FORMAT_R8G8B8A8_UNORM||
+    if(FAILED(sc3->GetDesc1(&sd))||sd.Format!=expected||sd.Stereo||sd.SampleDesc.Count!=1||
         sd.SwapEffect!=DXGI_SWAP_EFFECT_FLIP_DISCARD||sd.BufferCount<2||sd.BufferCount>4||
         (sd.Flags&(DXGI_SWAP_CHAIN_FLAG_HW_PROTECTED|DXGI_SWAP_CHAIN_FLAG_RESTRICTED_CONTENT))||
         queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return;
     ComPtr<ID3D12Resource> buffer;
-    if(FAILED(sc3->GetBuffer(sc3->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&buffer))))return;
-    if(!realism::ShadowRecord::Supported(buffer->GetDesc()))return;
+    const auto index=sc3->GetCurrentBackBufferIndex();
+    if(index>=sd.BufferCount||FAILED(sc3->GetBuffer(index,IID_PPV_ARGS(&buffer))))return;
+    if(!realism::ShadowRecord::Supported(buffer->GetDesc())||buffer->GetDesc().Format!=expected)return;
+    ComPtr<ID3D12Device> qdev,bdev;ComPtr<IUnknown> a,b;
+    if(FAILED(queue->GetDevice(IID_PPV_ARGS(&qdev)))||FAILED(buffer->GetDevice(IID_PPV_ARGS(&bdev)))||
+        FAILED(qdev.As(&a))||FAILED(bdev.As(&b))||a.Get()!=b.Get())return;
+    const auto model=DualRequested()?realism::SelectOutputModel(true,p.encoding,true,realism::HasAxialModel(),realism::HasDirectHdrModel()):realism::OutputModel::Bypass;
+    if(DualRequested()&&model==realism::OutputModel::Bypass)return;
     try{
         if(!p.output){
-            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),false,false,MeasureGpu(),AxialRequested());
+            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),scrgb,pq,MeasureGpu(),AxialRequested()||model==realism::OutputModel::AxialSDR,false,model==realism::OutputModel::DirectHDR);
             p.owner=sc;p.queue=queue;
         }
         // DXGI requires PRESENT at this actual ordinary Present boundary.
         // Eligibility comes from original wrapped creation/queue, confirmed
         // SDR color space, no host FG, plus explicit test-profile consent
         // to color-only HUD changes and no external FG. No scene claims.
-        realism::PresentationPermit permit{true,true,true,true,true,true,true,1.f};
+        realism::PresentationPermit permit{true,true,true,!scrgb&&!pq,true,true,true,1.f};
+        permit.scrgbCodeVerified=scrgb;permit.pqCodeVerified=pq;
         auto result=p.output->Submit(buffer.Get(),permit);
         if(MeasureGpu()){
             UINT64 serial=0;double ms=0;
@@ -135,7 +158,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
         }
         if(result==realism::PresentationResult::Submitted){
             ++p.submitted;
-            if(p.submitted==1)log(AxialRequested()?"preview=submitted model=axial_sdr color_only=1 strength=1 SDR=1":"preview=submitted color_only=1 strength=1 SDR=1");
+            if(p.submitted==1)log(model==realism::OutputModel::DirectHDR?(pq?"preview=submitted model=direct_hdr PQ=1":"preview=submitted model=direct_hdr scRGB=1"):(AxialRequested()||model==realism::OutputModel::AxialSDR)?"preview=submitted model=axial_sdr color_only=1 strength=1 SDR=1":"preview=submitted color_only=1 strength=1 SDR=1");
         }else if(result==realism::PresentationResult::Busy){
             ++p.busy;
             // Avoid repeated corrected/uncorrected flicker. A busy frame
