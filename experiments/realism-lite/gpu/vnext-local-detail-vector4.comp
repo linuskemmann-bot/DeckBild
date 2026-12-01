@@ -1,0 +1,36 @@
+#version 450
+// Frozen half_detail candidate ABI: W[27,12], b[12], V[12,4], d[4].
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D lowColor;
+layout(std430,set=0,binding=1) readonly buffer Model { float w[]; };
+layout(rgba16f,set=0,binding=2) uniform writeonly image2D residual;
+layout(push_constant) uniform Settings { uint enabled; uint sdrConfirmed; } settings;
+bool rgbOK(vec3 c){return !any(isnan(c))&&!any(isinf(c))&&all(greaterThanEqual(c,vec3(0)))&&all(lessThanEqual(c,vec3(1)));}
+void invalid(ivec2 p){imageStore(residual,p,vec4(0,0,0,-2));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=imageSize(residual);
+    if(any(greaterThanEqual(p,s)))return;
+    if(settings.enabled!=1u||settings.sdrConfirmed!=1u||any(notEqual(textureSize(lowColor,0),s))||w.length()!=388){invalid(p);return;}
+    vec3 n[9];int k=0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        vec3 t=texelFetch(lowColor,clamp(p+ivec2(x,y),ivec2(0),s-1),0).rgb;
+        if(!rgbOK(t)){invalid(p);return;}n[k++]=t-.5;
+    }
+    vec4 delta=vec4(w[384],w[385],w[386],w[387]);
+    // Four hidden channels together; unchanged feature-major weights.
+    for(int j=0;j<12;j+=4){
+        vec4 h=vec4(w[324+j],w[325+j],w[326+j],w[327+j]);
+        for(int i=0;i<9;i++)for(int c=0;c<3;c++){
+            int b=(i*3+c)*12+j;
+            h+=n[i][c]*vec4(w[b],w[b+1],w[b+2],w[b+3]);
+        }
+        if(any(isnan(h))||any(isinf(h))){invalid(p);return;}
+        h=max(h,vec4(0));
+        for(int k=0;k<4;k++){
+            int b=336+(j+k)*4;
+            delta+=h[k]*vec4(w[b],w[b+1],w[b+2],w[b+3]);
+        }
+    }
+    if(any(isnan(delta))||any(isinf(delta))){invalid(p);return;}
+    imageStore(residual,p,clamp(delta,vec4(-.1,-.1,-.1,-.25),vec4(.1,.1,.1,.25)));
+}

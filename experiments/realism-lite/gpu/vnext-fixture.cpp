@@ -28,7 +28,7 @@ int main(int argc,char** argv){try{
  auto S=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,I=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,B=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
  Pipe coarse{},infer{};
  if(local){
-   infer=c.pipeline(build+"/vnext-local-detail.spv",{S,B,I},8);
+   infer=c.pipeline(build+(std::getenv("DECKBILD_VNEXT_VECTOR4")?"/vnext-local-detail-vector4.spv":"/vnext-local-detail.spv"),{S,B,I},8);
    c.bindImage(infer,0,low);c.bindBuffer(infer,1,wb);c.bindImage(infer,2,raw,true);
  }else{
    coarse=c.pipeline(build+"/vnext-context.spv",{S,B,I,I},8);
