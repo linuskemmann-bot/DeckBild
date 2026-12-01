@@ -1,0 +1,40 @@
+name: Realism visible SDR quality study
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - experiments/realism-lite/teacher/presentation-quality-study.py
+      - .github/workflows/realism-presentation-quality.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch fixed existing development datasets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 15363983706 15364759300; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > "/tmp/artifact-$id.json"
+            jq -e --argjson id "$id" '.id == $id and .expired == false' "/tmp/artifact-$id.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/artifact-$id.zip"
+            unzip -t "/tmp/artifact-$id.zip"
+          done
+      - run: python3 -m pip install numpy pillow
+      - name: Compare original, frozen presentation, stronger guarded variants and reference targets
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python3 experiments/realism-lite/teacher/presentation-quality-study.py /tmp/artifact-15363983706.zip /tmp/artifact-15364759300.zip quality
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-visible-sdr-quality-study
+          path: quality/
+          if-no-files-found: error
