@@ -2,6 +2,7 @@
 import re
 ID=re.compile(r"realism-0\.9\.5-[0-9a-f]{12}\Z")
 FLAGS=("DECKBILD_REALISM_INSPECT","DECKBILD_REALISM_PREVIEW_SDR","DECKBILD_REALISM_SHADOW_SDR","DECKBILD_REALISM_KERNEL_CHECK")
+NATIVE_FLAGS=("DECKBILD_REALISM_NATIVE_PROBE","DECKBILD_REALISM_NATIVE_PREVIEW_SDR")
 def select(entries,app_id,fg,requested=None,*,confirmed=False,sdr=False,external_fg_off=False,hud_accepted=False,approved_id=None):
     if requested is None:
         normal=[e for e in entries if not str(e.id).startswith(("realism-","telemetry-"))]
@@ -16,8 +17,27 @@ def select(entries,app_id,fg,requested=None,*,confirmed=False,sdr=False,external
 def environment(base,*,preview=False):
     """Call preview=True only after explicit selection and approval."""
     out=dict(base)
-    for k in FLAGS:out.pop(k,None)
+    for k in FLAGS+NATIVE_FLAGS:out.pop(k,None)
     if preview:
         out["DECKBILD_REALISM_INSPECT"]="1"
         out["DECKBILD_REALISM_PREVIEW_SDR"]="1"
     return out
+
+def native_profile(entries,base,app_id,scale,fg,requested,*,dll_name,renderer,
+                   native_host_verified=False,confirmed=False,sdr=False,
+                   external_fg_off=False,hud_accepted=False,approved_id=None):
+    """Plan an isolated stock SDR preview; no DLL or launch-option writes.
+
+    approved_id must be pinned to a verified native-capable CI artifact by
+    the future package builder, not inferred from a version string or UI.
+    Runtime DXGI/queue/encoding checks still decide whether output is safe.
+    """
+    if not (scale=="stock" and dll_name=="dxgi.dll" and renderer=="dx12"
+            and native_host_verified is True and requested is not None):
+        raise ValueError("Native Realism route not approved")
+    entry=select(entries,app_id,fg,requested,confirmed=confirmed,sdr=sdr,
+                 external_fg_off=external_fg_off,hud_accepted=hud_accepted,
+                 approved_id=approved_id)
+    out=environment(base)
+    out.update(dict.fromkeys(NATIVE_FLAGS,"1"))
+    return entry,out
