@@ -1,0 +1,53 @@
+name: Publish verified DeckBild 0.3.68 Visual Preview regular release
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/publish-visual-preview-0.3.68.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-visual-preview-0-3-68
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/experimental/realism-lite'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Confirm successful exact package run and restore immutable archive
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/46724416759" | jq -e '.head_sha=="889a572b8efab666e5cbf36c8d116f28ebc7259d" and .conclusion=="success"'
+          gh api "repos/$GH_REPO/actions/artifacts/15529156334" | jq -e '.expired==false and .digest=="sha256:55558bd80eabd1409fa96d99ccebf2034cc6453bf77c75d67036299db8439f4e"'
+          gh api "repos/$GH_REPO/actions/artifacts/15529156334/zip" > verified.zip
+          echo '55558bd80eabd1409fa96d99ccebf2034cc6453bf77c75d67036299db8439f4e  verified.zip' | sha256sum -c
+          mkdir release
+          unzip -q verified.zip -d release
+          cd release
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import zipfile,json,hashlib
+          with zipfile.ZipFile("DeckBild-0.3.68.zip") as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild/package.json"))["version"]=="0.3.68"
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()=="f8e5d60cb6361b740810c02b62775728fcbe0e12e746222856296f933ff4cf7d"
+              assert b"DECKBILD_REALISM_NATIVE_STAGE=effect" in z.read("DeckBild/main.py")
+          PY
+      - name: Publish regular updater-compatible release without rebuilding
+        run: |
+          set -euo pipefail
+          if gh release view v0.3.68 >/dev/null 2>&1; then echo 'Refusing to overwrite existing release'; exit 1; fi
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.67
+          cat > notes.txt <<'EOF'
+          Realism Visual Preview 0.1 – optionaler optischer Spieltest mit neuem startgeschütztem Host, eingefrorenen SDR/HDR-Modellen und bestehendem Realism-Schalter. Standardmäßig aus.
+          Erster Test: The Witcher 3 DX12, Spielstandard, interne und externe Frame Generation aus, möglichst zunächst SDR. Realism aktivieren, Spiel starten und gleiche Szene mit/ohne Effekt vergleichen. Bei Startproblemen oder Bildfehlern Realism ausschalten bzw. Profil zurücksetzen.
+          Präsentationskorrektur, keine originale NVIDIA-DLSS-5-Szenenrekonstruktion. Neuere Vulkan-640x400- und Mehrskalenexperimente nicht integriert. HUD kann sich ändern. Schutzmechanismen können Korrektur überspringen oder stoppen. Paket-/Rollback- und Windows-WARP-Tests bestanden, tatsächliche Spiel-/Proton-Stabilität und GPU-Latenz noch nicht bestätigt.
+          Reguläres Update für den vorhandenen Updater, keine automatische Aktivierung. Vorherige Version v0.3.67 bleibt verfügbar. Entsprechender OptiScaler-Quellcode, Lizenz, Qualitätsnachweise und SHA256SUMS enthalten.
+          EOF
+          gh release create v0.3.68 release/* --target 889a572b8efab666e5cbf36c8d116f28ebc7259d --latest --title 'DeckBild 0.3.68 – Realism Visual Preview 0.1' --notes-file notes.txt
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.3.68" and .prerelease==false and .draft==false'
