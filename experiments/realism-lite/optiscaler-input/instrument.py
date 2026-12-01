@@ -250,6 +250,29 @@ def instrument_xefg_observation(src):
 
     // When using Hudfix, we always copy hudless as swapchain size''')
 
+def instrument_fsrfg_observation(src):
+    src=replace_once(src,'#include "FSRFG_Dx12.h"','#include "FSRFG_Dx12.h"\n#include "../../inputs/RealismFGObserve.h"')
+    src=replace_once(src,'    LOG_DEBUG("D3D12_Configure result: {0:X}, frame: {1}, fIndex: {2}", retCode, willDispatchFrame, fIndex);',
+        '''    LOG_DEBUG("D3D12_Configure result: {0:X}, frame: {1}, fIndex: {2}", retCode, willDispatchFrame, fIndex);
+    if (retCode == FFX_API_RETURN_OK && _isActive && RealismFGObserve::Enabled() &&
+        RealismFGObserve::Due(RealismFGObserve::Stage::FSRConfigure))
+    {
+        RealismFGObserve::FSRConfigure(willDispatchFrame, static_cast<unsigned>(fIndex),
+            IsResourceReady(FG_ResourceType::Depth, fIndex),
+            IsResourceReady(FG_ResourceType::Velocity, fIndex),
+            IsResourceReady(FG_ResourceType::HudlessColor, fIndex),
+            fgConfig.HUDLessColor.resource != nullptr, _gameCommandQueue != nullptr, _fgContext != nullptr,
+            [](const char* msg) { LOG_INFO("DeckBild Realism FG: {}", msg); });
+    }''')
+    return replace_once(src,'    auto dispatchResult = FfxApiProxy::D3D12_Dispatch(&_fgContext, &params->header);',
+        '''    // After upstream duplicate/paused/reset checks, before generation dispatch.
+    // The requested generated count is NOT an observed presented frame count.
+    if (RealismFGObserve::Enabled() && RealismFGObserve::Due(RealismFGObserve::Stage::FSRCallback))
+        RealismFGObserve::FSRCallback(params->frameID, static_cast<unsigned>(params->numGeneratedFrames),
+            params->reset != 0, params->presentColor.resource != nullptr, params->commandList != nullptr,
+            [](const char* msg) { LOG_INFO("DeckBild Realism FG: {}", msg); });
+    auto dispatchResult = FfxApiProxy::D3D12_Dispatch(&_fgContext, &params->header);''')
+
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('checkout',type=pathlib.Path);a=p.parse_args()
     root=a.checkout.resolve()
@@ -264,7 +287,7 @@ if __name__=='__main__':
     changes={src:instrument(src.read_text(encoding='utf-8-sig')),
              common:instrument_common(common.read_text(encoding='utf-8-sig')),
              present:instrument_native_present(instrument_present(present.read_text(encoding='utf-8-sig')))}
-    for rel,fn in [('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory),('framegen/xefg/XeFG_Dx12.cpp',instrument_xefg_observation)]:
+    for rel,fn in [('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory),('framegen/xefg/XeFG_Dx12.cpp',instrument_xefg_observation),('framegen/ffx/FSRFG_Dx12.cpp',instrument_fsrfg_observation)]:
         p=root/'OptiScaler'/rel
         changes[p]=fn(p.read_text(encoding='utf-8-sig'))
     kernel=src.parent/'realism-kernel'
