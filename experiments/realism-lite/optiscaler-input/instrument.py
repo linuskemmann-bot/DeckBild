@@ -43,16 +43,17 @@ def instrument_present(src):
     if (willPresent && fg != nullptr)''')
     # Visible preview strictly at the final ordinary DXGI Present boundary.
     src=replace_once(src,'    // swapchain present\n'.replace('\\n','\n'),'''    // Experimental SDR color-only preview, disabled by default.
-    RealismHost::PresentPreview(pSwapChain, cq,
-        willPresent && isCurrent && !isUWP && pPresentParameters == nullptr &&
+    const bool realismEligible = willPresent && isCurrent && !isUWP && pPresentParameters == nullptr &&
         pSwapChain == State::Instance().currentRealSwapchain &&
         !isD3D11 && (RealismHost::DualRequested() || (!State::Instance().isHdrActive && !Config::Instance()->ForceHDR.value_or_default())) &&
         State::Instance().activeFgOutput == FGOutput::NoFG &&
         State::Instance().currentFG == nullptr && !Config::Instance()->FGEnabled.value_or_default() &&
-        !State::Instance().isRunningOnDXVK,
+        !State::Instance().isRunningOnDXVK;
+    RealismHost::PresentPreview(pSwapChain, cq, realismEligible,
         Flags, [](const char* msg) { LOG_INFO("DeckBild Realism host: {}", msg); });
     // swapchain present
 ''')
+    src=replace_once(src,'    if (willPresent)\n        DeferredRelease::Process();','    RealismHost::AfterPreviewPresent(pSwapChain, cq, realismEligible, Flags, presentResult);\n    if (willPresent)\n        DeferredRelease::Process();')
     src=replace_once(src,'    return _real3->SetColorSpace1(ColorSpace);','''    auto result = _real3->SetColorSpace1(ColorSpace);
     RealismHost::ConfirmColorSpace(_real, ColorSpace, result);
     return result;''')
