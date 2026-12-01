@@ -10,6 +10,8 @@ jobs:
   verify:
     runs-on: windows-2022
     timeout-minutes: 30
+    outputs:
+      manifest_sha: ${{ steps.pin.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,6 +61,12 @@ jobs:
           if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
           python experiments/realism-lite/optiscaler-input/package_candidate.py upstream $dlls[0].FullName candidate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pin candidate manifest from this build
+        id: pin
+        shell: pwsh
+        run: |
+          $sha = (Get-FileHash candidate/candidate.json -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha=$sha" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@v4
         with:
           name: realism-optiscaler-review-candidate
@@ -66,3 +74,36 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+  library-fixture:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: realism-optiscaler-review-candidate
+          path: candidate
+      - name: Fetch exact published libraries and DeckBild source
+        run: |
+          curl -fL --retry 2 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.57/DeckBild-0.3.57.zip
+          echo 'de22b05403bf81600079cb4db6693d0906c0bb23fee6a9feed3e01540672dc79  /tmp/base.zip' | sha256sum -c
+          curl -fL --retry 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
+          7z x /tmp/upstream.7z -o/tmp/stable
+      - name: Validate isolated actual LibraryStore and Patcher roundtrip
+        env:
+          MANIFEST_SHA: ${{ needs.verify.outputs.manifest_sha }}
+          EXPERIMENT_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          python3 experiments/realism-lite/optiscaler-input/stage_library.py /tmp/base.zip /tmp/upstream.7z "$(dirname "${libs[0]}")" candidate /tmp/realism-fixture "$MANIFEST_SHA" "$EXPERIMENT_COMMIT" "$RUN_ID"
+      - name: Inspect exact current DeckBild source anchors (read only)
+        run: |
+          curl -fL --retry 2 -o /tmp/current.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
+          echo '9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f  /tmp/current.zip' | sha256sum -c
+          python3 experiments/realism-lite/optiscaler-input/inspect_current.py /tmp/current.zip
