@@ -25,5 +25,12 @@ int main(){
  g.Sample(6,5);if(!g.Stopped()||g.Ready(&c,&b))return 10;
  g.Reset(&c);for(unsigned i=0;i<StartupGuard::WarmupFrames;i++)g.Presented(&c,&b,true,true);
  if(!g.Stopped()||g.Ready(&c,&b))return 11;
+ realism::MemoryGuard mem;
+ if(!mem.Sample(true,realism::MemoryGuard::ReserveBytes,16ull<<30))return 12;
+ if(mem.Sample(true,realism::MemoryGuard::ReserveBytes-1,16ull<<30)||!mem.Stopped())return 13;
+ if(mem.Sample(true,8ull<<30,16ull<<30))return 14;
+ realism::MemoryGuard missing,invalid;
+ if(missing.Sample(false,0,0)||invalid.Sample(true,17ull<<30,16ull<<30))return 15;
+ std::cout<<"native_memory_guard_verified=1 latched_low_memory_stop=1 reserve_mib=1536\n";
  std::cout<<"startup_guard_verified=1 exact_120_present_warmup=1 duplicate_timing_ignored=1 irreversible_budget_stop=1\n";
 }

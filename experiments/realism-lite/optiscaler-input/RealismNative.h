@@ -75,6 +75,7 @@ inline std::recursive_mutex& Gate(){static auto* lock=new std::recursive_mutex;r
 inline bool MeasureGpu() noexcept {static const bool enabled=ExactFlag("DECKBILD_REALISM_GPU_TIMING")||NativeStage()==Stage::Effect;return enabled;}
 inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu(),AxialRequested(),DualRequested(),true);return *output;}
 inline realism::StartupGuard& Warmup(){static auto* state=new realism::StartupGuard;return *state;}
+inline realism::MemoryGuard& Memory(){static auto* state=new realism::MemoryGuard;return *state;}
 inline void AfterPresent(IDXGISwapChain* sc,IUnknown* queue,UINT flags,HRESULT hr) noexcept {
     if(!OutputRequested()||(flags&~DXGI_PRESENT_ALLOW_TEARING)!=0)return;
     Warmup().Presented(sc,queue,hr==S_OK,true);
@@ -121,7 +122,22 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
             try{log("native_preview=stopped reason=gpu_budget");}catch(...){}
         }
     }
+    if(Memory().Stopped()){Reason("low_memory",log);return;}
     if(!Warmup().Ready(sc,creationQueue)){Reason(Warmup().Stopped()?"guard_stopped":"warmup",log);return;}
+    static ULONGLONG checked=0;static bool sampled=false;
+    auto now=GetTickCount64();
+    if(!sampled||now-checked>=1000){
+        MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
+        bool valid=GlobalMemoryStatusEx(&m)!=FALSE;
+        sampled=true;checked=now;
+        if(!Memory().Sample(valid,m.ullAvailPhys,m.ullTotalPhys)){
+            Warmup().Stop();Output().Transition(sc,0);
+            try{log("native_preview=stopped reason=low_memory");}catch(...){}
+            return;
+        }
+    }
+    // Never queue a second correction while a previous one retains resources.
+    if(Output().Pending()){Reason("gpu_busy",log);return;}
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
     if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue)))){Reason("queue_interface",log);return;}
     static bool logged=false;
@@ -143,7 +159,7 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
             }
         }
     }
-    if(!logged&&result!=realism::PresentationResult::Bypass){
+    if(!logged&&(result==realism::PresentationResult::Submitted||result==realism::PresentationResult::Failed)){
         logged=true;
         try{log(result==realism::PresentationResult::Submitted?(DualRequested()?"native_preview=submitted model=confirmed_auto color_only=1":AxialRequested()?"native_preview=submitted model=axial_sdr color_only=1":"native_preview=submitted color_only=1"):"native_preview=stopped");}catch(...){}
     }

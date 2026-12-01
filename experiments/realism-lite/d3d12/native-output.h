@@ -78,6 +78,7 @@ public:
     }
     bool Stopped()const noexcept{return stopped_;}
     const char* Reason() const noexcept {return reason_;}
+    bool Pending() const noexcept {return output_&&output_->Pending();}
     // Explicit auto-color consent, never infer encoding from format or HDR toggle.
     PresentationResult PresentAuto(IDXGISwapChain* sc,ID3D12CommandQueue* queue,UINT flags,
         bool autoColorAuthorized,bool originalQueueVerified) noexcept {
@@ -123,7 +124,7 @@ public:
         if(dualCandidate_&&model==OutputModel::Bypass)return PresentationResult::Bypass;
         try {
             if(!output_){
-                output_=std::make_unique<PresentationRing>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_,axialCandidate_||model==OutputModel::AxialSDR,false,model==OutputModel::DirectHDR,dualCandidate_);
+                output_=std::make_unique<PresentationRing>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_,axialCandidate_||model==OutputModel::AxialSDR,false,model==OutputModel::DirectHDR,false); // native: one slot only
                 if(requireTiming_&&!output_->TimingAvailable()){reason_="timing_unavailable";output_.reset();stopped_=true;return PresentationResult::Bypass;}
                 owner_=sc;queue_=queue;
             }
@@ -138,8 +139,8 @@ public:
             permit.nativeFrameOrderVerified=explicitlyAuthorized; // test contract, not engine proof
             permit.strength=1.f;
             auto r=output_->Submit(bb.Get(),permit);
-            reason_=r==PresentationResult::Submitted?"submitted":"submission_failed";
-            if(r!=PresentationResult::Submitted||output_->Failed()){stopped_=true;outputFault_=true;}
+            reason_=r==PresentationResult::Submitted?"submitted":r==PresentationResult::Busy?"gpu_busy":"submission_failed";
+            if((r!=PresentationResult::Submitted&&r!=PresentationResult::Busy)||output_->Failed()){stopped_=true;outputFault_=true;}
             return r;
         }catch(...){reason_="allocation_failed";stopped_=true;outputFault_=true;return PresentationResult::Failed;}
     }

@@ -2,6 +2,17 @@
 #include <cstdint>
 #include <cmath>
 namespace realism {
+// Fail closed for unavailable or insufficient physical-memory measurements.
+class MemoryGuard {
+    bool stopped_=false;
+public:
+    static constexpr uint64_t ReserveBytes=1536ull*1024*1024;
+    bool Sample(bool valid,uint64_t available,uint64_t total) noexcept {
+        if(!valid||total<ReserveBytes||available>total||available<ReserveBytes)stopped_=true;
+        return !stopped_;
+    }
+    bool Stopped()const noexcept{return stopped_;}
+};
 class StartupGuard {
     const void* chain_=nullptr;
     const void* queue_=nullptr;
