@@ -262,6 +262,61 @@ struct Test{
        throw std::runtime_error("FG retirement or duplicate frame");
     if(slot->CorrectedFor(cmd.Get(),src.Get()))throw std::runtime_error("submitted native result reused");
     std::cout<<"fg_scene_handoff_verified=1 synthetic_consumer=1\n";
+    // Two distinct sources and recorders in the same submission. The newer
+    // native frame invalidates the older unconsumed reservation, but neither
+    // recorder may recycle its allocation before the real queue fence.
+    auto source2=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+    auto pipelines2=realism::CreateEmbeddedPipelines(dev.Get());
+    realism::FrameSlot slot2(dev.Get(),pipelines2,source2.Get(),mask.Get(),w,h,lw,lh);
+    realism::FGSceneHandoff fg2(fgGate,slot2);
+    auto read2=transfer(slot2.Output(),false);
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    copy(source2,upload,true);
+    transition(source2,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    auto e1=e;e1.frame=1;
+    auto e2=e;e2.frame=2;e2.resource=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(source2.Get()));
+    if(!fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e1,contract)||
+       !fg2.Record(cmd.Get(),source2.Get(),mask.Get(),queue.Get(),e2,contract))
+        throw std::runtime_error("FG distinct resource recording");
+    if(fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e1)||
+       fg2.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e2)||
+       fg2.Take(cmd.Get(),source2.Get(),mask.Get(),queue.Get(),e1))
+        throw std::runtime_error("FG obsolete/cross-resource handoff");
+    auto* out2=fg2.Take(cmd.Get(),source2.Get(),mask.Get(),queue.Get(),e2);
+    if(!out2||out2!=slot2.Output()||out2==slot->Output())
+        throw std::runtime_error("FG distinct output allocation");
+    transition(out2,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    copy(out2,read2,false);
+    transition(out2,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    OK(cmd->Close());
+    ComPtr<ID3D12Fence> block;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&block)));
+    OK(queue->Wait(block.Get(),1));
+    ID3D12CommandList* batch[]={cmd.Get()};queue->ExecuteCommandLists(1,batch);
+    const auto hr=queue->Signal(fence.Get(),++signal);
+    bool marked=SUCCEEDED(hr)&&fg.MarkSubmitted(fence.Get(),signal)&&fg2.MarkSubmitted(fence.Get(),signal);
+    const bool busy=marked&&!slot->Ready()&&!slot2.Ready()&&
+        !fg2.Take(cmd.Get(),source2.Get(),mask.Get(),queue.Get(),e2);
+    // Always release the artificial queue gate before reporting a failure.
+    OK(block->Signal(1));OK(hr);
+    HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if(!event)throw std::runtime_error("FG gate event");
+    const auto eventHr=fence->SetEventOnCompletion(signal,event);
+    const auto waitResult=SUCCEEDED(eventHr)?WaitForSingleObject(event,30000):WAIT_FAILED;
+    CloseHandle(event);OK(eventHr);
+    if(waitResult!=WAIT_OBJECT_0||!busy||!slot->Ready()||!slot2.Ready())
+        throw std::runtime_error("FG multi-resource retirement");
+    // Same pixels in different resource identities must produce the same output.
+    void* a0=nullptr;void* a2=nullptr;
+    D3D12_RANGE r0{0,SIZE_T(orb.bytes)},r2{0,SIZE_T(read2.bytes)},nothing{0,0};
+    OK(orb.buf->Map(0,&r0,&a0));OK(read2.buf->Map(0,&r2,&a2));
+    bool identical2=orb.rowBytes==read2.rowBytes&&orb.rows==read2.rows;
+    for(UINT y=0;y<orb.rows&&identical2;y++)
+        identical2=std::memcmp(static_cast<char*>(a0)+orb.fp.Offset+UINT64(y)*orb.fp.Footprint.RowPitch,
+            static_cast<char*>(a2)+read2.fp.Offset+UINT64(y)*read2.fp.Footprint.RowPitch,orb.rowBytes)==0;
+    orb.buf->Unmap(0,&nothing);read2.buf->Unmap(0,&nothing);
+    if(!identical2)throw std::runtime_error("FG resource rotation output drift");
+    std::cout<<"fg_multi_resource_fence_verified=1 synthetic_consumer=1\n";
+
 #else
     if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot reuse fence");
     if(realism::FfxCorrectedDispatch(original,candidate,*slot,cmd.Get(),true))
