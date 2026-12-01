@@ -895,6 +895,52 @@ struct Test{
   std::cout<<"hdr_direct_rendered_queue_cases=8 packed_pq="<<packed<<"\n";
  }
 #endif
+ void runPresentationRing(const std::string& dir){
+   constexpr UINT w=128,h=96;
+   auto a=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto b=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto up=transfer(a,true),ra=transfer(a,false),rb=transfer(b,false);
+   void* ptr=nullptr;D3D12_RANGE none{0,0};OK(up.buf->Map(0,&none,&ptr));
+   for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+     unsigned char q[4]={static_cast<unsigned char>(x<64?42:168),static_cast<unsigned char>(x<64?91:122),static_cast<unsigned char>(x<64?151:61),static_cast<unsigned char>(x%255)};
+     std::memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch+x*4,q,4);
+   }
+   up.buf->Unmap(0,nullptr);
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   for(auto r:{a,b}){copy(r,up,true);transition(r,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);}finish();
+   auto format=a->GetDesc();
+   realism::PresentationRing ring(queue.Get(),format,false,false,true,false,false,false,true);
+   if(ring.SlotCount()!=2)throw std::runtime_error("two-slot fixture allocation failed");
+   auto huge=format;huge.Width=3840;huge.Height=2160;
+   if(realism::PresentationRing::TwoSlotsAllowed(huge))throw std::runtime_error("large extra ring allocation permitted");
+   auto normal=format;normal.Width=1920;normal.Height=1080;normal.Format=DXGI_FORMAT_R16G16B16A16_FLOAT;
+   if(!realism::PresentationRing::TwoSlotsAllowed(normal))throw std::runtime_error("expected bounded 1080p ring");
+   realism::PresentationPermit permit{true,true,true,true,true,true,true,1.f};
+   ComPtr<ID3D12Fence> gate;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));OK(queue->Wait(gate.Get(),1));
+   const auto x=ring.Submit(a.Get(),permit),y=ring.Submit(b.Get(),permit);
+   const bool pending=ring.Pending()&&!ring.Retire();
+   const auto z=ring.Submit(a.Get(),permit);
+   auto denied=permit;denied.enabled=false;const auto off=ring.Submit(a.Get(),denied);
+   OK(gate->Signal(1));
+   if(x!=realism::PresentationResult::Submitted||y!=realism::PresentationResult::Submitted||!pending||
+      z!=realism::PresentationResult::Busy||off!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("ring admission/busy contract");
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   transition(a,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(a,ra,false);transition(a,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
+   transition(b,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(b,rb,false);transition(b,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+   if(!ring.Retire()||ring.Failed()||ring.Pending())throw std::runtime_error("ring did not retire both slots");
+   UINT64 firstSerial=0;double firstMs=0;const bool timing=ring.LastGpuTime(firstSerial,firstMs);
+   if(timing&&firstSerial!=2)throw std::runtime_error("ring timing serial");
+   save(ra,dir+"/ring-a.rgba8");save(rb,dir+"/ring-b.rgba8");
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));transition(a,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);copy(a,up,true);transition(a,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();
+   if(ring.Submit(a.Get(),permit)!=realism::PresentationResult::Submitted)throw std::runtime_error("ring reuse");
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));transition(a,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(a,ra,false);transition(a,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+   if(!ring.Retire())throw std::runtime_error("ring reuse retirement");
+   UINT64 nextSerial=0;double nextMs=0;
+   if(timing&&(!ring.LastGpuTime(nextSerial,nextMs)||nextSerial!=3))throw std::runtime_error("ring reuse timing serial");
+   save(ra,dir+"/ring-reused.rgba8");
+   std::cout<<"presentation_ring_verified=2 in_flight_limit=2 exact_reuse=1 software_warp=1\n";
+ }
  void runScRGBQueue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
   constexpr UINT W=64,H=48;
   auto source=tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
@@ -938,6 +984,7 @@ struct Test{
  }
 };
 int main(int argc,char** argv){try{
+ if(argc==3&&std::string(argv[1])=="--presentation-ring"){Test t;t.runPresentationRing(argv[2]);return 0;}
 #ifdef REALISM_FFX_PRESENT_FIXTURE
  if(argc==3&&std::string(argv[1])=="--ffx-present-fixture"){
    Test t;t.runFfxPresentFixture(argv[2]);return 0;

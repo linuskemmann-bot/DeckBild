@@ -13,7 +13,7 @@
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 namespace RealismHost {
-using PreviewOutputController=realism::PresentationQueue;
+using PreviewOutputController=realism::PresentationRing;
 using Microsoft::WRL::ComPtr;
 inline std::atomic<unsigned long long> lastPresent{0},lastScene{0},sceneCount{0};
 inline bool Due(std::atomic<unsigned long long>& clock) noexcept {
@@ -133,7 +133,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
     if(DualRequested()&&model==realism::OutputModel::Bypass)return;
     try{
         if(!p.output){
-            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),scrgb,pq,MeasureGpu(),AxialRequested()||model==realism::OutputModel::AxialSDR,false,model==realism::OutputModel::DirectHDR);
+            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),scrgb,pq,MeasureGpu(),AxialRequested()||model==realism::OutputModel::AxialSDR,false,model==realism::OutputModel::DirectHDR,DualRequested());
             p.owner=sc;p.queue=queue;
         }
         // DXGI requires PRESENT at this actual ordinary Present boundary.

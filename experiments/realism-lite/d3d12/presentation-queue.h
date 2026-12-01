@@ -149,4 +149,94 @@ public:
         }catch(...){failed_=true;return PresentationResult::Failed;}
     }
 };
+// Bounded pipeline for the new dual-model path only. Two independent lists,
+// allocators, descriptors and textures on the SAME original direct queue.
+// No wait, no new queue, no overwriting live GPU data. Existing stable profile
+// keeps its original one-slot behavior. A sustained backlog still fails closed.
+class PresentationRing {
+    struct Slot {
+        std::unique_ptr<PresentationQueue> output;
+        UINT64 submission=0,localSample=0;
+    };
+    Slot slots_[2];
+    unsigned count_=1,next_=0;
+    UINT64 serial_=0,timingSerial_=0;
+    double timingMs_=0;
+    bool failed_=false;
+public:
+    static constexpr UINT64 ExtraBudgetBytes=48ull*1024*1024;
+    static bool TwoSlotsAllowed(const D3D12_RESOURCE_DESC& d) noexcept {
+        if(!ShadowRecord::Supported(d)||d.Width>1920||d.Height>1080)return false;
+        const UINT64 pixels=d.Width*d.Height;
+        const UINT64 bytesPerPixel=d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT?8:4;
+        // Conservative bound for one additional recorder's unpadded textures
+        // plus heap/alignment/PSO reserve; not a measured VRAM allocation.
+        const UINT64 lowPixels=((d.Width+3)/4)*((d.Height+3)/4);
+        return 2*pixels*bytesPerPixel+16*lowPixels+8ull*1024*1024<=ExtraBudgetBytes;
+    }
+    PresentationRing(ID3D12CommandQueue* queue,const D3D12_RESOURCE_DESC& d,bool sc=false,bool pq=false,
+        bool timing=false,bool axial=false,bool fixture=false,bool hdr=false,bool buffered=false){
+        slots_[0].output=std::make_unique<PresentationQueue>(queue,d,sc,pq,timing,axial,fixture,hdr);
+        if(buffered&&TwoSlotsAllowed(d)){
+            // If additional allocation fails, retain the functional single slot.
+            try{
+                slots_[1].output=std::make_unique<PresentationQueue>(queue,d,sc,pq,timing,axial,fixture,hdr);
+                count_=2;
+            }catch(...){}
+        }
+    }
+    PresentationRing(const PresentationRing&)=delete;
+    PresentationRing& operator=(const PresentationRing&)=delete;
+    unsigned SlotCount()const noexcept{return count_;}
+    bool Retire() noexcept{
+        bool idle=true;
+        for(unsigned i=0;i<count_;i++){
+            auto& s=slots_[i];
+            if(!s.output->Retire())idle=false;
+            if(s.output->Failed())failed_=true;
+            UINT64 local=0;double ms=0;
+            if(s.output->LastGpuTime(local,ms)&&local>s.localSample){
+                s.localSample=local;
+                if(s.submission>timingSerial_){timingSerial_=s.submission;timingMs_=ms;}
+            }
+        }
+        return idle;
+    }
+    bool Failed()const noexcept{return failed_;}
+    bool Pending()const noexcept{
+        for(unsigned i=0;i<count_;i++)if(slots_[i].output->Pending())return true;return false;
+    }
+    bool LastGpuTime(UINT64& serial,double& ms)const noexcept{
+        if(!timingSerial_)return false;serial=timingSerial_;ms=timingMs_;return true;
+    }
+    PresentationResult Submit(ID3D12Resource* source,const PresentationPermit& p) noexcept{
+        Retire();
+        if(failed_)return PresentationResult::Failed;
+        if(serial_>=UINT64_MAX-1){failed_=true;return PresentationResult::Failed;}
+        for(unsigned i=0;i<count_;i++){
+            const unsigned index=(next_+i)%count_;auto& s=slots_[index];
+            if(s.output->Pending())continue;
+            const auto result=s.output->Submit(source,p);
+            if(result==PresentationResult::Submitted){s.submission=++serial_;next_=(index+1)%count_;}
+            if(s.output->Failed())failed_=true;
+            return result;
+        }
+        // Keep the original permit semantics even when the ring is full.
+        // If a fence completes between polling and this call, associate the
+        // newly submitted frame with its own global serial.
+        auto& s=slots_[next_];
+        const auto result=s.output->Submit(source,p);
+        if(result==PresentationResult::Submitted){
+            // Submit internally retired an older local sample before reuse.
+            UINT64 local=0;double ms=0;
+            if(s.output->LastGpuTime(local,ms)&&local>s.localSample){
+                s.localSample=local;if(s.submission>timingSerial_){timingSerial_=s.submission;timingMs_=ms;}
+            }
+            s.submission=++serial_;next_=(next_+1)%count_;
+        }
+        if(s.output->Failed())failed_=true;
+        return result;
+    }
+};
+
 }

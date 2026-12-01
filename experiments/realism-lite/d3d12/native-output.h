@@ -10,7 +10,7 @@ class NativeOutput {
     IDXGISwapChain* owner_=nullptr;
     ID3D12CommandQueue* queue_=nullptr;
     bool sdr_=false,scrgb_=false,pq_=false,stopped_=false;
-    std::unique_ptr<PresentationQueue> output_;
+    std::unique_ptr<PresentationRing> output_;
     bool measureGpu_=false,axialCandidate_=false,dualCandidate_=false;
     UINT64 timingSerial_=0;
     double timingMs_=0;
@@ -87,7 +87,7 @@ public:
         if(dualCandidate_&&model==OutputModel::Bypass)return PresentationResult::Bypass;
         try {
             if(!output_){
-                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_,axialCandidate_||model==OutputModel::AxialSDR,false,model==OutputModel::DirectHDR);
+                output_=std::make_unique<PresentationRing>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_,axialCandidate_||model==OutputModel::AxialSDR,false,model==OutputModel::DirectHDR,dualCandidate_);
                 owner_=sc;queue_=queue;
             }
             // Native host has no FG hooks. The caller separately attests
