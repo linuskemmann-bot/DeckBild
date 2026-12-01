@@ -1,0 +1,40 @@
+name: Realism HDR direct gain and representational ceiling study
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - .github/workflows/realism-hdr-direct-gain.yml
+      - experiments/realism-lite/teacher/hdr-direct-gain.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - name: Fetch exact existing development renders
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15495720578/zip" > /tmp/old.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15498320610/zip" > /tmp/expanded.zip
+          echo "95b62d98d70f0e91aea39d1e1cbf05cd3272de6def042ceb2c9621380de1e91d  /tmp/old.zip" | sha256sum -c
+          echo "f246dc0e8a26ac4529b235121882afb0260c08f51d4cdaef288f9e9138e19610  /tmp/expanded.zip" | sha256sum -c
+      - name: Compare direct gain models with reference-only oracle
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python experiments/realism-lite/teacher/hdr-direct-gain.py /tmp/old.zip /tmp/expanded.zip quality
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-hdr-direct-gain-development
+          path: quality/
+          if-no-files-found: error
