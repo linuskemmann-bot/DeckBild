@@ -1,0 +1,57 @@
+name: Realism frozen candidate held-out materials
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - experiments/realism-lite/teacher/render-heldout-materials.py
+      - experiments/realism-lite/teacher/heldout-presentation.py
+      - .github/workflows/realism-heldout-materials.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  heldout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - name: Render new held-out lighting and material variations
+        run: |
+          python render-heldout-materials.py heldout
+          for view in heldout/blind-material-*/; do
+            python prepare_tensors.py "$view/manifest.json" "$view/pair.npz"
+          done
+          cd heldout
+          zip -q /tmp/heldout.zip blind-material-*/pair.npz
+      - name: Obtain exact prior training data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 15365280665 15361876801; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > "/tmp/artifact-$id.json"
+            jq -e --argjson id "$id" '.id == $id and .expired == false' "/tmp/artifact-$id.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/artifact-$id.zip"
+            unzip -t "/tmp/artifact-$id.zip"
+          done
+      - name: Evaluate frozen candidates without holdout tuning
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python heldout-presentation.py /tmp/artifact-15365280665.zip /tmp/artifact-15361876801.zip /tmp/heldout.zip heldout-quality
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-frozen-heldout-material-results
+          path: |
+            experiments/realism-lite/teacher/heldout-quality/
+            experiments/realism-lite/teacher/heldout/**/manifest.json
+            experiments/realism-lite/teacher/heldout/**/pair.npz
+          if-no-files-found: error
