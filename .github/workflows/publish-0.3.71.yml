@@ -1,0 +1,45 @@
+name: Publish exact audited 0.3.71 stability package
+on:
+  push:
+    branches: ['release/realism-0.3.71']
+    paths: ['.github/workflows/publish-0.3.71.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/release/realism-0.3.71'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Restore exact verified archive
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/46745193909" | jq -e '.head_sha=="308f8f126d53f53f95cd730de9b3a0a8c83cd10c" and .conclusion=="success"'
+          gh api "repos/$GH_REPO/actions/artifacts/15540945333/zip" > verified.zip
+          echo '7972a1650aba93f1fcd076c7c944779a1ffdc0c4b611b3af1c85e78e0444e96a  verified.zip' | sha256sum -c
+          mkdir release
+          unzip -q verified.zip -d release
+          cd release
+          sha256sum -c SHA256SUMS
+          sha256sum -c AUDIT-SHA256SUMS || (cd .. && sha256sum -c release/AUDIT-SHA256SUMS)
+          python3 - <<'PY'
+          import zipfile,json,hashlib
+          with zipfile.ZipFile("DeckBild-0.3.71.zip") as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild/package.json"))["version"]=="0.3.71"
+              m=json.load(open("candidate.json"))
+              assert m["default_enabled"] is False
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()==m["dll_sha256"]
+          PY
+      - name: Publish regular release without changing the tested archive
+        run: |
+          set -euo pipefail
+          if gh release view v0.3.71 >/dev/null 2>&1; then echo 'Refusing overwrite'; exit 1; fi
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.70
+          gh release create v0.3.71 release/* --target 308f8f126d53f53f95cd730de9b3a0a8c83cd10c --latest --title 'DeckBild 0.3.71 – Realism Stabilitätsupdate' --notes 'Reguläres Stabilitätsupdate: native und managed Realism mit einem GPU-Slot, Speicherschutz, Schutzabschaltung und geprüfter Rückabwicklung. 73 Plugin-Tests, Updater und WARP-Hostprüfung bestanden. Dieselben eingefrorenen SDR/HDR-Modelle wie zuvor; keine bestätigte visuelle Verbesserung, keine DLSS-5-Portierung. Realism standardmäßig aus; echte Steam-Deck-/Proton-Stabilität nicht bestätigt. Witcher schließen, Realism deaktivieren, DeckBild und Lab aktualisieren, neu starten. Optionaler DX12-Spielstandard-Test nur ohne interne/externe FG. Bei Problemen deaktivieren und Spiel neu starten.'
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.3.71" and .prerelease==false and .draft==false'
