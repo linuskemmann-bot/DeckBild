@@ -36,7 +36,7 @@ int main(int argc,char** argv){try{
    c.bindImage(coarse,0,low);c.bindBuffer(coarse,1,wb);c.bindImage(coarse,2,a,true);c.bindImage(coarse,3,b,true);
    c.bindImage(infer,0,low);c.bindImage(infer,1,a);c.bindImage(infer,2,b);c.bindBuffer(infer,3,wb);c.bindImage(infer,4,raw,true);
  }
- auto comp=c.pipeline(build+(std::getenv("DECKBILD_VNEXT_TILED_RGB")?"/vnext-composite-rgb-tiled.spv":"/vnext-composite.spv"),{S,S,S,S,I},16);
+ auto comp=c.pipeline(build+(std::getenv("DECKBILD_VNEXT_FAST_RGB")?"/vnext-composite-rgb-fast.spv":std::getenv("DECKBILD_VNEXT_TILED_RGB")?"/vnext-composite-rgb-tiled.spv":"/vnext-composite.spv"),{S,S,S,S,I},16);
  c.bindImage(comp,0,full);c.bindImage(comp,1,low);c.bindImage(comp,2,raw);c.bindImage(comp,3,mask);c.bindImage(comp,4,out,true);
  VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};VK(vkBeginCommandBuffer(c.cmd,&begin));
  c.upload(full,fb);c.upload(low,lb);c.upload(mask,mb);
