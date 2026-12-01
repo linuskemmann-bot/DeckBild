@@ -11,6 +11,9 @@
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
+#include <string>
+#include <cstdlib>
+#include <memory>
 #include <cstring>
 #include "shadow-record.h"
 using Microsoft::WRL::ComPtr;
@@ -77,7 +80,10 @@ int main(){try{
   OK(dev->GetDeviceRemovedReason());
  };
  auto original=fixture();write("build/native-swapchain-original.rgba8",original);
- for(UINT mode=0;mode<3;mode++){
+ std::unique_ptr<realism::ShadowRecord> preview;
+ Image previousOn;
+ const UINT modes[]={0,1,2,0,2,1};
+ for(UINT mode:modes){
   ComPtr<ID3D12Resource> bb;OK(sc->GetBuffer(sc->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&bb)));
   auto d=bb->GetDesc();D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};UINT rows=0;UINT64 rowBytes=0,bytes=0;
   dev->GetCopyableFootprints(&d,0,1,0,&fp,&rows,&rowBytes,&bytes);
@@ -91,21 +97,26 @@ int main(){try{
   barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
   list->CopyTextureRegion(&a,0,0,0,&b,nullptr);
   barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
-  realism::ShadowRecord preview(dev.Get(),d,true);
+  if(!preview)preview=std::make_unique<realism::ShadowRecord>(dev.Get(),d,true);
   // Mode 0: true bypass, mode 1: strength=0 (quantized identity),
   // mode 2: full preview strength. Copyback only in this owned sample.
   if(mode!=0){
-    if(!preview.Record(list.Get(),bb.Get(),true,true,mode==1?0.f:1.f))throw std::runtime_error("preview");
-    if(preview.Preview()->GetDesc().Format!=d.Format)throw std::runtime_error("format mismatch");
-    barrier(list.Get(),preview.Preview(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    if(!preview->Record(list.Get(),bb.Get(),true,true,mode==1?0.f:1.f))throw std::runtime_error("preview");
+    if(preview->Preview()->GetDesc().Format!=d.Format)throw std::runtime_error("format mismatch");
+    barrier(list.Get(),preview->Preview(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
     barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
-    list->CopyResource(bb.Get(),preview.Preview());
+    list->CopyResource(bb.Get(),preview->Preview());
+    barrier(list.Get(),preview->Preview(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
   }
   barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
   b.pResource=readback.Get();list->CopyTextureRegion(&b,0,0,0,&a,nullptr);
   barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
   OK(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);wait();
+  if(mode!=0){
+    if(preview->RecycleAfterCompletion(fence.Get(),serial+1))throw std::runtime_error("premature reuse accepted");
+    if(!preview->RecycleAfterCompletion(fence.Get(),serial)||preview->RecycleAfterCompletion(fence.Get(),serial))throw std::runtime_error("reuse state");
+  }
   Image actual(original.size());D3D12_RANGE range{0,SIZE_T(bytes)};OK(readback->Map(0,&range,&ptr));
   for(UINT y=0;y<H;y++)std::memcpy(actual.data()+y*W*4,static_cast<char*>(ptr)+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,W*4);
   readback->Unmap(0,&none);
@@ -121,7 +132,11 @@ int main(){try{
     if((x==59||x==60||x==67||x==68||y>=84)&&std::memcmp(actual.data()+p,original.data()+p,4)!=0)
       throw std::runtime_error("high contrast edge changed");
   }
-  if(mode==2&&(!changed||maxDelta>11))throw std::runtime_error("missing or excessive 8-bit correction");
+  if(mode==2){
+    if(!changed||maxDelta>11)throw std::runtime_error("missing or excessive 8-bit correction");
+    if(!previousOn.empty()&&actual!=previousOn)throw std::runtime_error("reused preview differs");
+    previousOn=actual;
+  }
   const char* names[]={"build/native-swapchain-off.rgba8","build/native-swapchain-zero.rgba8","build/native-swapchain-on.rgba8"};
   write(names[mode],actual);
   auto hr=sc->Present(0,0);check(hr,"Present");wait();
@@ -137,5 +152,5 @@ int main(){try{
   }
  }
  sc.Reset();sc1.Reset();DestroyWindow(hwnd);UnregisterClassW(wc.lpszClassName,module);
- std::cout<<"native_swapchain_modes_verified=3 debug_layer="<<debugEnabled<<"\n";return 0;
+ std::cout<<"native_swapchain_modes_verified=6 debug_layer="<<debugEnabled<<"\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

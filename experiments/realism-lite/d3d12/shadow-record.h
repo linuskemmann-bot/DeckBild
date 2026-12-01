@@ -13,7 +13,9 @@ class ShadowRecord {
     ComPtr<ID3D12DescriptorHeap> heap_;
     D3D12_RESOURCE_DESC sourceDesc_{};
     UINT lw_=0,lh_=0,step_=0;
-    bool recorded_=false;
+    bool recorded_=false, first_=true;
+    UINT64 retiredValue_=0;
+    ComPtr<ID3D12Fence> retirementFence_;
     ComPtr<ID3D12Resource> texture(D3D12_RESOURCE_DESC d,D3D12_RESOURCE_STATES state){
         D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;heap.CreationNodeMask=heap.VisibleNodeMask=1;
         ComPtr<ID3D12Resource> r;Check(device_->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&d,state,nullptr,IID_PPV_ARGS(&r)));return r;
@@ -84,6 +86,12 @@ public:
         auto d=source->GetDesc();
         if(!Supported(d)||d.Width!=sourceDesc_.Width||d.Height!=sourceDesc_.Height||d.Format!=sourceDesc_.Format)return false;
         recorded_=true;
+        if(!first_){
+            barrier(list,staging_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
+            for(auto* r:{low_.Get(),raw_.Get(),preview_.Get()})
+                barrier(list,r,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        }
+        first_=false;
         barrier(list,source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
         list->CopyResource(staging_.Get(),source);
         barrier(list,source,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
@@ -101,6 +109,17 @@ public:
         list->Dispatch((static_cast<UINT>(d.Width)+7)/8,(d.Height+7)/8,1);
         barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         return true;
+    }
+    // Only the owning host may certify the fence was signaled after ALL uses
+    // of this recorder, and that each owned texture is back in NPS state.
+    // No reset on an incomplete fence, device removal or different fence.
+    bool RecycleAfterCompletion(ID3D12Fence* fence,UINT64 value){
+        if(!recorded_||!sameDevice(fence)||!value||value<=retiredValue_||value==UINT64_MAX||
+           (retirementFence_&&retirementFence_.Get()!=fence)||
+           FAILED(device_->GetDeviceRemovedReason()))return false;
+        auto done=fence->GetCompletedValue();
+        if(done==UINT64_MAX||done<value)return false;
+        retirementFence_=fence;retiredValue_=value;recorded_=false;return true;
     }
     ID3D12Resource* Preview()const{return preview_.Get();}
     ID3D12Resource* Low()const{return low_.Get();}
