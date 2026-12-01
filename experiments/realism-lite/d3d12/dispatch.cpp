@@ -347,6 +347,61 @@ struct Test{
   std::cout<<"pq_model_cases_dispatched=3\n";
   std::cout<<"pq_presentation_cases_dispatched=6\n";
  }
+ void runPQ10Queue(const std::string& dir){
+  constexpr UINT W=64,H=48;
+  D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R10G10B10A2_UNORM};
+  OK(dev->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
+  if(!(support.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)){
+   std::ofstream marker(dir+"/pq10-skipped.txt");marker<<"typed UAV store unsupported";
+   std::cout<<"pq10_queue_skipped=typed_uav_store_unsupported\n";return;
+  }
+  auto source=tex(W,H,support.Format,D3D12_RESOURCE_STATE_COPY_DEST,false);
+  auto upload=transfer(source,true),rb=transfer(source,false);
+  auto enc=[](double n){
+   const double m1=2610.0/16384,m2=2523.0/32,c1=3424.0/4096,c2=2413.0/128,c3=2392.0/128;
+   double v=std::pow(n/10000.0,m1);
+   return static_cast<uint32_t>(std::lround(1023*std::pow((c1+c2*v)/(1+c3*v),m2)));
+  };
+  void* ptr=nullptr;D3D12_RANGE none{0,0};OK(upload.buf->Map(0,&none,&ptr));
+  for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
+   uint32_t r=enc(80),g=enc(120),b=enc(240);
+   if(x>=32){r=enc(300);g=enc(400);b=enc(500);}
+   if(y>=36)r=g=b=enc(1500);
+   if(y>=44&&x<8)r=g=b=0;
+   if(y>=44&&x>=8&&x<16){r=1023;g=b=0;}
+   uint32_t q=r|(g<<10)|(b<<20)|((x%4)<<30);
+   std::memcpy(static_cast<char*>(ptr)+upload.fp.Offset+UINT64(y)*upload.fp.Footprint.RowPitch+x*4,&q,4);
+  }
+  upload.buf->Unmap(0,nullptr);
+  bool rejected=false;try{realism::PresentationQueue wrong(queue.Get(),source->GetDesc());}
+  catch(const std::invalid_argument&){rejected=true;}
+  if(!rejected)throw std::runtime_error("PQ10 accepted as SDR");
+  realism::PresentationQueue output(queue.Get(),source->GetDesc(),false,true);
+  for(int i=0;i<5;i++){
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   if(i)transition(source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
+   copy(source,upload,true);transition(source,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();
+   realism::PresentationPermit permit{};
+   permit.enabled=i!=1;permit.outputAuthorized=true;permit.presentStateVerified=true;
+   permit.pqCodeVerified=i!=2;permit.queueOrderVerified=true;permit.hudPolicyAccepted=true;
+   permit.nativeFrameOrderVerified=true;permit.strength=i==3?0.f:i==4?.35f:1.f;
+   auto wrong=permit;wrong.sdrCodeVerified=true;
+   if(output.Submit(source.Get(),wrong)!=realism::PresentationResult::Bypass)
+     throw std::runtime_error("mixed SDR/PQ permit accepted");
+   wrong=permit;wrong.scrgbCodeVerified=true;
+   if(output.Submit(source.Get(),wrong)!=realism::PresentationResult::Bypass)
+     throw std::runtime_error("mixed scRGB/PQ permit accepted");
+   auto result=output.Submit(source.Get(),permit);
+   if(result!=((i==0||i==4)?realism::PresentationResult::Submitted:realism::PresentationResult::Bypass))
+     throw std::runtime_error("PQ10 presentation permit mismatch");
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   transition(source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
+   copy(source,rb,false);transition(source,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+   if(!output.Retire()||output.Pending()||output.Failed())throw std::runtime_error("PQ10 retirement");
+   save(rb,dir+"/pq10-"+std::to_string(i)+".u32");
+  }
+  std::cout<<"pq10_queue_copyback_cases=5\n";
+ }
  void runScRGBQueue(const std::string& dir){
   constexpr UINT W=64,H=48;
   auto source=tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
@@ -424,5 +479,6 @@ int main(int argc,char** argv){try{
    std::string(argv[2])+"/scrgb"+std::to_string(i),true,1.f,true);
  t.runScRGBQueue(argv[2]);
  t.runPQ(argv[2]);
+ t.runPQ10Queue(argv[2]);
  std::cout<<"scrgb_presentation_cases_dispatched=5\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

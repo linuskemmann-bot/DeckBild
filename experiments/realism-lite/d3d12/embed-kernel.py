@@ -6,7 +6,7 @@ model=json.loads((root/'../teacher/student-v054.json').read_text())
 w=model['weights']
 assert model['parameters']==375 and len(w)==375 and all(math.isfinite(x) for x in w)
 items={'model':struct.pack('<375f',*w)}
-for name in ('area','infer','composite','hdr_area','hdr_composite','presentation_preview','scrgb_presentation'):
+for name in ('area','infer','composite','hdr_area','hdr_composite','presentation_preview','scrgb_presentation','pq_model_area','pq_model_presentation'):
     data=(root/'build'/f'{name}.dxbc').read_bytes()
     assert data[:4]==b'DXBC' and 32<=len(data)<=1024*1024
     items[name]=data

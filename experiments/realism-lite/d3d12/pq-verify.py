@@ -55,3 +55,31 @@ for i in range(3):
     if i==0: first=out.copy()
     if i==2: assert np.max(np.abs(out-baseline))<=np.max(np.abs(first-baseline))+.00002
 print("pq_model_cases_verified=3 frozen_neural_model=1")
+
+if (root/'pq10-skipped.txt').exists():
+    assert not list(root.glob('pq10-*.u32'))
+    print("pq10_queue_verification_skipped=typed_uav_store_unsupported")
+else:
+    def unpack(a):
+        return np.stack([(a>>i)&1023 for i in (0,10,20)],axis=-1).astype(np.float64)
+    ref=np.fromfile(root/'pq10-1.u32',dtype='<u4').reshape(h,w)
+    rgb=unpack(ref)
+    expected=np.empty((h,w,3))
+    expected[:,:,:]=np.round(enc([80,120,240])*1023)
+    expected[:,32:,:]=np.round(enc([300,400,500])*1023)
+    expected[36:,:,:]=np.round(enc(1500)*1023)
+    expected[44:,:8,:]=0
+    expected[44:,8:16,:]=[1023,0,0]
+    np.testing.assert_array_equal(rgb,expected)
+    for i in range(5):
+        out=np.fromfile(root/f'pq10-{i}.u32',dtype='<u4').reshape(h,w)
+        np.testing.assert_array_equal(out>>30,ref>>30)
+        if i in (1,2,3):
+            np.testing.assert_array_equal(out,ref)
+        else:
+            np.testing.assert_array_equal(out[36:],ref[36:])
+            assert np.count_nonzero(out[:30]!=ref[:30])>0
+            gain=dec(unpack(out)[:34]/1023)/dec(rgb[:34]/1023)
+            assert gain.min()>=.95 and gain.max()<=1.05
+            assert np.ptp(gain,axis=-1).max()<.02
+    print("pq10_queue_cases_verified=5 exact_alpha_and_bypass=1")

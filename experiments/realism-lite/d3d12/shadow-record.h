@@ -13,7 +13,7 @@ class ShadowRecord {
     ComPtr<ID3D12DescriptorHeap> heap_;
     D3D12_RESOURCE_DESC sourceDesc_{};
     UINT lw_=0,lh_=0,step_=0;
-    bool recorded_=false, first_=true, scrgb_=false;
+    bool recorded_=false, first_=true, scrgb_=false,pq_=false;
     UINT64 retiredValue_=0;
     ComPtr<ID3D12Fence> retirementFence_;
     ComPtr<ID3D12Resource> texture(D3D12_RESOURCE_DESC d,D3D12_RESOURCE_STATES state){
@@ -47,10 +47,10 @@ public:
         return d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D&&d.Width>=4&&d.Width<=2560&&d.Height>=4&&d.Height<=1600&&
             d.DepthOrArraySize==1&&d.MipLevels==1&&d.SampleDesc.Count==1&&d.SampleDesc.Quality==0&&
             (d.Format==DXGI_FORMAT_R8G8B8A8_UNORM||d.Format==DXGI_FORMAT_B8G8R8A8_UNORM||
-             d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT||d.Format==DXGI_FORMAT_R32G32B32A32_FLOAT);
+             d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT||d.Format==DXGI_FORMAT_R32G32B32A32_FLOAT||d.Format==DXGI_FORMAT_R10G10B10A2_UNORM);
     }
-    ShadowRecord(ID3D12Device* device,const D3D12_RESOURCE_DESC& d,bool nativeOutput=false,bool scRGB=false):device_(device),sourceDesc_(d),scrgb_(scRGB){
-        if(scrgb_&&!nativeOutput)throw std::invalid_argument("scRGB requires exact-format output");
+    ShadowRecord(ID3D12Device* device,const D3D12_RESOURCE_DESC& d,bool nativeOutput=false,bool scRGB=false,bool pq=false):device_(device),sourceDesc_(d),scrgb_(scRGB),pq_(pq){
+        if(((scrgb_||pq_)&&!nativeOutput)||(scrgb_&&pq_)||(!pq_&&d.Format==DXGI_FORMAT_R10G10B10A2_UNORM))throw std::invalid_argument("invalid presentation encoding");
         if(!device||!Supported(d))throw std::invalid_argument("unsupported shadow texture");
         p_=CreateEmbeddedPipelines(device);
         D3D12_FEATURE_DATA_FORMAT_SUPPORT support{d.Format};
@@ -63,9 +63,8 @@ public:
         low_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);raw_=texture(copy,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         copy.Width=d.Width;copy.Height=d.Height;
         if(nativeOutput){
-            // Exact-format output: RGBA8 SDR or explicitly confirmed FP16 scRGB.
-            // No PQ, typeless or BGRA reinterpretation.
-            if(d.Format!=(scrgb_?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM)||
+            // Exact format SDR, scRGB or PQ. No typeless or BGRA reinterpretation.
+            if(d.Format!=(pq_?DXGI_FORMAT_R10G10B10A2_UNORM:scrgb_?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM)||
                !(support.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))
                 throw std::invalid_argument("native output format unsupported");
             copy.Format=d.Format;
@@ -81,8 +80,8 @@ public:
         srv(staging_.Get(),10);srv(low_.Get(),11);srv(raw_.Get(),12);srv(staging_.Get(),13);uav(preview_.Get(),14);
     }
     ShadowRecord(const ShadowRecord&)=delete;ShadowRecord& operator=(const ShadowRecord&)=delete;
-    bool Record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,bool presentStateVerified,bool sdrCodeVerified,float previewStrength=0,bool scrgbCodeVerified=false){
-        if(recorded_||!presentStateVerified||sdrCodeVerified==scrgb_||scrgbCodeVerified!=scrgb_||!sameDevice(list)||!sameDevice(source)||
+    bool Record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,bool presentStateVerified,bool sdrCodeVerified,float previewStrength=0,bool scrgbCodeVerified=false,bool pqCodeVerified=false){
+        if(recorded_||!presentStateVerified||sdrCodeVerified!=(!scrgb_&&!pq_)||scrgbCodeVerified!=scrgb_||pqCodeVerified!=pq_||!sameDevice(list)||!sameDevice(source)||
             list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT)return false;
         auto d=source->GetDesc();
         if(!Supported(d)||d.Width!=sourceDesc_.Width||d.Height!=sourceDesc_.Height||d.Format!=sourceDesc_.Format)return false;
@@ -98,13 +97,13 @@ public:
         barrier(list,source,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
         barrier(list,staging_.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         ID3D12DescriptorHeap* heaps[]={heap_.Get()};list->SetDescriptorHeaps(1,heaps);list->SetComputeRootSignature(p_.root.Get());
-        dispatch(list,scrgb_?p_.hdrArea.Get():p_.area.Get(),0);
+        dispatch(list,pq_?p_.pqArea.Get():scrgb_?p_.hdrArea.Get():p_.area.Get(),0);
         barrier(list,low_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         dispatch(list,p_.infer.Get(),5);
         barrier(list,raw_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         UINT bits=0;std::memcpy(&bits,&previewStrength,4);
-        UINT args[8]={1,1,scrgb_?3u:0u,bits,0,0,0,0};
-        list->SetPipelineState(scrgb_?p_.scrgbPresentation.Get():p_.presentationPreview.Get());
+        UINT args[8]={1,1,pq_?4u:scrgb_?3u:0u,bits,0,0,0,0};
+        list->SetPipelineState(pq_?p_.pqPresentation.Get():scrgb_?p_.scrgbPresentation.Get():p_.presentationPreview.Get());
         list->SetComputeRootDescriptorTable(0,gpu(10));list->SetComputeRootDescriptorTable(1,gpu(14));
         list->SetComputeRoot32BitConstants(2,8,args,0);
         list->Dispatch((static_cast<UINT>(d.Width)+7)/8,(d.Height+7)/8,1);
