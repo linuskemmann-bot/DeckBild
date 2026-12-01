@@ -156,6 +156,7 @@ jobs:
           Smoke REDlauncher.exe effect plain
           Smoke witcher3.exe "" plain
           Smoke witcher3.exe proxy plain
+          if (Test-Path startup-smoke/DeckBildRealism.log) { throw 'Evidence log created without explicit game effect' }
           # Log the observe-only path separately from the active effect test.
           @"
           [Log]
@@ -169,11 +170,16 @@ jobs:
           if ($observeLog -notmatch 'metadata_only=1 neutral_contract_observe=1') { throw 'Neutral observation was not reached' }
           if ($observeLog -match 'native_preview=submitted') { throw 'Observe-only unexpectedly submitted a correction' }
           Remove-Item startup-smoke/RealismSmoke.log
+          Remove-Item startup-smoke/OptiScaler.ini
+          # With no logging INI, explicit game effect must still produce its own local evidence.
           Smoke witcher3.exe effect effect
-          $log=Get-Content startup-smoke/RealismSmoke.log -Raw
+          if (!(Test-Path startup-smoke/DeckBildRealism.log)) { throw 'Explicit effect did not create evidence log' }
+          if (Test-Path startup-smoke/RealismSmoke.log) { throw 'Unexpected normal log' }
+          $log=Get-Content startup-smoke/DeckBildRealism.log -Raw
           if ($log -notmatch 'native_preview=submitted model=confirmed_auto') { throw 'Effect was not actually submitted' }
           if ($log -match 'native_preview=stopped reason=') { Write-Host "GPU safety guard triggered in WARP, not a Deck timing claim" }
-          Write-Host "actual_proxy_startup_ladder_verified=5 actual_effect_submitted=1 software_warp=1"
+          if ($log -notmatch 'native_gpu_timing samples=[1-9][0-9]* mean_ms=') { throw 'No completed GPU timing evidence' }
+          Write-Host "actual_proxy_startup_ladder_verified=5 actual_effect_submitted=1 dedicated_evidence_log=1 completed_gpu_timing=1 software_warp=1"
       - name: Package exact review candidate and corresponding source
         shell: pwsh
         run: |

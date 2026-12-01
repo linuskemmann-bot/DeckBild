@@ -103,6 +103,16 @@ def instrument_native_startup(src):
         if (!_passThruMode && RealismNative::Requested() &&
             _wcsicmp(Util::DllPath().filename().wstring().c_str(), L"dxgi.dll") == 0)
         {
+            // Native opt-in effect only: use a distinct local evidence log.
+            // Config overrides are volatile; do not rewrite any user's INI.
+            if (RealismNative::NativeStage() == RealismNative::Stage::Effect)
+            {
+                Config::Instance()->LogToFile.set_volatile_value(true);
+                Config::Instance()->LogFileName.set_volatile_value(
+                    (Util::ExePath().parent_path() / L"DeckBildRealism.log").wstring());
+                Config::Instance()->LogLevel.set_volatile_value(2);
+                Config::Instance()->LogAsync.set_volatile_value(false);
+            }
             PrepareLogger();
             NtdllProxy::Init();
             KernelBaseProxy::Init();
