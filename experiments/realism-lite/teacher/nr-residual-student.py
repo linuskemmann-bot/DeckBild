@@ -58,7 +58,8 @@ def forward(a,p,i,scale=1.,tone=1.,structure=1.):
     stored=total.astype('f2').astype('f4').reshape(len(i),4,4)
     coeff=a['coef'][i];v=(coeff[...,None]*stored).sum(1)
     x=a['d']['x'][i];high=a['high'][i]
-    pre=x+tone*v[:,:3]+structure*v[:,3,None]*high
+    delta=tone*v[:,:3];delta+=structure*v[:,3,None]*high
+    pre=x+delta
     return np.clip(pre,0,1),pre,(m,c,hm,hc,hb,hd,mw,cw,raw,total,coeff,high)
 def backward(p,err,pre,state):
     U,d,Vh,v,Q,e,A,j,B,k,H,g=p
