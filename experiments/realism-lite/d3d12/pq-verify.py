@@ -28,7 +28,7 @@ for i in range(6):
         np.testing.assert_array_equal(out[:12],baseline[:12])
         np.testing.assert_array_equal(out[36:],baseline[36:])
         np.testing.assert_array_equal(out[12:35,31:33],baseline[12:35,31:33])
-        for sl,expected in [(slice(1,30),1.04),(slice(34,63),.96)]:
+        for sl,expected in [(slice(1,30),1.04),(slice(34,63),1-.04*(1000-500)/600)]:
             ratio=dec(out[13:34,sl,:3])/dec(baseline[13:34,sl,:3])
             if i==4: expected=1+(expected-1)*.35
             np.testing.assert_allclose(ratio,expected,rtol=0,atol=.0002)
