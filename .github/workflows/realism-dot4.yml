@@ -14,13 +14,19 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: experiments/realism-lite/gpu
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/glslang
+          ref: f0bd0257c308b9a26562c1a30c4748a0219cc951
+          path: dot4-glslang
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -31,8 +37,12 @@ jobs:
           sudo apt-get install -y g++ libvulkan-dev glslang-tools spirv-tools mesa-vulkan-drivers vulkan-validationlayers
           python -m pip install numpy==2.2.6
           mkdir -p build
+          cmake -S "$GITHUB_WORKSPACE/dot4-glslang" -B "$RUNNER_TEMP/glslang-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DBUILD_EXTERNAL=OFF -DGLSLANG_TESTS=OFF -DENABLE_HLSL=OFF -DENABLE_PCH=OFF
+          cmake --build "$RUNNER_TEMP/glslang-build" --target glslang-standalone --parallel 3
+          compiler="$RUNNER_TEMP/glslang-build/StandAlone/glslang"
+          "$compiler" --version
           for shader in local-infer local-infer-tiled local-infer-mixed local-infer-dot4 downsample temporal-image hybrid-composite; do
-            glslangValidator -V --target-env vulkan1.1 "$shader.comp" -o "build/$shader.spv"
+            "$compiler" -V --target-env vulkan1.1 "$shader.comp" -o "build/$shader.spv"
             spirv-val --target-env vulkan1.1 "build/$shader.spv"
           done
           spirv-dis build/local-infer-dot4.spv -o build/dot4.spvasm
