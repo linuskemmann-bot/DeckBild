@@ -173,7 +173,7 @@ static HRESULT NativeSwapchainResult(HRESULT result, IUnknown* device, HWND wind
         return result;
     try {
         auto wrapper = new (std::nothrow) WrappedIDXGISwapChain4(*output, device, window, desc.Flags, false, *output);
-        if (wrapper) *output = static_cast<T*>(wrapper);
+        if (wrapper) { *output = static_cast<T*>(wrapper); LOG_INFO("DeckBild Realism native: native_swapchain wrapped=1"); }
     } catch (...) {}
     return result;
 }
@@ -217,7 +217,10 @@ def instrument_native_present(src):
       ('WrappedIDXGISwapChain4::Present1(', '''    if (RealismNative::Active()) {
         std::scoped_lock lock(RealismNative::Gate());
         // Present1 is not an output route; stop if a corrected session existed.
-        if (RealismNative::OutputRequested()) RealismNative::Output().Transition(_real, 0);
+        if (RealismNative::OutputRequested()) {
+            RealismNative::Reason("present1_unsupported",[](const char* msg){LOG_INFO("DeckBild Realism native: {}",msg);});
+            RealismNative::Output().Transition(_real, 0);
+        }
         return _real1 ? _real1->Present1(SyncInterval, Flags, pPresentParameters) : DXGI_ERROR_DEVICE_REMOVED;
     }'''),
       ('WrappedIDXGISwapChain4::ResizeBuffers(', '''    if (RealismNative::Active()) {
@@ -246,7 +249,10 @@ def instrument_native_present(src):
       ('WrappedIDXGISwapChain4::SetColorSpace1(', '''    if (RealismNative::Active()) {
         std::scoped_lock lock(RealismNative::Gate());
         auto result = _real3 ? _real3->SetColorSpace1(ColorSpace) : E_NOTIMPL;
-        if (RealismNative::OutputRequested()) RealismNative::Output().Color(_real, ColorSpace, result);
+        if (RealismNative::OutputRequested()) {
+            RealismNative::Output().Color(_real, ColorSpace, result);
+            LOG_INFO("DeckBild Realism native: native_color observed={} value={}", SUCCEEDED(result)?1:0, static_cast<unsigned>(ColorSpace));
+        }
         return result;
     }'''),
       ('WrappedIDXGISwapChain4::Release()', '''    if (RealismNative::Active()) {

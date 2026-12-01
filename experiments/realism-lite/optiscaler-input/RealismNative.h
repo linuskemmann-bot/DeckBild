@@ -91,9 +91,25 @@ inline bool BeforeResize(IDXGISwapChain* sc,bool sameQueue) noexcept {
 inline void AfterResize(IDXGISwapChain* sc,HRESULT result) noexcept {
     if(OutputRequested())Output().FinishResize(sc,result);
 }
+// Bounded diagnostic heartbeat, independent of successful correction.
+template<class Log>
+void Reason(const char* reason,Log log) noexcept {
+    static ULONGLONG last=0;
+    static const char* previous=nullptr;
+    auto now=GetTickCount64();
+    if(previous==reason&&now-last<5000)return;
+    if(last&&now-last<1000)return;
+    previous=reason;last=now;
+    char msg[128]{};
+    snprintf(msg,sizeof(msg),"native_status reason=%s",reason);
+    try{log(msg);}catch(...){}
+}
 template<class Log>
 void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT flags,Log log) noexcept {
-    if(!OutputRequested()||nativeQueueChanged||!originalOwner||!creationQueue||(flags&~DXGI_PRESENT_ALLOW_TEARING)!=0)return;
+    if(!OutputRequested()){Reason("effect_not_authorized",log);return;}
+    if(nativeQueueChanged){Reason("queue_changed",log);return;}
+    if(!originalOwner||!creationQueue){Reason("owner_mismatch",log);return;}
+    if((flags&~DXGI_PRESENT_ALLOW_TEARING)!=0){Reason("present_flags",log);return;}
     Output().Retire();
     UINT64 completed=0;double correctionMs=0;
     if(Output().LastGpuTime(completed,correctionMs)){
@@ -103,12 +119,13 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
             try{log("native_preview=stopped reason=gpu_budget");}catch(...){}
         }
     }
-    if(!Warmup().Ready(sc,creationQueue))return;
+    if(!Warmup().Ready(sc,creationQueue)){Reason(Warmup().Stopped()?"guard_stopped":"warmup",log);return;}
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
-    if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue))))return;
+    if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue)))){Reason("queue_interface",log);return;}
     static bool logged=false;
     const auto result=AutoColorRequested()?Output().PresentAuto(sc,queue.Get(),flags,true,originalOwner):
         Output().Present(sc,queue.Get(),flags,true,originalOwner);
+    if(result!=realism::PresentationResult::Submitted)Reason(Output().Reason(),log);
     if(MeasureGpu()){
         static realism::GpuTimingStats stats;
         static ULONGLONG lastReport=0;
