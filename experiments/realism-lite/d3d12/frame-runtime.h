@@ -140,6 +140,7 @@ public:
         if(state_!=State::Recorded||list!=recordedList_.Get()||source!=source_.Get())return nullptr;
         return out_.Get();
     }
+    bool MatchesInputs(ID3D12Resource* source,ID3D12Resource* mask)const{return source&&mask&&source==source_.Get()&&mask==mask_.Get();}
     ID3D12Resource* Low()const{return low_.Get();}
     ID3D12Resource* Residual()const{return raw_.Get();}
     ID3D12Resource* Output()const{return out_.Get();}

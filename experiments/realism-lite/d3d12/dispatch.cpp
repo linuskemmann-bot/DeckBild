@@ -19,6 +19,7 @@
 #include "presentation-queue.h"
 #ifdef REALISM_NATIVE_ONLY
 #include "frame-runtime.h"
+#include "fg-scene-handoff.h"
 #else
 #include "ffx-handoff.h"
 #endif
@@ -172,11 +173,28 @@ struct Test{
     // Native engine stand-in: no FidelityFX headers, SDK, library, OptiScaler
     // or upscaler needed. Consume corrected scene texture directly.
     if(slot->CorrectedFor(cmd.Get(),src.Get()))throw std::runtime_error("stale native result");
-    if(!slot->Record(cmd.Get(),contract))throw std::runtime_error("native slot reuse");
-    if(slot->CorrectedFor(nullptr,src.Get())||slot->CorrectedFor(cmd.Get(),mask.Get()))
-        throw std::runtime_error("wrong native frame accepted");
-    auto* selected=slot->CorrectedFor(cmd.Get(),src.Get());
-    if(!selected||selected!=slot->Output()||selected==src.Get())throw std::runtime_error("native result missing");
+    realism::FGAdmission fgGate;
+    const auto queueToken=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(queue.Get()));
+    const auto sourceToken=static_cast<uint64_t>(reinterpret_cast<uintptr_t>(src.Get()));
+    const auto provider=hdr?realism::FGProvider::FSRFG:realism::FGProvider::XeFG;
+    if(!fgGate.Begin(1,provider,1,queueToken,true))throw std::runtime_error("FG context begin");
+    realism::FGFrameEvidence e{provider,realism::FrameKind::Native,1,0,1,sourceToken,queueToken,true,true,true,true,true,true,true,true};
+    realism::FGSceneHandoff fg(fgGate,*slot);
+    auto wrong=e;wrong.kind=realism::FrameKind::Generated;
+    if(fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),wrong)||
+       fg.Record(cmd.Get(),mask.Get(),src.Get(),queue.Get(),e)||
+       fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))
+       throw std::runtime_error("invalid FG input accepted");
+    if(!fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))throw std::runtime_error("native FG slot reuse");
+    wrong=e;wrong.frame++;
+    if(fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),wrong)||
+       fg.Take(nullptr,src.Get(),mask.Get(),queue.Get(),e)||
+       fg.Take(cmd.Get(),src.Get(),src.Get(),queue.Get(),e))
+       throw std::runtime_error("wrong FG consumer accepted");
+    auto* selected=fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e);
+    if(!selected||selected!=slot->Output()||selected==src.Get()||
+       fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))
+       throw std::runtime_error("FG result missing or duplicate");
 #else
     // Real pinned SDK descriptor and resource factory, simulated consumer.
     ffxDispatchDescUpscale original{};
@@ -231,10 +249,15 @@ struct Test{
     copy(low,lrb,false);copy(raw,rrb,false);copy(output,orb,false);
     for(auto r:{low,raw,output})transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     finish();
-    if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot reuse fence");
 #ifdef REALISM_NATIVE_ONLY
+    if(!fg.MarkSubmitted(fence.Get(),signal)||!slot->Ready()||
+       fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e)||
+       fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))
+       throw std::runtime_error("FG retirement or duplicate frame");
     if(slot->CorrectedFor(cmd.Get(),src.Get()))throw std::runtime_error("submitted native result reused");
+    std::cout<<"fg_scene_handoff_verified=1 synthetic_consumer=1\n";
 #else
+    if(!slot->MarkSubmitted(fence.Get(),signal)||!slot->Ready())throw std::runtime_error("slot reuse fence");
     if(realism::FfxCorrectedDispatch(original,candidate,*slot,cmd.Get(),true))
         throw std::runtime_error("submitted slot reused as a color descriptor");
 #endif
