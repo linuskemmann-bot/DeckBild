@@ -37,6 +37,10 @@ void main(uint3 id:SV_DispatchThreadID){
    total+=wt;acc+=wt*r.rgb;
  }
  [branch] if(total<=1e-8){outputColor[p]=src;return;}
+#ifdef REALISM_HDR_DIRECT_GAIN
+ // Direct predicted linear gain: clamp after FP16 storage and reconstruction.
+ float gain=1+clamp(acc.r/total,-.12,.12)*gate*saturate(total/.25)*strength;
+#else
  float next=dot(decode(saturate(code+acc/total)),lum);
 #ifdef REALISM_HDR_FIXTURE
  const float cap=.08;
@@ -44,6 +48,7 @@ void main(uint3 id:SV_DispatchThreadID){
  const float cap=.04;
 #endif
  float gain=1+clamp(next/old-1,-cap,cap)*gate*saturate(total/.25)*strength;
+#endif
  // Multiplicative linear light correction preserves ratios, alpha and HDR range.
  outputColor[p]=float4(src.rgb*gain,src.a);
 }

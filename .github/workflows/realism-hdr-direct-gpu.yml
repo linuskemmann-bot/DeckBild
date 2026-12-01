@@ -1,0 +1,54 @@
+name: Realism direct HDR candidate GPU output
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-hdr-direct-gpu.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/d3d12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install numpy
+          New-Item -ItemType Directory -Path build
+      - name: Fetch exact frozen direct HDR candidate (not hardware approved)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15500130470/zip" > build/hdr.zip
+          echo "40e34abd6ed9cd66ab24261a18d9031c54b8c20dc487a87a6483898fd2821bd3  build/hdr.zip" | sha256sum -c
+      - name: Compile isolated HDR fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT embed-compile.cpp /Fe:build\embed-compile.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          build\embed-compile.exe --hdr-direct
+          if errorlevel 1 exit /b 1
+          python embed-kernel.py
+          if errorlevel 1 exit /b 1
+          python embed-hdr-direct.py build/hdr.zip
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild /DREALISM_NATIVE_ONLY /DREALISM_INCLUDE_HDR_DIRECT dispatch.cpp /Fe:build\native.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Actual scRGB and HDR10 queue copyback on WARP
+        run: |
+          build/native.exe --hdr-direct build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python verify-hdr-direct-queue.py build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

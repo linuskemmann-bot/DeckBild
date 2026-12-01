@@ -38,15 +38,30 @@ void main(uint3 id : SV_DispatchThreadID,uint lane : SV_GroupIndex){
         [branch] if(!finite3(c)||any(c<0)||any(c>1)){residual[p]=0;return;}
         neighborhood[k++]=c-.5;
     }
+#ifdef REALISM_HDR_DIRECT_GAIN
+    // Frozen scalar output is replicated in the exported 375-weight layout.
+    float delta=W(372);
+#else
     float3 delta=float3(W(372),W(373),W(374));
+#endif
     [loop] for(int j=0;j<12;j++){
         float a=W(324+j);
         [loop] for(int i=0;i<9;i++){
             int b=j*27+i*3;
             a+=dot(neighborhood[i],float3(W(b),W(b+1),W(b+2)));
         }
+#ifdef REALISM_HDR_DIRECT_GAIN
+        delta+=max(a,0)*W(336+j);
+#else
         delta+=max(a,0)*float3(W(336+j),W(348+j),W(360+j));
+#endif
     }
+#ifdef REALISM_HDR_DIRECT_GAIN
+    [branch] if((asuint(delta)&0x7f800000u)==0x7f800000u){residual[p]=0;return;}
+    delta=clamp(delta,-.12,.12);
+    residual[p]=float4(delta,delta,delta,1);
+#else
     [branch] if(!finite3(delta)){residual[p]=0;return;}
     residual[p]=float4(clamp(delta,-.15,.15),1);
+#endif
 }

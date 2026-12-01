@@ -11,6 +11,9 @@
 #ifdef REALISM_INCLUDE_HDR_FIXTURE
 #include "embedded-hdr-fixture.h"
 #endif
+#ifdef REALISM_INCLUDE_HDR_DIRECT
+#include "embedded-hdr-direct.h"
+#endif
 namespace realism {
 // Host-owned immutable pipelines, no game resources, queue or dispatch.
 inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
@@ -91,6 +94,23 @@ inline Pipelines CreateHdrFixturePipelines(ID3D12Device* device){
     static_assert(sizeof(hdr_fixture::weights)==1500);
     void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
     std::memcpy(ptr,hdr_fixture::weights,sizeof(hdr_fixture::weights));p.weights->Unmap(0,nullptr);
+    return p;
+}
+#endif
+#ifdef REALISM_INCLUDE_HDR_DIRECT
+inline Pipelines CreateHdrDirectPipelines(ID3D12Device* device){
+    auto p=CreateEmbeddedPipelines(device);
+    auto make=[&](const unsigned char* bytes,size_t size){
+        D3D12_COMPUTE_PIPELINE_STATE_DESC d{};d.pRootSignature=p.root.Get();d.CS={bytes,size};
+        ComPtr<ID3D12PipelineState> result;
+        Check(device->CreateComputePipelineState(&d,IID_PPV_ARGS(&result)));return result;
+    };
+    p.infer=make(hdr_direct::hdr_direct_infer,sizeof(hdr_direct::hdr_direct_infer));
+    p.scrgbPresentation=make(hdr_direct::hdr_direct_scrgb,sizeof(hdr_direct::hdr_direct_scrgb));
+    p.pqPresentation=make(hdr_direct::hdr_direct_pq,sizeof(hdr_direct::hdr_direct_pq));
+    static_assert(sizeof(hdr_direct::weights)==1500);
+    void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
+    std::memcpy(ptr,hdr_direct::weights,sizeof(hdr_direct::weights));p.weights->Unmap(0,nullptr);
     return p;
 }
 #endif

@@ -434,7 +434,7 @@ struct Test{
   std::cout<<"pq_model_cases_dispatched=3\n";
   std::cout<<"pq_presentation_cases_dispatched=6\n";
  }
- void runPQ10Queue(const std::string& dir,bool hdrFixture=false){
+ void runPQ10Queue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
   constexpr UINT W=64,H=48;
   D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R10G10B10A2_UNORM};
   OK(dev->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
@@ -463,7 +463,7 @@ struct Test{
   bool rejected=false;try{realism::PresentationQueue wrong(queue.Get(),source->GetDesc());}
   catch(const std::invalid_argument&){rejected=true;}
   if(!rejected)throw std::runtime_error("PQ10 accepted as SDR");
-  realism::PresentationQueue output(queue.Get(),source->GetDesc(),false,true,false,false,hdrFixture);
+  realism::PresentationQueue output(queue.Get(),source->GetDesc(),false,true,false,false,hdrFixture,hdrDirect);
   for(int i=0;i<5;i++){
    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
    if(i)transition(source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
@@ -736,7 +736,7 @@ struct Test{
   }
   std::cout<<"area_fast_reference_byte_exact="<<tested<<"\n";
  }
- void runScRGBQueue(const std::string& dir,bool hdrFixture=false){
+ void runScRGBQueue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
   constexpr UINT W=64,H=48;
   auto source=tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
   auto upload=transfer(source,true),rb=transfer(source,false);
@@ -754,7 +754,7 @@ struct Test{
   try {realism::PresentationQueue wrong(queue.Get(),source->GetDesc());}
   catch(const std::invalid_argument&){rejected=true;}
   if(!rejected)throw std::runtime_error("FP16 accepted by SDR controller");
-  realism::PresentationQueue output(queue.Get(),source->GetDesc(),true,false,false,false,hdrFixture);
+  realism::PresentationQueue output(queue.Get(),source->GetDesc(),true,false,false,false,hdrFixture,hdrDirect);
   for(int i=0;i<5;i++){
    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
    if(i)transition(source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
@@ -779,6 +779,12 @@ struct Test{
  }
 };
 int main(int argc,char** argv){try{
+#ifdef REALISM_INCLUDE_HDR_DIRECT
+ if(argc==3&&std::string(argv[1])=="--hdr-direct"){
+   Test t;t.runScRGBQueue(argv[2],false,true);t.runPQ10Queue(argv[2],false,true);
+   std::cout<<"hdr_direct_output_fixture=1 runtime_unchanged=1\n";return 0;
+ }
+#endif
 #ifdef REALISM_INCLUDE_HDR_FIXTURE
  if(argc==3&&std::string(argv[1])=="--hdr-fixture"){
    Test t;t.runScRGBQueue(argv[2],true);t.runPQ10Queue(argv[2],true);
