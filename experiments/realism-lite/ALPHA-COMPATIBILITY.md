@@ -112,3 +112,15 @@ and pure selection/rollback-environment policy are tested; real DeckBild
 LibraryStore/Patcher and UI integration are still required. Initial swapchain
 resize/color negotiation no longer permanently disables a not-yet-started
 preview. An already started incompatible session remains stopped.
+
+## Current DeckBild UI candidate
+Run 46610265909 passed both the old and v0.3.62 actual Patcher roundtrip and
+backend source overlay check. The new isolated CI package uses that exact
+host artifact, unchanged v0.3.62 identity and version for review, plus four
+source overlays and dedicated Realism modules/payload. It never replaces the
+stable release. Ordinary Apply uses the stable library and removes managed
+Realism launch flags via the existing original-options transaction. UI offers
+an explicit SDR test and normal-apply off action. Native stock with no upscaler
+is still not connected to the DeckBild profile transaction, and FG/HDR and
+full scene/UI protection are not supported by this preview. Package validation
+and real game test remain required.

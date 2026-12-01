@@ -1,0 +1,52 @@
+name: Realism DeckBild preview package
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-preview-package.yml','experiments/realism-lite/optiscaler-input/build_preview_package.py','experiments/realism-lite/optiscaler-input/realism_install.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: realism-optiscaler-review-candidate
+          run-id: 46610265909
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Fetch pinned original files
+        run: |
+          curl -fL --retry 2 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
+          echo '9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f  /tmp/base.zip' | sha256sum -c
+          curl -fL --retry 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
+          7z x /tmp/upstream.7z -o/tmp/stable
+      - name: Verify exact candidate and actual current Patcher roundtrip
+        run: |
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          python3 experiments/realism-lite/optiscaler-input/stage_library.py /tmp/base.zip /tmp/upstream.7z "$(dirname "${libs[0]}")" candidate /tmp/realism-fixture 70478372f5e928945148443df79821a1af4c3ace16a5f0ddb398ba3dc561eabf 3d2b7737b67f7c63d6f212dd1199c5d9d4cfb14e 46610265909
+      - name: Build isolated review ZIP
+        run: |
+          python3 experiments/realism-lite/optiscaler-input/build_preview_package.py /tmp/base.zip candidate /tmp/realism-fixture /tmp/realism-preview
+          node --check /tmp/realism-preview/DeckBild/dist/index.js
+          PYTHONPATH=/tmp/realism-preview/DeckBild/py_modules python3 -c 'import realism_install,realism_install_component,realism_profile_policy; print("runtime_imports_verified=1")'
+          cd /tmp/realism-preview
+          sha256sum *.zip OptiScaler-LICENSE.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deckbild-realism-preview-ci
+          path: |
+            /tmp/realism-preview/*.zip
+            /tmp/realism-preview/OptiScaler-LICENSE.txt
+            /tmp/realism-preview/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
