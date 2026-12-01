@@ -1,0 +1,21 @@
+name: Realism local original reference preparation contract
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-nr-local-reference.yml'
+      - 'experiments/realism-lite/architecture/nr-reference-prepare.py'
+      - 'experiments/realism-lite/architecture/test-nr-reference-prepare.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 experiments/realism-lite/architecture/test-nr-reference-prepare.py -v
+      - run: python3 experiments/realism-lite/architecture/nr-reference-prepare.py --help
