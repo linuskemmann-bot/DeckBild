@@ -1,0 +1,55 @@
+name: Realism original NR resource identity audit
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-nr-resource-audit.yml','experiments/realism-lite/architecture/inspect-nr-resources.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pefile==2024.8.26
+      - name: Verify pinned public mirror without executing or redistributing the DLL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $url='https://github.com/RankFTW/rhi-repo/releases/download/dlssnr-310.9.16-nvidia/nvngx_dlssnr_310.9.16-nvidia.zip'
+          $archive=Join-Path $env:RUNNER_TEMP 'nr-audit.zip'
+          $dll=Join-Path $env:RUNNER_TEMP 'nr-audit.dll'
+          try {
+            Invoke-WebRequest -Uri $url -OutFile $archive -TimeoutSec 180
+            if ((Get-Item $archive).Length -ne 184678049) { throw 'Archive size mismatch' }
+            if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '5277355F0578D36F2A25413D8C7FF4C6F9966CEA5BAD714305F23B20173E09F6') { throw 'Archive hash mismatch' }
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip=[IO.Compression.ZipFile]::OpenRead($archive)
+            try {
+              $entries=@($zip.Entries | Where-Object { $_.Name -ceq 'nvngx_dlssnr.dll' })
+              if ($entries.Count -ne 1 -or $entries[0].Length -ne 266424944) { throw 'Unexpected DLL member' }
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],$dll,$false)
+            } finally { $zip.Dispose() }
+            $hash=(Get-FileHash $dll -Algorithm SHA256).Hash
+            if ($hash -ne '2BC19BC09A7B89DD44F73E2AC0108FCC586E2154BDD0830F242F4F040E28789F') { throw 'DLL hash mismatch' }
+            $sig=Get-AuthenticodeSignature -FilePath $dll
+            if ($sig.Status -ne 'Valid' -or $null -eq $sig.SignerCertificate -or $sig.SignerCertificate.Subject -notmatch '(^|,\s*)CN=NVIDIA Corporation(,|$)') { throw 'NVIDIA Authenticode validation failed' }
+            $v=[Diagnostics.FileVersionInfo]::GetVersionInfo($dll)
+            if ($v.FileMajorPart -ne 310 -or $v.FileMinorPart -ne 9 -or $v.FileBuildPart -ne 16 -or $v.FilePrivatePart -ne 0) { throw 'File version mismatch' }
+            Write-Host "nr_provenance=verified hash=$hash version=310.9.16.0 signer=$($sig.SignerCertificate.Subject) execution=0 distribution=0"
+            python experiments/realism-lite/architecture/inspect-nr-resources.py $dll nr-resource-report.json
+            if ($LASTEXITCODE -ne 0) { throw 'Static PE analysis failed' }
+          } finally {
+            Remove-Item -LiteralPath $dll,$archive -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nr-resource-identity-report
+          path: nr-resource-report.json
+          if-no-files-found: error
