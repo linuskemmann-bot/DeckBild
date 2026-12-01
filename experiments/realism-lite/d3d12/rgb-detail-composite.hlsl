@@ -1,0 +1,40 @@
+// Exact RGB-only texture guard (no external mask). SDR presentation research.
+Texture2D<float4> fullColor:register(t0);
+Texture2D<float4> lowColor:register(t1);
+Texture2D<float4> residual:register(t2);
+RWTexture2D<float4> outputColor:register(u0);
+cbuffer Settings:register(b0){uint enabled;uint sdrConfirmed;uint reserved;float strength;};
+bool finite4(float4 x){return all((asuint(x)&0x7f800000u)!=0x7f800000u);}
+bool rgbOK(float3 c){return finite4(float4(c,0))&&all(c>=0)&&all(c<=1);}
+[numthreads(8,8,1)]
+void main(uint3 id:SV_DispatchThreadID){
+ uint w,h,sw,sh,lw,lh,rw,rh;outputColor.GetDimensions(w,h);fullColor.GetDimensions(sw,sh);lowColor.GetDimensions(lw,lh);residual.GetDimensions(rw,rh);
+ if(id.x>=w||id.y>=h)return;
+ int2 p=int2(id.xy),full=int2(w,h),low=int2(lw,lh);
+ if(id.x>=sw||id.y>=sh){outputColor[p]=0;return;}
+ float4 src=fullColor.Load(int3(p,0));
+ if(enabled!=1||sdrConfirmed!=1||reserved!=0||w!=sw||h!=sh||w!=2*lw||h!=2*lh||lw!=rw||lh!=rh||!rgbOK(src.rgb)||!finite4(float4(strength,0,0,0))||strength<=0){outputColor[p]=src;return;}
+ float local=0;
+ [unroll] for(int y=-1;y<=1;y++)[unroll] for(int x=-1;x<=1;x++){
+   float3 c=fullColor.Load(int3(clamp(p+int2(x,y),int2(0,0),full-1),0)).rgb;
+   if(!rgbOK(c)){outputColor[p]=src;return;}
+   float3 delta=abs(c-src.rgb);local=max(local,max(delta.r,max(delta.g,delta.b)));
+ }
+ float gate=saturate((local-.004)/.024)*saturate((.38-local)/.18);
+ if(gate==0){outputColor[p]=src;return;}
+ float2 uv=(float2(p)+.5)*.5-.5;int2 base=int2(floor(uv));float2 f=frac(uv);
+ float3 bilColor=0;float4 bil=0,guided=0;float total=0;
+ [unroll] for(int y=0;y<2;y++)[unroll] for(int x=0;x<2;x++){
+   int2 q=clamp(base+int2(x,y),int2(0,0),low-1);float3 c=lowColor.Load(int3(q,0)).rgb;
+   float4 r=residual.Load(int3(q,0));
+   if(!rgbOK(c)||!finite4(r)||abs(r.a)>.25||any(abs(r.rgb)>.101)){outputColor[p]=src;return;}
+   float k=(x==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
+   float3 diff=src.rgb-c;float wt=k*exp(-dot(diff,diff)/.0128);
+   bilColor+=k*c;bil+=k*r;guided+=wt*r;total+=wt;
+ }
+ float3 diff=src.rgb-bilColor;float dist=dot(diff,diff);
+ float4 mix=dist<=.0025?bil:guided/max(total,1e-8)*saturate(total/.25);
+ float3 high=clamp(diff,-.12,.12)*saturate(1-dist/.06);
+ float3 result=saturate(src.rgb+(mix.rgb+mix.a*high)*gate*saturate(strength));
+ outputColor[p]=float4(result,src.a);
+}

@@ -17,6 +17,9 @@
 #ifdef REALISM_INCLUDE_HDR_DIRECT
 #include "embedded-hdr-direct.h"
 #endif
+#if defined(REALISM_RGB_DETAIL_RESEARCH)
+#include "embedded-rgb-detail.h"
+#endif
 #include "model-route.h"
 namespace realism {
 inline constexpr bool HasAxialModel() noexcept {
@@ -95,6 +98,28 @@ inline Pipelines CreateAxialPresentationPipelines(ID3D12Device* device){
     static_assert(sizeof(axial_candidate::weights)==1500);
     void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
     std::memcpy(ptr,axial_candidate::weights,sizeof(axial_candidate::weights));p.weights->Unmap(0,nullptr);
+    return p;
+}
+#endif
+#if defined(REALISM_RGB_DETAIL_RESEARCH)
+// Separate explicit CI build only. Do not select in ordinary release builds.
+inline Pipelines CreateRgbDetailPresentationPipelines(ID3D12Device* device){
+    auto p=CreateEmbeddedPipelines(device);
+    auto make=[&](const unsigned char* bytes,size_t size){
+        D3D12_COMPUTE_PIPELINE_STATE_DESC d{};d.pRootSignature=p.root.Get();d.CS={bytes,size};
+        ComPtr<ID3D12PipelineState> result;
+        Check(device->CreateComputePipelineState(&d,IID_PPV_ARGS(&result)));return result;
+    };
+    p.infer=make(rgb_detail::infer,sizeof(rgb_detail::infer));
+    p.presentationPreview=make(rgb_detail::composite,sizeof(rgb_detail::composite));
+    static_assert(sizeof(rgb_detail::weights)==1552);
+    D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_UPLOAD;heap.CreationNodeMask=heap.VisibleNodeMask=1;
+    D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=sizeof(rgb_detail::weights);
+    d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    p.weights.Reset();
+    Check(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&p.weights)));
+    void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
+    std::memcpy(ptr,rgb_detail::weights,sizeof(rgb_detail::weights));p.weights->Unmap(0,nullptr);
     return p;
 }
 #endif
