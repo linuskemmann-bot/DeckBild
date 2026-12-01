@@ -1,6 +1,9 @@
 #pragma once
 #include "frame-runtime.h"
 #include "embedded-kernel.h"
+#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
+#include "embedded-axial-candidate.h"
+#endif
 namespace realism {
 // Host-owned immutable pipelines, no game resources, queue or dispatch.
 inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
@@ -50,4 +53,21 @@ inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
     std::memcpy(ptr,embedded::model,sizeof(embedded::model));p.weights->Unmap(0,nullptr);
     return p;
 }
+#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
+// Explicit isolated SDR presentation only. Never used by FrameSlot.
+inline Pipelines CreateAxialPresentationPipelines(ID3D12Device* device){
+    auto p=CreateEmbeddedPipelines(device);
+    auto make=[&](const unsigned char* bytes,size_t size){
+        D3D12_COMPUTE_PIPELINE_STATE_DESC d{};d.pRootSignature=p.root.Get();d.CS={bytes,size};
+        ComPtr<ID3D12PipelineState> result;
+        Check(device->CreateComputePipelineState(&d,IID_PPV_ARGS(&result)));return result;
+    };
+    p.infer=make(axial_candidate::axial_infer,sizeof(axial_candidate::axial_infer));
+    p.presentationPreview=make(axial_candidate::axial_presentation,sizeof(axial_candidate::axial_presentation));
+    static_assert(sizeof(axial_candidate::weights)==1500);
+    void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
+    std::memcpy(ptr,axial_candidate::weights,sizeof(axial_candidate::weights));p.weights->Unmap(0,nullptr);
+    return p;
+}
+#endif
 }

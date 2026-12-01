@@ -40,6 +40,15 @@ def prepare(candidate,scenes,out):
         np.concatenate([x,alpha],1).astype('<f4').tofile(out/f'source-{i}.f32')
         np.concatenate([y,alpha],1).astype('<f2').tofile(out/f'expected-{i}.f16')
         (a['gate']==0).tofile(out/f'bypass-{i}.bool')
+        rgb8=np.uint8(np.clip(x,0,1)*255+.5)
+        alpha8=np.uint8(alpha*255+.5)
+        np.concatenate([rgb8,alpha8],1).tofile(out/f'source8-{i}.rgba8')
+        d8={**d,'x':rgb8.astype('f4')/255}
+        a8=C['prepare'](d8,'wide_axial')
+        y8=np.concatenate([T['predict'](a8,params,j,cap=.08) for j in np.array_split(ix,10)])
+        np.concatenate([np.uint8(np.clip(y8,0,1)*255+.5),alpha8],1).tofile(out/f'expected8-{i}.rgba8')
+        # Conservative zero-gate mask: exclude numerically marginal pixels.
+        (a8['gate']==0).tofile(out/f'bypass8-{i}.bool')
     print('candidate_sha256='+m['sha256'])
 def verify(out):
     for i in range(4):
@@ -58,7 +67,21 @@ def verify(out):
       assert np.max(np.abs(ratio-1))<=.0815
       assert np.any(actual[~bypass,:3]!=off[~bypass,:3])
       print('candidate_case='+str(i)+' max_error='+str(float(np.max(np.abs(actual.astype('f4')-expected.astype('f4')))))+' exact_off=1 exact_alpha=1 protected_pixels='+str(int(bypass.sum())))
-    print('candidate_warp_reference_verified=4')
+      src8=np.fromfile(out/f'source8-{i}.rgba8',dtype=np.uint8).reshape(-1,4)
+      expected8=np.fromfile(out/f'expected8-{i}.rgba8',dtype=np.uint8).reshape(-1,4)
+      on8=np.fromfile(out/f'copyback-on-{i}.rgba8',dtype=np.uint8).reshape(-1,4)
+      off8=np.fromfile(out/f'copyback-off-{i}.rgba8',dtype=np.uint8).reshape(-1,4)
+      denied8=np.fromfile(out/f'copyback-denied-{i}.rgba8',dtype=np.uint8).reshape(-1,4)
+      bypass8=np.fromfile(out/f'bypass8-{i}.bool',dtype=bool)
+      np.testing.assert_array_equal(src8,off8)
+      np.testing.assert_array_equal(src8,denied8)
+      np.testing.assert_array_equal(src8[:,3],on8[:,3])
+      np.testing.assert_array_equal(src8[bypass8],on8[bypass8])
+      delta=np.abs(on8.astype('i2')-expected8.astype('i2'))
+      assert delta.max()<=1
+      assert np.any(on8!=src8)
+      print('candidate_rgba8_case='+str(i)+' max_code_error='+str(int(delta.max()))+' exact_off=1 exact_alpha=1 exact_wrong_encoding=1')
+    print('candidate_warp_reference_verified=4 candidate_rgba8_verified=4')
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('mode',choices=['prepare','verify']);p.add_argument('output',type=Path);p.add_argument('--candidate',type=Path);p.add_argument('--scenes',type=Path);a=p.parse_args()
     prepare(a.candidate,a.scenes,a.output) if a.mode=='prepare' else verify(a.output)

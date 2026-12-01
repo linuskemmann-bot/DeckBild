@@ -79,7 +79,7 @@ class PresentationQueue {
                SUCCEEDED(device_.As(&b))&&a.Get()==b.Get();
     }
 public:
-    PresentationQueue(ID3D12CommandQueue* queue,const D3D12_RESOURCE_DESC& format,bool scRGB=false,bool pq=false,bool measureGpu=false):queue_(queue),format_(format),scrgb_(scRGB),pq_(pq){
+    PresentationQueue(ID3D12CommandQueue* queue,const D3D12_RESOURCE_DESC& format,bool scRGB=false,bool pq=false,bool measureGpu=false,bool axialCandidate=false):queue_(queue),format_(format),scrgb_(scRGB),pq_(pq){
         if(!queue||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT||
            (scrgb_&&pq_)||format.Format!=(pq_?DXGI_FORMAT_R10G10B10A2_UNORM:scrgb_?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM)||!ShadowRecord::Supported(format))
             throw std::invalid_argument("unsupported presentation queue");
@@ -88,7 +88,7 @@ public:
         Check(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator_.Get(),nullptr,IID_PPV_ARGS(&list_)));
         Check(list_->Close());
         Check(device_->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence_)));
-        recorder_=std::make_unique<ShadowRecord>(device_.Get(),format,true,scrgb_,pq_);
+        recorder_=std::make_unique<ShadowRecord>(device_.Get(),format,true,scrgb_,pq_,axialCandidate);
         if(measureGpu)PrepareTiming();
     }
     PresentationQueue(const PresentationQueue&)=delete;PresentationQueue& operator=(const PresentationQueue&)=delete;

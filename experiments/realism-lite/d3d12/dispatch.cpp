@@ -491,6 +491,47 @@ struct Test{
  }
  // Controlled shader-only A/B measurement. WARP results are diagnostics,
  // never a proxy for RDNA2 hardware or a release-performance gate.
+#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
+ void runCandidateCopyback(const std::string& dir){
+  constexpr UINT w=256,h=160;
+  for(unsigned i=0;i<4;i++){
+    std::vector<unsigned char> bytes(w*h*4);
+    std::ifstream in(dir+"/source8-"+std::to_string(i)+".rgba8",std::ios::binary);
+    in.read(reinterpret_cast<char*>(bytes.data()),bytes.size());
+    if(!in||in.peek()!=EOF)throw std::runtime_error("candidate RGBA8 input size");
+    auto src=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_PRESENT,false);
+    auto up=transfer(src,true),rb=transfer(src,false);
+    void* ptr=nullptr;D3D12_RANGE none{0,0};OK(up.buf->Map(0,&none,&ptr));
+    for(UINT y=0;y<h;y++)memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch,bytes.data()+size_t(y)*w*4,w*4);
+    up.buf->Unmap(0,nullptr);
+    auto format=src->GetDesc();
+    realism::PresentationQueue preview(queue.Get(),format,false,false,true,true);
+    auto upload=[&](){
+      OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+      transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);copy(src,up,true);
+      transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();
+    };
+    auto read=[&](const std::string& name){
+      OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+      transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(src,rb,false);
+      transition(src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+      save(rb,dir+"/"+name+"-"+std::to_string(i)+".rgba8");
+    };
+    upload();
+    realism::PresentationPermit permit{false,true,true,true,true,true,true,1.f};
+    if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("candidate disable");
+    read("copyback-off");
+    permit.enabled=true;
+    if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Submitted)throw std::runtime_error("candidate submit");
+    read("copyback-on");
+    if(!preview.Retire()||preview.Failed())throw std::runtime_error("candidate retire");
+    upload();permit.sdrCodeVerified=false;permit.scrgbCodeVerified=true;
+    if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("candidate wrong encoding");
+    read("copyback-denied");
+  }
+  std::cout<<"candidate_rgba8_copyback_cases=4 explicit_opt_in=1\n";
+ }
+#endif
  void runCandidate(const std::vector<float>& weights,const std::string& dir){
   auto ci=pipeline(L"infer.hlsl",false,true);
   auto cp=pipeline(L"presentation-preview.hlsl",false,true);
@@ -742,7 +783,11 @@ int main(int argc,char** argv){try{
    std::vector<float> weights(375);std::ifstream in(argv[2],std::ios::binary);
    in.read(reinterpret_cast<char*>(weights.data()),1500);
    if(!in||in.peek()!=EOF)throw std::runtime_error("candidate weight size");
-   Test t;t.runCandidate(weights,argv[3]);return 0;
+   Test t;t.runCandidate(weights,argv[3]);
+#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
+   t.runCandidateCopyback(argv[3]);
+#endif
+   return 0;
  }
  if(argc!=3)throw std::runtime_error("usage: dispatch.exe model.bin output-dir");
  std::vector<float> weights(375);std::ifstream in(argv[1],std::ios::binary);in.read((char*)weights.data(),1500);if(!in||in.peek()!=EOF)throw std::runtime_error("weight size");
