@@ -58,6 +58,9 @@ def package(root,dll,dest):
               "experiment_commit":git(HERE,"rev-parse","HEAD").decode().strip(),
               "dll_sha256":digest(target),"source_sha256":digest(source),
               "source_entries":len(paths),"device_tested":False,"installation_approved":False}
+    axial=root/"OptiScaler/inputs/realism-kernel/embedded-axial-candidate.h"
+    if axial.is_file():
+        manifest["axial_sdr_candidate"]={"embedded_header_sha256":digest(axial),"model_sha256":"09e403fb1362bf742f32ce96c5d960626c03760789fd18a9afa54f40d2e3ef38","default_enabled":False,"explicit_flag":"DECKBILD_REALISM_AXIAL_SDR","hdr_supported":False}
     (dest/"candidate.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
     (dest/"README.txt").write_text(
         "Experimental CI artifact, not an approved installer. Do not replace a working DLL. "

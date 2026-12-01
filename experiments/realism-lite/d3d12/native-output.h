@@ -11,11 +11,11 @@ class NativeOutput {
     ID3D12CommandQueue* queue_=nullptr;
     bool sdr_=false,scrgb_=false,pq_=false,stopped_=false;
     std::unique_ptr<PresentationQueue> output_;
-    bool measureGpu_=false;
+    bool measureGpu_=false,axialCandidate_=false;
     UINT64 timingSerial_=0;
     double timingMs_=0;
 public:
-    explicit NativeOutput(bool measureGpu=false):measureGpu_(measureGpu){}
+    explicit NativeOutput(bool measureGpu=false,bool axialCandidate=false):measureGpu_(measureGpu),axialCandidate_(axialCandidate){}
     bool LastGpuTime(UINT64& serial,double& ms)const noexcept {
         if(!timingSerial_)return false;serial=timingSerial_;ms=timingMs_;return true;
     }
@@ -60,7 +60,7 @@ public:
         Retire();
         if(!explicitlyAuthorized||!originalQueueVerified||stopped_||!sc||!queue||
            (flags&~DXGI_PRESENT_ALLOW_TEARING)||colorOwner_!=sc||
-           (hdrScRGBAuthorized&&hdrPQAuthorized)||
+           (hdrScRGBAuthorized&&hdrPQAuthorized)||(axialCandidate_&&(hdrScRGBAuthorized||hdrPQAuthorized))||
            (hdrPQAuthorized?!pq_:hdrScRGBAuthorized?!scrgb_:!sdr_))
             return PresentationResult::Bypass;
         if(owner_&&(owner_!=sc||queue_!=queue)){stopped_=true;return PresentationResult::Bypass;}
@@ -84,7 +84,7 @@ public:
         if(!sameDevice)return PresentationResult::Bypass;
         try {
             if(!output_){
-                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_);
+                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_,axialCandidate_);
                 owner_=sc;queue_=queue;
             }
             // Native host has no FG hooks. The caller separately attests

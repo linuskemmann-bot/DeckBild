@@ -37,7 +37,13 @@ void CheckKernel(ID3D12Device* device,Log log) noexcept {
 // Experimental visible color-only preview. Explicit launch opt-in means
 // SDR, external FG OFF, acceptance of possible HUD color changes. This is
 // NOT a verified pre-UI scene or the complete Realism model.
+inline bool AxialRequested() noexcept {
+    char f[8]{};return GetEnvironmentVariableA("DECKBILD_REALISM_AXIAL_SDR",f,8)==1&&f[0]=='1';
+}
 inline bool PreviewOptIn() noexcept {
+#ifndef REALISM_INCLUDE_AXIAL_CANDIDATE
+    if(AxialRequested())return false;
+#endif
     char f[8]={};
     return RealismInput::Enabled()&&GetEnvironmentVariableA("DECKBILD_REALISM_PREVIEW_SDR",f,8)==1&&f[0]=='1';
 }
@@ -105,7 +111,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
     if(!realism::ShadowRecord::Supported(buffer->GetDesc()))return;
     try{
         if(!p.output){
-            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),false,false,MeasureGpu());
+            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),false,false,MeasureGpu(),AxialRequested());
             p.owner=sc;p.queue=queue;
         }
         // DXGI requires PRESENT at this actual ordinary Present boundary.
@@ -129,7 +135,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
         }
         if(result==realism::PresentationResult::Submitted){
             ++p.submitted;
-            if(p.submitted==1)log("preview=submitted color_only=1 strength=1 SDR=1");
+            if(p.submitted==1)log(AxialRequested()?"preview=submitted model=axial_sdr color_only=1 strength=1 SDR=1":"preview=submitted color_only=1 strength=1 SDR=1");
         }else if(result==realism::PresentationResult::Busy){
             ++p.busy;
             // Avoid repeated corrected/uncorrected flicker. A busy frame

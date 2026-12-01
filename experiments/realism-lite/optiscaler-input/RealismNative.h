@@ -28,18 +28,27 @@ inline bool ExactFlag(const char* name) noexcept {
     char f[8]{};
     return GetEnvironmentVariableA(name,f,8)==1&&f[0]=='1';
 }
+inline bool AxialRequested() noexcept {return ExactFlag("DECKBILD_REALISM_AXIAL_SDR");}
+inline bool AxialAvailable() noexcept {
+#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
+    return true;
+#else
+    return false;
+#endif
+}
 inline bool AutoColorRequested() noexcept {
     return Active()&&ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR")&&
            !ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR");
 }
 inline bool OutputRequested() noexcept {
     // Mutually exclusive modes; ambiguous launch flags fail closed.
+    if(AxialRequested()&&(!AxialAvailable()||!ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR")||ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR")))return false;
     return Active()&&(ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR")!=
                      ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR"));
 }
 inline std::recursive_mutex& Gate(){static auto* lock=new std::recursive_mutex;return *lock;}
 inline bool MeasureGpu() noexcept {static const bool enabled=ExactFlag("DECKBILD_REALISM_GPU_TIMING");return enabled;}
-inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu());return *output;}
+inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu(),AxialRequested());return *output;}
 inline bool BeforeTransition(IDXGISwapChain* sc) noexcept {
     return !OutputRequested()||Output().Transition(sc);
 }
@@ -68,7 +77,7 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
     }
     if(!logged&&result!=realism::PresentationResult::Bypass){
         logged=true;
-        try{log(result==realism::PresentationResult::Submitted?"native_preview=submitted color_only=1":"native_preview=stopped");}catch(...){}
+        try{log(result==realism::PresentationResult::Submitted?(AxialRequested()?"native_preview=submitted model=axial_sdr color_only=1":"native_preview=submitted color_only=1"):"native_preview=stopped");}catch(...){}
     }
 }
 inline void StopObservation() noexcept {stopped=true;}

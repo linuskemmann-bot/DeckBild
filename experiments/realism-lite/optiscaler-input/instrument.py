@@ -303,6 +303,8 @@ if __name__=='__main__':
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
     kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h','native-output.h')}
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
+    axial=source/'build/embedded-axial-candidate.h'
+    if axial.is_file():kernel_files[axial.name]=axial.read_bytes()
     kernel.mkdir()
     for name,data in kernel_files.items():(kernel/name).write_bytes(data)
     for path in (header,host,src.with_name('RealismNative.h'),src.with_name('RealismFGObserve.h')):

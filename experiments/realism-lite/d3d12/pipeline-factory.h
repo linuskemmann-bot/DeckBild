@@ -1,6 +1,10 @@
 #pragma once
 #include "frame-runtime.h"
 #include "embedded-kernel.h"
+// Header is produced only by the separately pinned candidate build.
+#if __has_include("embedded-axial-candidate.h") && !defined(REALISM_INCLUDE_AXIAL_CANDIDATE)
+#define REALISM_INCLUDE_AXIAL_CANDIDATE 1
+#endif
 #ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
 #include "embedded-axial-candidate.h"
 #endif
