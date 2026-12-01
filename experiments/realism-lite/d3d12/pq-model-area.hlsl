@@ -14,18 +14,19 @@ void main(uint3 id : SV_DispatchThreadID){
         lowColor[p]=float4(-1,-1,-1,0);return;
     }
 #ifndef REALISM_DISABLE_AREA_FAST
-    // Exact 4x4 box, same row-major accumulation, no integer division or
-    // overlap calculation per texel. Keep invalid-sample rejection unchanged.
+    // Exact 4x4 box, retain legacy floating-point weight and accumulation.
+    // Remove integer division/overlap only; do not normalize early.
     [branch] if(all(full==size*4)){
-        float3 total=0;
+        float3 total=0;float mass=0;
+        float weight=float(size.x)*float(size.y);
         uint2 origin=p*4;
-        [unroll] for(uint y=0;y<4;y++)[unroll] for(uint x=0;x<4;x++){
+        [loop] for(uint y=0;y<4;y++)[loop] for(uint x=0;x<4;x++){
             uint2 q=origin+uint2(x,y);
             float3 c;
             [branch] if(!pqPrepare(sourceColor.Load(int3(q,0)).rgb,c)){lowColor[p]=float4(-1,-1,-1,0);return;}
-            total+=c;
+            total+=c*weight;mass+=weight;
         }
-        lowColor[p]=float4(total*(1.0/16.0),1);return;
+        lowColor[p]=float4(total/mass,1);return;
     }
 #endif
     uint2 lo=p*full,hi=(p+1)*full,begin=lo/size,end=(hi+size-1)/size;

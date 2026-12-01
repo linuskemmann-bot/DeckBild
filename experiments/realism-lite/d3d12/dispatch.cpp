@@ -526,7 +526,7 @@ struct Test{
       static_cast<char*>(pa)+ra.fp.Offset+UINT64(y)*ra.fp.Footprint.RowPitch,
       static_cast<char*>(pb)+rb.fp.Offset+UINT64(y)*rb.fp.Footprint.RowPitch,lw*8)==0;
     ra.buf->Unmap(0,&none);rb.buf->Unmap(0,&none);
-    if(!identical)throw std::runtime_error("area optimization not byte exact");
+    if(!identical)throw std::runtime_error("area optimization not byte exact: mode="+std::to_string(mode)+" odd="+std::to_string(odd)+" invalid="+std::to_string(invalid));
     ++tested;
    }
   }
