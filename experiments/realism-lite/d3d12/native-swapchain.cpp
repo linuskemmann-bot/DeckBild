@@ -139,7 +139,9 @@ int main(){try{
        native.Present(sc.Get(),queue.Get(),0,true,false)!=realism::PresentationResult::Bypass||
        native.Present(sc.Get(),queue.Get(),DXGI_PRESENT_TEST,true,true)!=realism::PresentationResult::Bypass)
        throw std::runtime_error("native permission accepted");
-    result=native.Present(sc.Get(),queue.Get(),0,true,true);
+    if(native.PresentAuto(sc.Get(),queue.Get(),0,false,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("auto-color missing consent");
+    result=native.PresentAuto(sc.Get(),queue.Get(),0,true,true);
   } else result=preview->Submit(bb.Get(),permit);
   bool busyOK=true;
   if(gate){
@@ -230,7 +232,7 @@ int main(){try{
      const float clear[]={.375f,.625f,1.25f,.5f};list->ClearRenderTargetView(handle,clear,0,nullptr);
      barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);
      OK(list->Close());ID3D12CommandList* clearLists[]={list.Get()};queue->ExecuteCommandLists(1,clearLists);wait();
-     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,true)!=realism::PresentationResult::Submitted)
+     if(hdr.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Submitted)
        throw std::runtime_error("authorized scRGB submission failed");
      wait();if(!hdr.Retire())throw std::runtime_error("HDR retirement");
      OK(sc->Present(0,0));wait();
@@ -284,7 +286,7 @@ int main(){try{
      const float clear[]={.49f,.53f,.60f,1.f};list->ClearRenderTargetView(handle,clear,0,nullptr);
      barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);
      OK(list->Close());ID3D12CommandList* clearLists[]={list.Get()};queue->ExecuteCommandLists(1,clearLists);wait();
-     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,true)!=realism::PresentationResult::Submitted)
+     if(hdr.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Submitted)
        throw std::runtime_error("authorized PQ submission failed");
      wait();if(!hdr.Retire())throw std::runtime_error("HDR retirement");
      OK(sc->Present(0,0));wait();

@@ -42,6 +42,11 @@ public:
         }while(true);
     }
     bool Stopped()const noexcept{return stopped_;}
+    // Explicit auto-color consent, never infer encoding from format or HDR toggle.
+    PresentationResult PresentAuto(IDXGISwapChain* sc,ID3D12CommandQueue* queue,UINT flags,
+        bool autoColorAuthorized,bool originalQueueVerified) noexcept {
+        return Present(sc,queue,flags,autoColorAuthorized,originalQueueVerified,scrgb_,pq_);
+    }
     PresentationResult Present(IDXGISwapChain* sc,ID3D12CommandQueue* queue,
         UINT flags,bool explicitlyAuthorized,bool originalQueueVerified,bool hdrScRGBAuthorized=false,bool hdrPQAuthorized=false) noexcept {
         Retire();

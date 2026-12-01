@@ -23,9 +23,18 @@ inline bool Requested() noexcept {
 }
 inline bool Active() noexcept {return active;}
 // No visible changes for the original diagnostic-only mode.
-inline bool OutputRequested() noexcept {
+inline bool ExactFlag(const char* name) noexcept {
     char f[8]{};
-    return Active()&&GetEnvironmentVariableA("DECKBILD_REALISM_NATIVE_PREVIEW_SDR",f,8)==1&&f[0]=='1';
+    return GetEnvironmentVariableA(name,f,8)==1&&f[0]=='1';
+}
+inline bool AutoColorRequested() noexcept {
+    return Active()&&ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR")&&
+           !ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR");
+}
+inline bool OutputRequested() noexcept {
+    // Mutually exclusive modes; ambiguous launch flags fail closed.
+    return Active()&&(ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR")!=
+                     ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR"));
 }
 inline std::recursive_mutex& Gate(){static auto* lock=new std::recursive_mutex;return *lock;}
 inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput;return *output;}
@@ -38,7 +47,8 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
     if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue))))return;
     static bool logged=false;
-    const auto result=Output().Present(sc,queue.Get(),flags,true,originalOwner);
+    const auto result=AutoColorRequested()?Output().PresentAuto(sc,queue.Get(),flags,true,originalOwner):
+        Output().Present(sc,queue.Get(),flags,true,originalOwner);
     if(!logged&&result!=realism::PresentationResult::Bypass){
         logged=true;
         try{log(result==realism::PresentationResult::Submitted?"native_preview=submitted color_only=1":"native_preview=stopped");}catch(...){}

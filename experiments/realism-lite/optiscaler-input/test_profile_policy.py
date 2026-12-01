@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from profile_policy import select,environment,FLAGS,NATIVE_FLAGS,native_profile
+from profile_policy import select,environment,FLAGS,NATIVE_FLAGS,NATIVE_AUTO_FLAGS,native_profile
 class ProfileTests(unittest.TestCase):
     def setUp(self):
         self.stable=SimpleNamespace(id="stable-0.9.5",family="0.9",channel="stable")
@@ -46,6 +46,12 @@ class ProfileTests(unittest.TestCase):
         for key,value in cases.items():
             with self.subTest(key=key),self.assertRaises(ValueError):self.native(**{key:value})
         with self.assertRaises(ValueError):self.native(native_host_verified="true")
+    def test_auto_color_not_in_existing_profile(self):
+        base={**dict.fromkeys(NATIVE_AUTO_FLAGS,"1"),"OTHER":"keep"}
+        self.assertEqual(environment(base),{"OTHER":"keep"})
+        _,env=self.native(base=base)
+        self.assertEqual(env,{"OTHER":"keep",**dict.fromkeys(NATIVE_FLAGS,"1")})
+        self.assertTrue(all(k not in environment(base,preview=True) for k in NATIVE_AUTO_FLAGS))
     def test_native_planning_does_not_mutate_input(self):
         base={"OTHER":"keep",NATIVE_FLAGS[0]:"old"}
         self.native(base=base)
