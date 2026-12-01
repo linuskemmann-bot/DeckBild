@@ -1,0 +1,19 @@
+name: Realism neutral frame contract v1
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['experiments/realism-lite/architecture/**','.github/workflows/realism-neutral-contract.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          cd experiments/realism-lite/architecture
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address frame-contract-test.cpp -o /tmp/frame-contract-test
+          /tmp/frame-contract-test
