@@ -156,7 +156,11 @@ int main(){try{
     UINT64 pendingSerial=0;double pendingMs=0;
     busyOK=!preview->LastGpuTime(pendingSerial,pendingMs)&&preview->Pending()&&!preview->Retire()&&
       preview->Submit(bb.Get(),permit)==realism::PresentationResult::Busy;
+    const auto evidence=preview->Evidence();
+    const bool receiptOK=evidence.submitted==1&&evidence.retired==0&&evidence.timing==0&&
+        evidence.pending&&evidence.signaled&&evidence.retained&&!evidence.faulted&&!evidence.deviceLost;
     OK(gate->Signal(1));
+    if(!receiptOK)throw std::runtime_error("invalid pending fence receipt");
   }
   if(!busyOK)throw std::runtime_error("busy slot reused");
   if(result!=(mode==2?realism::PresentationResult::Submitted:realism::PresentationResult::Bypass))
@@ -167,6 +171,11 @@ int main(){try{
   OK(readList->Close());ID3D12CommandList* readLists[]={readList.Get()};queue->ExecuteCommandLists(1,readLists);wait();
   if(!preview->Retire()||preview->Pending()||preview->Failed()||!native.Retire())throw std::runtime_error("preview retirement failed");
   if(gate){
+    const auto evidence=preview->Evidence();
+    if(evidence.submitted!=1||evidence.retired!=1||evidence.pending||evidence.retained||
+       !evidence.signaled||evidence.faulted||evidence.deviceLost)throw std::runtime_error("invalid completed fence receipt");
+    if(preview->TimingAvailable()&&evidence.timing!=evidence.retired)throw std::runtime_error("timestamp receipt mismatch");
+    std::cout<<"single_slot_fence_receipt_verified=1\n";
     UINT64 sampleSerial=0;double sampleMs=0;
     if(preview->TimingAvailable()){
       if(!preview->LastGpuTime(sampleSerial,sampleMs)||sampleSerial!=1||!std::isfinite(sampleMs)||sampleMs<0)

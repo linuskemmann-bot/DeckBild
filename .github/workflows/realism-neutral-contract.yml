@@ -21,3 +21,5 @@ jobs:
           /tmp/session-guard-test
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address dxgi-observe-test.cpp -o /tmp/dxgi-observe-test
           /tmp/dxgi-observe-test
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address slot-completion-test.cpp -o /tmp/slot-completion-test
+          /tmp/slot-completion-test

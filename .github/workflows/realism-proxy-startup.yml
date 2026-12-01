@@ -2,7 +2,7 @@ name: Realism actual proxy startup smoke CI only
 on:
   push:
     branches: [experimental/realism-lite]
-    paths: ['.github/workflows/realism-proxy-startup.yml','experiments/realism-lite/optiscaler-input/proxy-startup-smoke.cpp','experiments/realism-lite/d3d12/startup-guard.h','experiments/realism-lite/optiscaler-input/RealismNative.h','experiments/realism-lite/optiscaler-input/instrument.py','experiments/realism-lite/architecture/frame-contract-v1.h','experiments/realism-lite/architecture/dxgi-observe-v1.h']
+    paths: ['.github/workflows/realism-proxy-startup.yml','experiments/realism-lite/optiscaler-input/proxy-startup-smoke.cpp','experiments/realism-lite/d3d12/startup-guard.h','experiments/realism-lite/optiscaler-input/RealismNative.h','experiments/realism-lite/optiscaler-input/instrument.py','experiments/realism-lite/architecture/frame-contract-v1.h','experiments/realism-lite/architecture/dxgi-observe-v1.h','experiments/realism-lite/d3d12/presentation-queue.h']
   workflow_dispatch:
 permissions:
   contents: read

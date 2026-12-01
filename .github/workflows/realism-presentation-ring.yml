@@ -35,7 +35,7 @@ jobs:
           set -e
           for spec in "15495050844:af91755cfb786c70ba5a6e5d7df4c02eee434c292e13300c5c9cba4043905306:candidate" "15494866960:0cb81c94479c5e71a239814783aded292a5465fa5f00bb05577d845c1e6a64c3:scenes" "15500130470:40e34abd6ed9cd66ab24261a18d9031c54b8c20dc487a87a6483898fd2821bd3:hdr"; do
             IFS=: read -r id sha name <<< "$spec"
-            curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "build/$name.zip"
+            python ../architecture/restore-pinned-artifact.py "$id" "build/$name.zip"
             echo "$sha  build/$name.zip" | sha256sum -c
           done
           python candidate-verify.py prepare build/candidate --candidate build/candidate.zip --scenes build/scenes.zip

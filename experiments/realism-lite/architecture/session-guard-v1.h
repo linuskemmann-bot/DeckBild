@@ -70,5 +70,6 @@ public:
     }
     bool Stopped() const noexcept { return stopped_; }
     bool InFlight() const noexcept { return bool(pending_); }
+    bool Matches(Ticket t) const noexcept { return pending_&&t.session==pending_.session&&t.frame==pending_.frame; }
 };
 }

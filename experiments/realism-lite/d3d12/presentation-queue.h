@@ -42,7 +42,8 @@ class PresentationQueue {
     double timingMs_=0;
     std::unique_ptr<ShadowRecord> recorder_;
     D3D12_RESOURCE_DESC format_{};
-    UINT64 serial_=0;
+    UINT64 serial_=0,retiredSerial_=0;
+    bool deviceLost_=false;
     bool pending_=false,signaled_=false,failed_=false,scrgb_=false,pq_=false;
     // Optional diagnostic: unsupported timestamps never disable rendering.
     void PrepareTiming() noexcept {
@@ -97,14 +98,26 @@ public:
     bool Retire() noexcept{
         if(!pending_)return true;
         if(FAILED(device_->GetDeviceRemovedReason())){
-            failed_=true;pending_=false;retained_.Reset();return true;
+            deviceLost_=true;failed_=true;pending_=false;retained_.Reset();return true;
         }
         if(!signaled_)signaled_=SUCCEEDED(queue_->Signal(fence_.Get(),serial_));
         auto done=fence_->GetCompletedValue();
-        if(!signaled_||done==UINT64_MAX||done<serial_)return false;
+        if(done==UINT64_MAX){deviceLost_=true;return false;}
+        if(!signaled_||done<serial_)return false;
         ReadTiming();
         if(!recorder_->RecycleAfterCompletion(fence_.Get(),serial_))failed_=true;
-        pending_=false;retained_.Reset();return true;
+        retiredSerial_=serial_;pending_=false;retained_.Reset();return true;
+    }
+    // Scalar receipt for this live slot only; not a transferable GPU handle.
+    // Read under the same serialized owner as Submit/Retire, after polling Retire.
+    struct Receipt {
+        const void* slot=nullptr;
+        UINT64 submitted=0,retired=0,timing=0;
+        double gpuMs=0;
+        bool pending=false,signaled=false,retained=false,faulted=false,deviceLost=false;
+    };
+    Receipt Evidence()const noexcept{
+        return {this,serial_,retiredSerial_,timingSerial_,timingMs_,pending_,signaled_,bool(retained_),failed_,deviceLost_};
     }
     bool Failed()const noexcept{return failed_;}
     bool Pending()const noexcept{return pending_;}
