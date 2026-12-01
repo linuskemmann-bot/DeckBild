@@ -111,7 +111,7 @@ def instrument_native_startup(src):
             CheckWorkingMode();
             RealismNative::active = State::Instance().workingMode == WorkingMode::Dxgi &&
                                     DxgiProxy::Module() != nullptr;
-            LOG_INFO("DeckBild Realism native probe: {}", RealismNative::active ? "DXGI-only" : "bypass");
+            LOG_INFO("DeckBild Realism native probe: {} stage={}", RealismNative::active ? "DXGI-only" : "bypass", static_cast<int>(RealismNative::NativeStage()));
             break;
         }
 
@@ -125,7 +125,7 @@ def instrument_native_exports(src):
 template<class T>
 static HRESULT NativeFactoryResult(HRESULT result, REFIID riid, T** ppFactory)
 {
-    if (!RealismNative::Active() || FAILED(result) || !ppFactory || !*ppFactory)
+    if (!RealismNative::WrapRequested() || FAILED(result) || !ppFactory || !*ppFactory)
         return result;
     if (riid != __uuidof(IDXGIFactory) && riid != __uuidof(IDXGIFactory1) &&
         riid != __uuidof(IDXGIFactory2) && riid != __uuidof(IDXGIFactory3) &&
@@ -249,6 +249,12 @@ def instrument_native_present(src):
         return remaining;
     }''')]
     for marker,code in entries:src=native_entry(src,marker,code)
+    # Retain the queue for the entire wrapper lifetime, including resize and
+    # final release. Never apply this change to regular OptiScaler wrappers.
+    src=replace_once(src,'    _device2 = _device;',
+        '    _device2 = _device;\n    if (RealismNative::WrapRequested() && _device) _device->AddRef();')
+    src=replace_once(src,'WrappedIDXGISwapChain4::~WrappedIDXGISwapChain4() {}',
+        'WrappedIDXGISwapChain4::~WrappedIDXGISwapChain4() { if (RealismNative::WrapRequested() && _device) _device->Release(); }')
     return src
 
 def instrument_xefg_observation(src):

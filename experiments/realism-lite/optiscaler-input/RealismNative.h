@@ -23,6 +23,25 @@ inline bool Requested() noexcept {
            lstrcmpA(app,"292030")==0;
 }
 inline bool Active() noexcept {return active;}
+enum class Stage { Proxy, Observe, Effect };
+// Exact executable basename; a Steam AppID alone also identifies launchers.
+// Fail closed for truncated paths, unknown stages and launch-option mistakes.
+inline Stage RequestedStage() noexcept {
+    wchar_t exe[32768]{};
+    const DWORD len=GetModuleFileNameW(nullptr,exe,32768);
+    if(!len||len>=32768)return Stage::Proxy;
+    const wchar_t* name=exe;
+    for(DWORD j=0;j<len;j++)if(exe[j]==L'\\\\'||exe[j]==L'/')name=exe+j+1;
+    if(lstrcmpiW(name,L"witcher3.exe")!=0)return Stage::Proxy;
+    char stage[16]{};
+    const DWORD size=GetEnvironmentVariableA("DECKBILD_REALISM_NATIVE_STAGE",stage,16);
+    if(!size||size>=16)return Stage::Proxy;
+    if(lstrcmpA(stage,"observe")==0)return Stage::Observe;
+    if(lstrcmpA(stage,"effect")==0)return Stage::Effect;
+    return Stage::Proxy;
+}
+inline Stage NativeStage() noexcept {static const Stage stage=RequestedStage();return stage;}
+inline bool WrapRequested() noexcept {return Active()&&NativeStage()!=Stage::Proxy;}
 // No visible changes for the original diagnostic-only mode.
 inline bool ExactFlag(const char* name) noexcept {
     char f[8]{};
@@ -43,6 +62,7 @@ inline bool AutoColorRequested() noexcept {
            !ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR");
 }
 inline bool OutputRequested() noexcept {
+    if(!WrapRequested()||NativeStage()!=Stage::Effect)return false;
     // Mutually exclusive modes; ambiguous launch flags fail closed.
     if(DualRequested()&&(!DualAvailable()||AxialRequested()||!AutoColorRequested()||ExactFlag("DECKBILD_REALISM_PREVIEW_SDR")))return false;
     if(AxialRequested()&&(!AxialAvailable()||!ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_SDR")||ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR")))return false;
@@ -92,7 +112,7 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
 inline void StopObservation() noexcept {stopped=true;}
 template<class Log>
 void Observe(IDXGISwapChain* sc,IUnknown* creationQueue,UINT flags,Log log) noexcept {
-    if(!Active()||stopped||observed||!sc||!creationQueue||(flags&DXGI_PRESENT_TEST))return;
+    if(!WrapRequested()||stopped||observed||!sc||!creationQueue||(flags&DXGI_PRESENT_TEST))return;
     using Microsoft::WRL::ComPtr;
     ComPtr<ID3D12CommandQueue> queue;
     if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue)))||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return;
