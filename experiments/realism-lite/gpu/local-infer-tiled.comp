@@ -1,0 +1,47 @@
+#version 450
+// DeckBild original SDR residual model: opt-in 8x8 shared-tile candidate.
+// Same weights, precision and arithmetic order; no vendor matrix instructions.
+// Layout matches teacher/student-v054.json (375 flat scalars).
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D lowColor;
+layout(std430,set=0,binding=1) readonly buffer Model { float w[]; };
+layout(rgba16f,set=0,binding=2) uniform writeonly image2D residual;
+layout(push_constant) uniform Settings { uint enabled; uint sdrConfirmed; } settings;
+shared vec3 tile[100];
+bool finite3(vec3 x){return !any(isnan(x))&&!any(isinf(x));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy), size=imageSize(residual);
+    // Uniform rejection precedes the barrier. Out-of-range lanes MUST join
+    // cooperative loading before returning; odd and tiny images are valid.
+    if(settings.enabled==0u||settings.sdrConfirmed!=1u||any(notEqual(size,textureSize(lowColor,0)))||w.length()!=375){
+        if(all(lessThan(p,size)))imageStore(residual,p,vec4(0));return;
+    }
+    ivec2 origin=ivec2(gl_WorkGroupID.xy)*8-1;
+    for(uint i=gl_LocalInvocationIndex;i<100u;i+=64u){
+        ivec2 q=origin+ivec2(int(i%10u),int(i/10u));
+        tile[i]=texelFetch(lowColor,clamp(q,ivec2(0),size-1),0).rgb;
+    }
+    barrier();
+    if(any(greaterThanEqual(p,size)))return;
+    vec3 neighborhood[9];
+    int k=0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        ivec2 q=ivec2(gl_LocalInvocationID.xy)+ivec2(x+1,y+1);
+        vec3 c=tile[q.y*10+q.x];
+        if(!finite3(c)||any(lessThan(c,vec3(0)))||any(greaterThan(c,vec3(1)))){
+            imageStore(residual,p,vec4(0));return;
+        }
+        neighborhood[k++]=c-0.5;
+    }
+    vec3 delta=vec3(w[372],w[373],w[374]);
+    for(int j=0;j<12;j++){
+        float a=w[324+j];
+        for(int i=0;i<9;i++){
+            int b=j*27+i*3;
+            a+=dot(neighborhood[i],vec3(w[b],w[b+1],w[b+2]));
+        }
+        a=max(a,0.0);
+        delta+=a*vec3(w[336+j],w[348+j],w[360+j]);
+    }
+    imageStore(residual,p,finite3(delta)?vec4(clamp(delta,vec3(-0.15),vec3(0.15)),1):vec4(0));
+}

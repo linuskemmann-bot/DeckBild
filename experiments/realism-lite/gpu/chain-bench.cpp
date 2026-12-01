@@ -17,7 +17,7 @@ int main(int argc,char** argv){try{
  auto low=stage(LW,LH),raw=stage(LW,LH),out=stage(W,H);std::array<Image,2> hist{stage(LW,LH),stage(LW,LH)};
  std::vector<uint16_t> empty(N*4,0);auto eb=c.buffer(N*8,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,empty.data());
  auto S=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,I=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,B=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
- auto down=c.pipeline(build+"/downsample.spv",{S,I},12),infer=c.pipeline(build+"/local-infer.spv",{S,B,I},8);
+ auto down=c.pipeline(build+"/downsample.spv",{S,I},12),infer=c.pipeline(build+(std::getenv("DECKBILD_TILED_INFER")?"/local-infer-tiled.spv":"/local-infer.spv"),{S,B,I},8);
  c.bindImage(down,0,full);c.bindImage(down,1,low,true);c.bindImage(infer,0,low);c.bindBuffer(infer,1,wb);c.bindImage(infer,2,raw,true);
  std::array<Pipe,2> temporal,comp;
  for(int k=0;k<2;k++){temporal[k]=c.pipeline(build+"/temporal-image.spv",{S,S,S,S,I},16);comp[k]=c.pipeline(build+"/hybrid-composite.spv",{S,S,S,S,I},16);
