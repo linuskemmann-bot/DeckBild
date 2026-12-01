@@ -46,7 +46,7 @@ int main(int argc,char** argv){try{
  uint32_t on=mode==1?0u:1u,settings[]={on,1};
  if(!local){c.dispatch(coarse,settings,8,a);sampled(a);sampled(b);}
  c.dispatch(infer,settings,8,raw);sampled(raw);
- struct Settings{uint32_t on,sdr,mode;float strength;};Settings cs{on,1,2,1.0f};
+ struct Settings{uint32_t on,sdr,mode;float strength;};Settings cs{on,1,std::getenv("DECKBILD_RGB_TEXTURE_GUARD")?3u:2u,1.0f};
  c.dispatch(comp,&cs,16,out);
  c.barrier(raw,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT);
  c.copyout(raw,rr);

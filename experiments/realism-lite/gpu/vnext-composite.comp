@@ -16,9 +16,23 @@ void main(){
     if(any(greaterThanEqual(p,s)))return;
     if(any(greaterThanEqual(p,full))){imageStore(outputColor,p,vec4(0));return;}
     vec4 src=texelFetch(fullColor,p,0);
-    if(settings.enabled!=1u||settings.sdrConfirmed!=1u||settings.maskMode!=2u||any(notEqual(s,full))||any(notEqual(low*2,full))||any(notEqual(textureSize(residual,0),low))||any(notEqual(textureSize(validity,0),full))||!rgbOK(src.rgb)||isnan(settings.strength)||isinf(settings.strength)||!validAt(p,full)){imageStore(outputColor,p,src);return;}
-    int n=0;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)if(validAt(p+ivec2(x,y),full))n++;
-    float gate=clamp((float(n)-4.)/5.,0.,1.);
+    if(settings.enabled!=1u||settings.sdrConfirmed!=1u||(settings.maskMode!=2u&&settings.maskMode!=3u)||any(notEqual(s,full))||any(notEqual(low*2,full))||any(notEqual(textureSize(residual,0),low))||any(notEqual(textureSize(validity,0),full))||!rgbOK(src.rgb)||isnan(settings.strength)||isinf(settings.strength)||(settings.maskMode==2u&&!validAt(p,full))){imageStore(outputColor,p,src);return;}
+    int n=9;
+    float gate=1.;
+    if(settings.maskMode==2u){
+        n=0;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)if(validAt(p+ivec2(x,y),full))n++;
+        gate=clamp((float(n)-4.)/5.,0.,1.);
+    }else{
+        // RGB-only confidence, no reads of the supplied geometry mask.
+        float local=0.;
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            vec3 c=texelFetch(fullColor,clamp(p+ivec2(x,y),ivec2(0),full-1),0).rgb;
+            if(!rgbOK(c)){imageStore(outputColor,p,src);return;}
+            vec3 d=abs(c-src.rgb);local=max(local,max(d.r,max(d.g,d.b)));
+        }
+        gate=clamp((local-.004)/.024,0.,1.)*clamp((.38-local)/.18,0.,1.);
+    }
+    if(gate==0.){imageStore(outputColor,p,src);return;}
     vec2 uv=(vec2(p)+.5)*.5-.5;ivec2 base=ivec2(floor(uv));vec2 f=fract(uv);
     vec3 bilColor=vec3(0);vec4 bil=vec4(0),guided=vec4(0);float total=0;
     for(int y=0;y<2;y++)for(int x=0;x<2;x++){
