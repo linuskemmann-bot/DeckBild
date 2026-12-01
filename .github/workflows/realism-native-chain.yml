@@ -2,7 +2,7 @@ name: Realism integrated native-frame chain
 on:
   push:
     branches: [experimental/realism-lite]
-    paths: ['.github/workflows/realism-native-chain.yml','experiments/realism-lite/gpu/native-chain*']
+    paths: ['.github/workflows/realism-native-chain.yml','experiments/realism-lite/gpu/native-chain*','experiments/realism-lite/architecture/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,4 +37,5 @@ jobs:
           VK_ICD_FILENAMES="$ICD" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation build/native-chain build build/fixture 2>&1 | tee build/native.log
           if grep -Ei 'validation error|VUID-|UNASSIGNED-' build/native.log; then exit 1; fi
           grep -Fx 'native_chain_frames_dispatched=2' build/native.log
+          grep -Fx 'vulkan_session_guard_fixture_verified=2' build/native.log
           python native-chain-verify.py build/fixture build/model-v054.bin
