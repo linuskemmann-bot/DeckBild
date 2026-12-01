@@ -39,7 +39,7 @@ public:
     ID3D12Resource* Take(ID3D12GraphicsCommandList* list,ID3D12Resource* source,
                          ID3D12Resource* mask,ID3D12CommandQueue* queue,
                          const FGFrameEvidence& e){
-        if(!recorded_||taken_||list!=list_||source!=source_||mask!=mask_||
+        if(!recorded_||taken_||!gate_.IsCurrent(e)||list!=list_||source!=source_||mask!=mask_||
            e.kind!=FrameKind::Native||e.provider!=evidence_.provider||
            e.epoch!=evidence_.epoch||e.frame!=evidence_.frame||
            e.context!=evidence_.context||e.resource!=evidence_.resource||

@@ -181,16 +181,22 @@ struct Test{
     realism::FGFrameEvidence e{provider,realism::FrameKind::Native,1,0,1,sourceToken,queueToken,true,true,true,true,true,true,true,true};
     realism::FGSceneHandoff fg(fgGate,*slot);
     auto wrong=e;wrong.kind=realism::FrameKind::Generated;
-    if(fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),wrong)||
-       fg.Record(cmd.Get(),mask.Get(),src.Get(),queue.Get(),e)||
+    if(fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),wrong,contract)||
+       fg.Record(cmd.Get(),mask.Get(),src.Get(),queue.Get(),e,contract)||
        fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))
        throw std::runtime_error("invalid FG input accepted");
-    if(!fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))throw std::runtime_error("native FG slot reuse");
+    if(!fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e,contract))throw std::runtime_error("native FG slot reuse");
     wrong=e;wrong.frame++;
     if(fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),wrong)||
        fg.Take(nullptr,src.Get(),mask.Get(),queue.Get(),e)||
        fg.Take(cmd.Get(),src.Get(),src.Get(),queue.Get(),e))
        throw std::runtime_error("wrong FG consumer accepted");
+    wrong=e;wrong.hudSeparated=false;
+    if(fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),wrong))
+        throw std::runtime_error("FG consumer lost HUD evidence");
+    wrong=e;wrong.orderVerified=false;
+    if(fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),wrong))
+        throw std::runtime_error("FG consumer lost ordering evidence");
     auto* selected=fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e);
     if(!selected||selected!=slot->Output()||selected==src.Get()||
        fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))
@@ -252,7 +258,7 @@ struct Test{
 #ifdef REALISM_NATIVE_ONLY
     if(!fg.MarkSubmitted(fence.Get(),signal)||!slot->Ready()||
        fg.Take(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e)||
-       fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e))
+       fg.Record(cmd.Get(),src.Get(),mask.Get(),queue.Get(),e,contract))
        throw std::runtime_error("FG retirement or duplicate frame");
     if(slot->CorrectedFor(cmd.Get(),src.Get()))throw std::runtime_error("submitted native result reused");
     std::cout<<"fg_scene_handoff_verified=1 synthetic_consumer=1\n";

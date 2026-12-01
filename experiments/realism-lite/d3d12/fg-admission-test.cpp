@@ -22,11 +22,16 @@ int main(){
    &FGFrameEvidence::hudSeparated,&FGFrameEvidence::encodingVerified,&FGFrameEvidence::coherentFGInputs};
  for(auto flag:flags){q=e;q.*flag=false;require(!gate.Admit(q));}
  require(gate.Admit(e));require(!gate.Admit(e)); // frame zero legal once
+ require(gate.IsCurrent(e));
+ q=e;q.resource++;require(!gate.IsCurrent(q));
+ q=e;q.hudSeparated=false;require(!gate.IsCurrent(q));
  e.frame=3;require(gate.Admit(e));
  q=e;q.frame=2;require(!gate.Admit(q));
  q=e;q.resource=21;require(!gate.Admit(q));
+ auto old=e;
  e.frame=4;e.resource=21;require(gate.Admit(e));
- gate.Stop();e.frame=5;require(!gate.Admit(e));
+ require(!gate.IsCurrent(old)&&gate.IsCurrent(e));
+ gate.Stop();require(!gate.IsCurrent(e));e.frame=5;require(!gate.Admit(e));
  require(!gate.Begin(1,FGProvider::XeFG,10,30,true));
  require(!gate.Begin(2,FGProvider::FSRFG,11,31,false));
  require(gate.Begin(2,FGProvider::FSRFG,11,31,true));
