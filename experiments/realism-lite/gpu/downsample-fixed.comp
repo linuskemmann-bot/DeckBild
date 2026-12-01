@@ -1,0 +1,46 @@
+#version 450
+// Exact integer box reduction in the model's SDR code-value domain.
+// Supported factors 2 and 4; host must bypass unsupported sizes or unverified encoding.
+// Negative RGB sentinel invalidates the existing inference neighborhood (alpha also zero).
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D fullColor;
+layout(rgba16f,set=0,binding=1) uniform writeonly image2D lowColor;
+layout(push_constant) uniform Settings {uint enabled;uint sdrConfirmed;uint factor;} cfg;
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),size=imageSize(lowColor),full=textureSize(fullColor,0);
+    if(any(greaterThanEqual(p,size)))return;
+    if(cfg.enabled!=1u||cfg.sdrConfirmed!=1u||(cfg.factor!=2u&&cfg.factor!=4u)||any(notEqual(full,size*int(cfg.factor)))){
+        imageStore(lowColor,p,vec4(-1,-1,-1,0));return;
+    }
+    // Fixed offsets, same row-major accumulation and invalid sentinel.
+    // No early per-texel branch; invalid input never reaches model output.
+    precise vec3 sum=vec3(0);
+    bool valid=true;
+    ivec2 origin=p*int(cfg.factor);
+#define ACC(X,Y) { vec3 c=texelFetch(fullColor,origin+ivec2(X,Y),0).rgb; bool ok=!(any(isnan(c))||any(isinf(c))||any(lessThan(c,vec3(0)))||any(greaterThan(c,vec3(1)))); valid=valid&&ok; sum+=ok?c:vec3(0); }
+    if(cfg.factor==2u){
+        ACC(0,0)
+        ACC(1,0)
+        ACC(0,1)
+        ACC(1,1)
+    }else{
+        ACC(0,0)
+        ACC(1,0)
+        ACC(2,0)
+        ACC(3,0)
+        ACC(0,1)
+        ACC(1,1)
+        ACC(2,1)
+        ACC(3,1)
+        ACC(0,2)
+        ACC(1,2)
+        ACC(2,2)
+        ACC(3,2)
+        ACC(0,3)
+        ACC(1,3)
+        ACC(2,3)
+        ACC(3,3)
+    }
+#undef ACC
+    imageStore(lowColor,p,valid?vec4(sum/float(cfg.factor*cfg.factor),1):vec4(-1,-1,-1,0));
+}

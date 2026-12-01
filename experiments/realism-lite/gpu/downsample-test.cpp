@@ -14,7 +14,7 @@ int main(int argc,char** argv){try{
  auto weights=read(build+"/model-v054.bin",375);auto wb=c.buffer(1500,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,weights.data());
  auto S=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,I=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,B=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
  // Reuse two descriptor sets across serial submissions; no update while in flight.
- auto down=c.pipeline(build+"/downsample.spv",{S,I},12),infer=c.pipeline(build+"/local-infer.spv",{S,B,I},8);
+ auto down=c.pipeline(build+(std::getenv("DECKBILD_FIXED_DOWNSAMPLE")?"/downsample-fixed.spv":"/downsample.spv"),{S,I},12),infer=c.pipeline(build+"/local-infer.spv",{S,B,I},8);
  struct Case{uint32_t factor,on,sdr,lw,lh;bool broken;};
  Case cases[]={{2,1,1,8,6,false},{4,1,1,4,3,false},{3,1,1,4,3,false},{4,0,1,4,3,false},{4,1,0,4,3,false},{4,1,1,5,3,false},{2,1,1,8,6,true},{4,1,1,4,3,true}};
  for(size_t k=0;k<8;k++){
