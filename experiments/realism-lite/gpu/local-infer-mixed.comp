@@ -1,0 +1,51 @@
+#version 450
+// Independent DeckBild v054 mixed INT8/FP32 arithmetic; opt-in research.
+// 7 packed words per row (27 signed INT8 weights + zero pad), folded scales,
+// biases and unchanged FP32 RGB head. Portable scalar integer dot, NOT native DOT4.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D lowColor;
+layout(std430,set=0,binding=1) readonly buffer Model { uint w[]; };
+layout(rgba16f,set=0,binding=2) uniform writeonly image2D residual;
+layout(push_constant) uniform Settings { uint enabled; uint sdrConfirmed; } settings;
+shared ivec4 tile[100];
+int signedByte(uint a,int i){return bitfieldExtract(int(a),i*8,8);}
+float weight(int i){return uintBitsToFloat(w[i]);}
+bool finite3(vec3 x){return !any(isnan(x))&&!any(isinf(x));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy), size=imageSize(residual);
+    // Uniform rejection precedes the barrier. Out-of-range lanes MUST join
+    // cooperative loading before returning; odd and tiny images are valid.
+    if(settings.enabled==0u||settings.sdrConfirmed!=1u||any(notEqual(size,textureSize(lowColor,0)))||w.length()!=147){
+        if(all(lessThan(p,size)))imageStore(residual,p,vec4(0));return;
+    }
+    ivec2 origin=ivec2(gl_WorkGroupID.xy)*8-1;
+    for(uint i=gl_LocalInvocationIndex;i<100u;i+=64u){
+        ivec2 q=origin+ivec2(int(i%10u),int(i/10u));
+        vec3 c=texelFetch(lowColor,clamp(q,ivec2(0),size-1),0).rgb;
+        bool valid=finite3(c)&&all(greaterThanEqual(c,vec3(0)))&&all(lessThanEqual(c,vec3(1)));
+        tile[i]=valid?ivec4(ivec3(clamp(roundEven((c-0.5)*(127.0/0.5)),vec3(-127),vec3(127))),1):ivec4(0);
+    }
+    barrier();
+    if(any(greaterThanEqual(p,size)))return;
+    int neighborhood[28];
+    int k=0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        ivec2 q=ivec2(gl_LocalInvocationID.xy)+ivec2(x+1,y+1);
+        ivec4 c=tile[q.y*10+q.x];
+        if(c.a==0){imageStore(residual,p,vec4(0));return;}
+        neighborhood[k++]=c.x;neighborhood[k++]=c.y;neighborhood[k++]=c.z;
+    }
+    neighborhood[27]=0;
+    vec3 delta=vec3(weight(144),weight(145),weight(146));
+    for(int j=0;j<12;j++){
+        int acc=0;
+        for(int i=0;i<7;i++){
+            uint packed=w[j*7+i];
+            for(int b=0;b<4;b++)acc+=neighborhood[i*4+b]*signedByte(packed,b);
+        }
+        // 27*127*127 fits safely in signed int32.
+        float a=max(float(acc)*weight(84+j)+weight(96+j),0.0);
+        delta+=a*vec3(weight(108+j),weight(120+j),weight(132+j));
+    }
+    imageStore(residual,p,finite3(delta)?vec4(clamp(delta,vec3(-0.15),vec3(0.15)),1):vec4(0));
+}

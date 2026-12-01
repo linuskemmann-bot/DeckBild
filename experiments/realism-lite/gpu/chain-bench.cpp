@@ -11,13 +11,18 @@ int main(int argc,char** argv){try{
  for(uint32_t y=0;y<LH;y++)for(uint32_t x=0;x<LW;x++){size_t i=(y*LW+x)*4;float u=float(x)/(LW-1),v=float(y)/(LH-1);bool obj=(u-.5f)*(u-.5f)+(v-.5f)*(v-.5f)<.18f;g[i]=g[i+1]=z[i]=obj?2:6;g[i+2]=obj?-.5f:0;}
  auto input=[&](auto& v,uint32_t w,uint32_t h){return std::pair{c.image(w,h,VK_FORMAT_R32G32B32A32_SFLOAT,VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT),c.buffer(v.size()*4,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,v.data())};};
  auto [full,fb]=input(color,W,H);auto [valid,mb]=input(mask,W,H);auto [geo,gb]=input(g,LW,LH);auto [depth,zb]=input(z,LW,LH);
- auto weights=read(build+"/model-v054.bin",375);auto wb=c.buffer(1500,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,weights.data());
+ const bool mixed=std::getenv("DECKBILD_MIXED_INFER")!=nullptr;
+ const bool tiled=std::getenv("DECKBILD_TILED_INFER")!=nullptr;
+ if(mixed&&tiled)throw std::runtime_error("ambiguous inference mode");
+ auto weights=read(build+(mixed?"/model-v054-mixed.bin":"/model-v054.bin"),mixed?147:375);
+ auto wb=c.buffer(weights.size()*4,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,weights.data());
+ std::cout<<"inference_mode="<<(mixed?"mixed_int8_scalar":tiled?"tiled_fp32":"baseline_fp32")<<"\n";
  VkFormatProperties fp{};for(auto fmt:{VK_FORMAT_R32G32B32A32_SFLOAT,VK_FORMAT_R16G16B16A16_SFLOAT}){vkGetPhysicalDeviceFormatProperties(c.gpu,fmt,&fp);if(!(fp.optimalTilingFeatures&VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))throw std::runtime_error("linear filtering unsupported");}
  auto stage=[&](uint32_t w,uint32_t h){return c.image(w,h,VK_FORMAT_R16G16B16A16_SFLOAT,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_SAMPLED_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT);};
  auto low=stage(LW,LH),raw=stage(LW,LH),out=stage(W,H);std::array<Image,2> hist{stage(LW,LH),stage(LW,LH)};
  std::vector<uint16_t> empty(N*4,0);auto eb=c.buffer(N*8,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,empty.data());
  auto S=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,I=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,B=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
- auto down=c.pipeline(build+"/downsample.spv",{S,I},12),infer=c.pipeline(build+(std::getenv("DECKBILD_TILED_INFER")?"/local-infer-tiled.spv":"/local-infer.spv"),{S,B,I},8);
+ auto down=c.pipeline(build+"/downsample.spv",{S,I},12),infer=c.pipeline(build+(mixed?"/local-infer-mixed.spv":tiled?"/local-infer-tiled.spv":"/local-infer.spv"),{S,B,I},8);
  c.bindImage(down,0,full);c.bindImage(down,1,low,true);c.bindImage(infer,0,low);c.bindBuffer(infer,1,wb);c.bindImage(infer,2,raw,true);
  std::array<Pipe,2> temporal,comp;
  for(int k=0;k<2;k++){temporal[k]=c.pipeline(build+"/temporal-image.spv",{S,S,S,S,I},16);comp[k]=c.pipeline(build+"/hybrid-composite.spv",{S,S,S,S,I},16);
