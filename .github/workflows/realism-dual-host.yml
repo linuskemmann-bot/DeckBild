@@ -29,6 +29,23 @@ jobs:
       - name: Prepare embedded kernel build directory
         working-directory: experiments/realism-lite/d3d12
         run: New-Item -ItemType Directory -Path build
+      - name: Verify frozen HDR quality and optimized GPU evidence before combined build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          for spec in "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46670631774:1f0017f5543fc4f4fc32647978d653df4663cf59"; do
+            id="${spec%%:*}"
+            sha="${spec#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$sha" '.head_sha==$sha and .conclusion=="success"'
+          done
+          for spec in "15501196551:4a9dab33c4203c8f1165973c0080c3737ce615972ae1d4cced1534e8b96463f5:scRGB" "15500661762:4218f8a90bfbdab1253b17c46f7f6d4dd46830cbbcf4780115bf8ab7fa7bb7f7:PQ"; do
+            IFS=: read -r id sha name <<< "$spec"
+            curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$name.zip"
+            echo "$sha  $name.zip" | sha256sum -c
+            python -c "import zipfile,json,sys; z=zipfile.ZipFile(sys.argv[1]); n=[n for n in z.namelist() if n=='report.json' or n.endswith('/report.json')]; assert len(n)==1; r=json.loads(z.read(n[0])); assert r['model_sha256']=='fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f' and r['quality_gate'] is True" "$name.zip"
+          done
       - name: Fetch exact SDR candidate weights
         working-directory: experiments/realism-lite/d3d12
         env:

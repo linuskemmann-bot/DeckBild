@@ -170,3 +170,34 @@ yet. Version 0.3.66 remains unchanged.
   lifetime. Each ID is consumed once per retired context epoch. Unknown or
   externally generated frames remain unsupported. Synthetic test only; no
   actual adapter connected and no FG profile unlocked.
+
+## Evidence update — dual-model presentation (2026-12-01)
+- Published manual SDR-only alpha v0.3.67-realism.3: independent synthetic
+  material error reduction 8.65%, exact rollback, default off. No device
+  validation. Stable release was not replaced.
+- HDR direct linear-gain candidate (375 stored coefficients; axial samples;
+  bounded 12% gain after FP16 storage and reconstruction), exact weight SHA
+  fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f.
+  Selected on development data; independent scRGB quality 12.27% mean
+  material-error reduction, 56 shift tests passed (46669519128).
+  Quantized 10-bit PQ quality 12.19%, separate reference (46670360834).
+  No actual game or display claim.
+- Actual WARP shader output on 8 rendered scRGB and 8 packed PQ exposures
+  verified against CPU reference (46670359671). Shared HDR tile optimization
+  compared 48 exact readbacks, all byte-identical (46670631919); WARP
+  correction timings are not RDNA2 hardware or game FPS measurements.
+- Explicit dual-model host and original single menu control passed actual
+  LibraryStore/Patcher managed and stock rollback (46669841365). This build
+  predates the shared HDR tile. New combined build requires the exact pinned
+  scRGB/PQ quality reports and optimized GPU run. No new release.
+- FFX SDK at 7539ae8b6568ad29ed78a753404351daf3b5cca7 exposes the actual
+  ffxCallbackDescFrameGenerationPresent with isGeneratedFrame and frameID.
+  The SDK default compositor has UI and premultiplied-alpha semantics;
+  do not replace a null/default compositor. The SDK signals its private
+  composition fence after executing the callback list. A production adapter
+  requires access to that completion fence, verified callback coverage and
+  exact original composition. The new isolated bridge calls an explicitly
+  supplied original compositor before recording copyback in the same list,
+  accepts only attested rendered/generated coverage and retains resources
+  until post-execution retirement. WARP fixture pending, not connected to
+  actual FSRFG or XeFG. External FG and full scene reconstruction remain open.
