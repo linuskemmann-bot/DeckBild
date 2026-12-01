@@ -14,6 +14,7 @@ from deckyscaler.infrastructure.library_store import LibraryStore
 from deckyscaler.domain import library
 from deckyscaler.application.patcher import Patcher
 from realism_profile_policy import FLAGS
+NATIVE_TEST="--native" in sys.argv[3:]
 import shutil
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def check(condition,msg):
@@ -82,6 +83,22 @@ def fixture(tmp):
         check(off["original"]==original and off["launch"]==normal["launch"],"original launch options not restored")
         check(sha((target/"dxgi.dll").resolve())==stable_sha,"wrong restored proxy")
         check(sha(store.version_dir(stable.id)/"files/OptiScaler.dll")==stable_sha,"stable library modified")
+        if NATIVE_TEST:
+            from realism_profile_policy import NATIVE_FLAGS
+            off["phase"]="done";state_file.write_text(json.dumps(off))
+            native=await h.realism_apply("292030","stock","off",off["launch"],True,True,True,True)
+            check(native.get("files_ready") is True and native.get("native_realism") is True,repr(native))
+            check(native["scale"]=="stock" and native["fg"]=="off" and native["original"]==original,"native state")
+            check(native["opti_version"]==ID and sha((target/"dxgi.dll").resolve())==DLL_SHA,"native proxy pin")
+            check(all(native["launch"].count(k+"=1")==1 for k in NATIVE_FLAGS),"native flags")
+            check(not any(k+"=" in native["launch"] for k in FLAGS),"mixed route")
+            check("SteamDeck=" not in native["launch"] and "PROTON_FSR4_UPGRADE" not in native["launch"],"stock spoof")
+            native["phase"]="done";state_file.write_text(json.dumps(native))
+            off=await h.apply("292030","auto","off",native["launch"])
+            check(off.get("files_ready") is True and off["opti_version"]==stable.id,repr(off))
+            check(off["original"]==original and off["launch"]==normal["launch"],"native rollback launch")
+            check(not any(k+"=" in off["launch"] for k in NATIVE_FLAGS),"native flags leaked")
+            check(sha((target/"dxgi.dll").resolve())==stable_sha,"native rollback DLL")
         result=patcher.unpatch_directory(target)
         check(result.get("status")=="success",repr(result))
         check({p.name:p.read_bytes() for p in target.iterdir() if p.is_file()}==original_files,"stock files not restored")
