@@ -14,30 +14,35 @@ struct Ticket {
 };
 enum class Completion : uint8_t { Pending, Completed, DeviceLost };
 class SessionGuard {
-    uint64_t session_=0, lastFrame_=0;
+    uint64_t session_=0, lastFrame_=0, lastPresented_=0;
     Ticket pending_{};
     unsigned overBudget_=0, warmup_=0;
     double pendingBudgetMs_=0;
     bool stopped_=true, poisoned_=false;
 public:
+    SessionGuard()=default;
+    SessionGuard(const SessionGuard&)=delete;
+    SessionGuard& operator=(const SessionGuard&)=delete;
     bool Begin(uint64_t session) noexcept {
         if (!session || session<=session_ || !stopped_ || pending_ || poisoned_) return false;
-        session_=session; lastFrame_=0; warmup_=0; overBudget_=0; stopped_=false;
+        session_=session; lastFrame_=0; lastPresented_=0; warmup_=0; overBudget_=0; stopped_=false;
         return true;
     }
     void Stop() noexcept { stopped_=true; }
     // Count only backend-confirmed, successful native presentations.
     // Failed or unverified presentations break the warm-up sequence.
-    void Presented(uint64_t session, bool verifiedNativeSuccess) noexcept {
+    void Presented(uint64_t session, uint64_t frame, bool verifiedNativeSuccess) noexcept {
         if(session!=session_ || stopped_) return;
+        if(!frame || frame<=lastPresented_) return;
+        lastPresented_=frame;
         if(!verifiedNativeSuccess) warmup_=0;
         else if(warmup_<120) ++warmup_;
     }
     Ticket Admit(const Frame& f,const Capabilities& c,const Policy& p) noexcept {
-        if(stopped_ || pending_ || f.session!=session_ || !f.frame ||
+        if(stopped_ || f.session!=session_ || !f.frame ||
            f.frame<=lastFrame_) return {};
         lastFrame_=f.frame;
-        if(warmup_<120) return {};
+        if(pending_ || warmup_<120) return {};
         const auto plan=Choose(f,c,p);
         if(plan.decision!=Decision::Baseline && plan.decision!=Decision::Scene) return {};
         pending_={session_,f.frame};
