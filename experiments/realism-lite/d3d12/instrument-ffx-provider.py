@@ -19,6 +19,19 @@ def patch(root):
     h=once(h,anchor,anchor+'\n    realism::FfxProviderScene realismScene;')
     src=base/'FrameInterpolationSwapchainDX12.cpp'
     s=src.read_text(encoding='utf-8-sig')
+    # The published SDK source references an unavailable internal
+    # ffxProviderExternal definition in ffx_provider.h. For this OBJECT-ONLY
+    # check, extract the sole declaration actually used by this translation
+    # unit. No replacement implementation, fabricated ABI, or DLL link.
+    backend=(base/'../../../api/internal/ffx_backends.h').resolve()
+    header_text=backend.read_text(encoding='utf-8-sig')
+    declaration='FfxErrorCode GetResourceSizeFromDescription(FfxDevice device, const FfxCreateResourceDescription* createResourceDescription, uint64_t* sizeInBytes, uint64_t* alignment = nullptr);'
+    if header_text.count(declaration)!=1:raise ValueError('SDK declaration changed')
+    if s.count('GetResourceSizeFromDescription(')!=3:raise ValueError('SDK dependency changed')
+    for symbol in ('CreateBackend(', 'MustCreateBackend(', 'GetBackendContextGpuMemoryUsage('):
+        if symbol in s:raise ValueError('additional backend dependency '+symbol)
+    s=once(s,'#include "../../../api/internal/ffx_backends.h"',
+           '// Object-only compile isolation: original SDK declaration, no body.\\n'+declaration)
     s=once(s,'        pacingEntry->presentCallback(reinterpret_cast<ffxCallbackDescFrameGenerationPresent*> (&desc), pacingEntry->presentCallbackContext);',
         '''        UINT64 realismTicket=0;
         if constexpr (std::is_same_v<PresentType, FrameinterpolationPresentInfoExt> &&
