@@ -1,0 +1,52 @@
+name: Publish verified DeckBild 0.3.69 Visual Preview regular release
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/publish-visual-preview-0.3.69.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-visual-preview-0-3-69
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/experimental/realism-lite'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Confirm successful exact package run and restore immutable archive
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/46730194286" | jq -e '.head_sha=="76f42bf0eb779c089e97cccb770fa1efbe30dbb6" and .conclusion=="success"'
+          gh api "repos/$GH_REPO/actions/artifacts/15533189134" | jq -e '.expired==false and .digest=="sha256:4ccc1a6dcf5f5e981fd1d460536546b2d1cda7372804e870804069e471461dea"'
+          gh api "repos/$GH_REPO/actions/artifacts/15533189134/zip" > verified.zip
+          echo '4ccc1a6dcf5f5e981fd1d460536546b2d1cda7372804e870804069e471461dea  verified.zip' | sha256sum -c
+          mkdir release
+          unzip -q verified.zip -d release
+          cd release
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import zipfile,json,hashlib
+          with zipfile.ZipFile("DeckBild-0.3.69.zip") as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild/package.json"))["version"]=="0.3.69"
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()=="3aff618050b34f7447fa21ac22e6734029dc7bcfdf8bf8b61f169756dce048cf"
+              assert b"DECKBILD_REALISM_NATIVE_STAGE=effect" in z.read("DeckBild/main.py")
+          PY
+      - name: Publish regular updater-compatible release without rebuilding
+        run: |
+          set -euo pipefail
+          if gh release view v0.3.69 >/dev/null 2>&1; then echo 'Refusing to overwrite existing release'; exit 1; fi
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.68
+          cat > notes.txt <<'EOF'
+          Realism Visual Preview 0.1 – Aktivitätsnachweis. Dieselben eingefrorenen SDR/HDR-Modelle wie 0.3.68; neuer Host schreibt ausschließlich im expliziten nativen Witcher-3-Effektmodus lokale GPU-Timingmeldungen in DeckBildRealism.log. Keine Änderung der INI. DeckBild Lab 0.4.15 wertet aktuelle abgeschlossene GPU-Berechnungen aus und überträgt nur zusammengefasste Messwerte.
+          Nach dem Update Witcher 3 vollständig schließen, Realism deaktivieren und erneut aktivieren, Spielstandard, DX12 und interne/externe Frame Generation aus. Spiel starten und in Lab Messung starten. Grün bestätigt GPU-Arbeit, nicht zwangsläufig eine sichtbare Verbesserung. Fehlende Daten sind kein Aus-Nachweis.
+          Host-Start- und GPU-Timingtests (Windows WARP) sowie Paket-/Rollback-Tests bestanden. Proton/Deck-Ausgabe und GPU-Latenz noch nicht verifiziert. Realism bleibt standardmäßig aus. Keine automatische Änderung des Profils. Bei Problemen zurücksetzen. Kein neues neuronales Modell, keine originale DLSS-5-Rekonstruktion.
+          EOF
+          gh release create v0.3.69 release/* --target 76f42bf0eb779c089e97cccb770fa1efbe30dbb6 --latest --title 'DeckBild 0.3.69 – Realism Aktivitätsnachweis' --notes-file notes.txt
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.3.69" and .prerelease==false and .draft==false'
