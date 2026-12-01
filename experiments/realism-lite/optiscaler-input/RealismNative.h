@@ -55,6 +55,12 @@ inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOu
 inline bool BeforeTransition(IDXGISwapChain* sc) noexcept {
     return !OutputRequested()||Output().Transition(sc);
 }
+inline bool BeforeResize(IDXGISwapChain* sc,bool sameQueue) noexcept {
+    return !OutputRequested()||Output().BeginResize(sc,sameQueue&&!nativeQueueChanged);
+}
+inline void AfterResize(IDXGISwapChain* sc,HRESULT result) noexcept {
+    if(OutputRequested())Output().FinishResize(sc,result);
+}
 template<class Log>
 void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT flags,Log log) noexcept {
     if(!OutputRequested()||nativeQueueChanged||!originalOwner||!creationQueue)return;

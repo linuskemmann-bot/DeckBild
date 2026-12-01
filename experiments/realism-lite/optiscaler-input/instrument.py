@@ -62,9 +62,22 @@ def instrument_present(src):
                    'HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers1('):
         start=src.index(marker)
         entry=src.index('{',start)+1
-        src=src[:entry]+'\n    RealismHost::StopPreview(_real);'+src[entry:]
+        same_queue='ppPresentQueue == nullptr' if marker.endswith('ResizeBuffers1(') else 'true'
+        src=src[:entry]+'\n    RealismHost::BeginPreviewResize(_real, '+same_queue+');'+src[entry:]
         end=src.index('    WaitForGPUIdle(_device);',start)+len('    WaitForGPUIdle(_device);')
         src=src[:end]+'\n    RealismHost::RetirePreview();\n    if (RealismHost::ShadowOptIn()) RealismHost::RetireShadow();'+src[end:]
+        # Both pinned methods join their actual resize-result paths here,
+        # before OptiScaler may itself negotiate HDR on the original chain.
+        anchor='    if (result == DXGI_ERROR_DEVICE_REMOVED && State::Instance().currentD3D12Device != nullptr)'
+        pos=src.index(anchor,start)
+        src=src[:pos]+'    RealismHost::FinishPreviewResize(_real, result);\n\n'+src[pos:]
+    for marker in ('HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers(',
+                   'HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers1('):
+        start=src.index(marker);end=src.index('\nHRESULT ',start+1)
+        body=src[start:end]
+        body=replace_once(body,'                    result = _real3->SetColorSpace1(hdrCS);',
+            '                    result = _real3->SetColorSpace1(hdrCS);\n                    if (RealismHost::DualRequested()) RealismHost::ConfirmColorSpace(_real, hdrCS, result);')
+        src=src[:start]+body+src[end:]
     marker='            const bool isCurrent = IsCurrentSwapchain(this);'
     src=replace_once(src,marker,marker+'\n            RealismHost::StopPreview(_real);\n            if (RealismHost::PreviewOptIn()) { WaitForGPUIdle(_device); RealismHost::RetirePreview(); }\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
     # A display-mode transition also ends the experimental session.
@@ -198,15 +211,19 @@ def instrument_native_present(src):
       ('WrappedIDXGISwapChain4::ResizeBuffers(', '''    if (RealismNative::Active()) {
         std::scoped_lock lock(RealismNative::Gate());
         RealismNative::StopObservation();
-        if (!RealismNative::BeforeTransition(_real)) return DXGI_ERROR_WAS_STILL_DRAWING;
-        return _real->ResizeBuffers(BufferCount, Width, Height, NewFormat, SwapChainFlags);
+        if (!RealismNative::BeforeResize(_real, true)) return DXGI_ERROR_WAS_STILL_DRAWING;
+        auto result = _real->ResizeBuffers(BufferCount, Width, Height, NewFormat, SwapChainFlags);
+        RealismNative::AfterResize(_real, result);
+        return result;
     }'''),
       ('WrappedIDXGISwapChain4::ResizeBuffers1(', '''    if (RealismNative::Active()) {
         std::scoped_lock lock(RealismNative::Gate());
         RealismNative::StopObservation();
-        if (!RealismNative::BeforeTransition(_real)) return DXGI_ERROR_WAS_STILL_DRAWING;
+        if (!RealismNative::BeforeResize(_real, ppPresentQueue == nullptr)) return DXGI_ERROR_WAS_STILL_DRAWING;
         if (ppPresentQueue != nullptr) RealismNative::nativeQueueChanged = true;
-        return _real3 ? _real3->ResizeBuffers1(BufferCount, Width, Height, Format, SwapChainFlags, pCreationNodeMask, ppPresentQueue) : E_NOTIMPL;
+        auto result = _real3 ? _real3->ResizeBuffers1(BufferCount, Width, Height, Format, SwapChainFlags, pCreationNodeMask, ppPresentQueue) : E_NOTIMPL;
+        RealismNative::AfterResize(_real, result);
+        return result;
     }'''),
       ('WrappedIDXGISwapChain4::SetFullscreenState(', '''    if (RealismNative::Active()) {
         std::scoped_lock lock(RealismNative::Gate());

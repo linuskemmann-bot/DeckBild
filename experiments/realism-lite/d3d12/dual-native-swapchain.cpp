@@ -136,12 +136,32 @@ int main(){try{
    wait();if(!automatic.Retire())throw std::runtime_error("automatic retirement");
    auto actual=read();
    if(actual!=expected||actual==original)throw std::runtime_error(std::string("wrong automatic model ")+mode.name);
+
    OK(sc->Present(0,0));wait();
    bb.Reset();
-   if(!automatic.Transition(sc.Get())||!automatic.Stopped()||
-      automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)throw std::runtime_error("lifecycle not closed");
+   // Resize success does not imply color-space success. The controller
+   // remains bypassed until a fresh actual SetColorSpace1 succeeds.
+   if(!automatic.BeginResize(sc.Get(),true)||!automatic.Stopped())throw std::runtime_error("resize did not disarm");
+   if(automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)throw std::runtime_error("resize in progress");
    OK(sc->ResizeBuffers(2,W,H,mode.format,0));
-   std::cout<<"dual_dxgi_format="<<mode.name<<" correct_model_byte_exact=1 bypass_exact=1 transition_retired=1\n";
+   automatic.FinishResize(sc.Get(),S_OK);
+   if(automatic.Stopped()||automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)throw std::runtime_error("resize inferred encoding");
+   automatic.Color(sc.Get(),mode.color,E_FAIL);
+   if(automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)throw std::runtime_error("failed post-resize color accepted");
+   color=sc->SetColorSpace1(mode.color);OK(color);automatic.Color(sc.Get(),mode.color,color);
+   OK(sc->GetBuffer(sc->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&bb)));
+   dev->CreateRenderTargetView(bb.Get(),nullptr,handle);
+   clear();if(read()!=original)throw std::runtime_error("resized input mismatch");
+   if(automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=submitted)throw std::runtime_error("resize fresh color not rearmed");
+   wait();if(!automatic.Retire()||read()!=expected)throw std::runtime_error("post-resize model mismatch");
+   bb.Reset();
+   if(!automatic.BeginResize(sc.Get(),true))throw std::runtime_error("second resize begin");
+   automatic.FinishResize(sc.Get(),E_FAIL); // failure injection, no fake success
+   color=sc->SetColorSpace1(mode.color);OK(color);automatic.Color(sc.Get(),mode.color,color);
+   if(!automatic.Stopped()||automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)
+       throw std::runtime_error("failed resize revived");
+   if(!automatic.Transition(sc.Get()))throw std::runtime_error("lifecycle not closed");
+   std::cout<<"dual_dxgi_format="<<mode.name<<" correct_model_byte_exact=1 bypass_exact=1 transition_retired=1 resize_rearmed_after_fresh_color=1 failed_resize_bypass=1\n";
  }
  if(info)for(UINT64 i=0;i<info->GetNumStoredMessages();i++){
     SIZE_T size=0;OK(info->GetMessage(i,nullptr,&size));std::vector<unsigned char> data(size);

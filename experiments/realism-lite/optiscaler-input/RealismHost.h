@@ -66,6 +66,7 @@ struct PreviewState {
     IDXGISwapChain* owner=nullptr;
     ID3D12CommandQueue* queue=nullptr;
     IDXGISwapChain* colorOwner=nullptr;
+    IDXGISwapChain* resizeOwner=nullptr;
     realism::OutputEncoding encoding=realism::OutputEncoding::Unknown;
     unsigned submitted=0,busy=0;
     realism::GpuTimingStats timing;
@@ -76,12 +77,12 @@ inline PreviewState& Preview(){static auto* state=new PreviewState;return *state
 inline void ConfirmColorSpace(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRESULT result) noexcept {
     if(!PreviewOptIn())return;
     auto& p=Preview();std::scoped_lock lock(p.lock);
-    if(!sc||FAILED(result))return;
+    if(!sc||FAILED(result)||p.resizeOwner)return;
     if(p.owner&&p.owner!=sc)return;
     const auto next=color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709?realism::OutputEncoding::SDR:
         color==DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709?realism::OutputEncoding::ScRGB:
         color==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020?realism::OutputEncoding::PQ:realism::OutputEncoding::Unknown;
-    if(p.owner&&next!=p.encoding)p.stopped=true;
+    if(p.owner&&p.output&&next!=p.encoding)p.stopped=true;
     p.colorOwner=sc;p.encoding=next;
 }
 // Disable the experimental session BEFORE upstream resize or release starts.
@@ -90,22 +91,49 @@ inline void ConfirmColorSpace(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRE
 inline void StopPreview(IDXGISwapChain* sc) noexcept {
     if(!PreviewOptIn())return;
     auto& p=Preview();std::scoped_lock lock(p.lock);
+    if(p.resizeOwner==sc)p.resizeOwner=nullptr;
     if(p.colorOwner==sc){p.colorOwner=nullptr;p.encoding=realism::OutputEncoding::Unknown;}
     if(p.owner!=sc||!p.owner)return;
     p.stopped=true;
     if(p.output&&p.output->Retire())p.output.reset();
 }
+inline void RetirePreviewLocked(PreviewState& p) noexcept {
+    if(!p.output||!p.output->Retire())return;
+    if(p.output->Failed()){p.resizeOwner=nullptr;p.stopped=true;}
+    if(p.stopped)p.output.reset();
+}
+inline void BeginPreviewResize(IDXGISwapChain* sc,bool sameQueue) noexcept {
+    if(!PreviewOptIn())return;
+    if(!DualRequested()||!sameQueue){StopPreview(sc);return;}
+    auto& p=Preview();std::scoped_lock lock(p.lock);
+    if(!sc||(p.owner&&p.owner!=sc)||(!p.owner&&p.colorOwner&&p.colorOwner!=sc))return;
+    p.colorOwner=nullptr;p.encoding=realism::OutputEncoding::Unknown;
+    if(p.stopped)return;
+    p.resizeOwner=sc;p.stopped=true;
+    RetirePreviewLocked(p);
+}
+inline void FinishPreviewResize(IDXGISwapChain* sc,HRESULT result) noexcept {
+    if(!PreviewOptIn())return;
+    auto& p=Preview();std::scoped_lock lock(p.lock);
+    if(!sc||p.resizeOwner!=sc)return;
+    p.resizeOwner=nullptr;
+    if(SUCCEEDED(result)&&!p.output){
+        p.stopped=false;p.timing=realism::GpuTimingStats{};
+        p.lastTimingReport=0;p.submitted=0;p.busy=0;
+    }
+    // Keep old owner/queue identities. Require fresh SetColorSpace1 evidence.
+}
 inline void RetirePreview() noexcept {
     if(!PreviewOptIn())return;
     auto& p=Preview();std::scoped_lock lock(p.lock);
-    if(p.output&&p.output->Retire()&&p.stopped)p.output.reset();
+    RetirePreviewLocked(p);
 }
 template<class Log>
 void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,UINT flags,Log log) noexcept {
     if(!PreviewOptIn())return;
     auto& p=Preview();std::unique_lock<std::mutex> lock(p.lock,std::try_to_lock);
     if(!lock.owns_lock())return;
-    if(p.output&&p.output->Retire()&&p.stopped)p.output.reset();
+    RetirePreviewLocked(p);
     if(!eligible||!sc||!queue||(flags&~DXGI_PRESENT_ALLOW_TEARING)!=0){
         if(p.output)p.stopped=true;
         return;

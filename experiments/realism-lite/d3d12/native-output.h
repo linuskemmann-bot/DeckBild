@@ -12,7 +12,9 @@ class NativeOutput {
     bool sdr_=false,scrgb_=false,pq_=false,stopped_=false;
     std::unique_ptr<PresentationRing> output_;
     bool measureGpu_=false,axialCandidate_=false,dualCandidate_=false;
-    UINT64 timingSerial_=0;
+    IDXGISwapChain* resizeOwner_=nullptr;
+    bool outputFault_=false;
+    UINT64 timingSerial_=0,timingBase_=0;
     double timingMs_=0;
 public:
     explicit NativeOutput(bool measureGpu=false,bool axialCandidate=false,bool dualCandidate=false):measureGpu_(measureGpu),axialCandidate_(axialCandidate),dualCandidate_(dualCandidate){}
@@ -20,25 +22,30 @@ public:
         if(!timingSerial_)return false;serial=timingSerial_;ms=timingMs_;return true;
     }
     void Color(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRESULT hr) noexcept {
-        if(!sc||FAILED(hr))return;
+        if(!sc||FAILED(hr)||resizeOwner_)return;
         if(owner_&&owner_!=sc)return;
         const bool nextSDR=color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
         const bool nextScRGB=color==DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
         const bool nextPQ=color==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
         // Never reinterpret a previously allocated controller after a color-space switch.
-        if(owner_&&(nextSDR!=sdr_||nextScRGB!=scrgb_||nextPQ!=pq_))stopped_=true;
+        if(owner_&&output_&&(nextSDR!=sdr_||nextScRGB!=scrgb_||nextPQ!=pq_))stopped_=true;
         colorOwner_=sc;sdr_=nextSDR;scrgb_=nextScRGB;pq_=nextPQ;
     }
     bool Retire() noexcept {
         if(!output_)return true;
         if(!output_->Retire())return false;
-        output_->LastGpuTime(timingSerial_,timingMs_);
+        UINT64 sample=0;double ms=0;
+        if(output_->LastGpuTime(sample,ms)&&sample<=UINT64_MAX-timingBase_&&timingBase_+sample>timingSerial_){
+            timingSerial_=timingBase_+sample;timingMs_=ms;
+        }
+        if(output_->Failed()){stopped_=true;outputFault_=true;resizeOwner_=nullptr;}
         if(stopped_)output_.reset();
         return true;
     }
     // Before changing buffer ownership: stop new writes, retire only our fence.
     // Wait is bounded and occurs ONLY on explicit lifecycle changes, not Present.
     bool Transition(IDXGISwapChain* sc,DWORD timeout=250) noexcept {
+        if(resizeOwner_==sc)resizeOwner_=nullptr;
         if(colorOwner_==sc){sdr_=false;scrgb_=false;pq_=false;colorOwner_=nullptr;}
         if(!owner_||owner_!=sc)return true;
         stopped_=true;
@@ -48,6 +55,25 @@ public:
             if(GetTickCount64()-start>=timeout)return false;
             Sleep(1);
         }while(true);
+    }
+    // Only the dual-model session may be rearmed after a successful ordinary
+    // resize. An old fault, queue change, timeout or unrelated chain never
+    // becomes a new authorization. The encoding must be observed again.
+    bool BeginResize(IDXGISwapChain* sc,bool sameQueue,DWORD timeout=250) noexcept {
+        if(!dualCandidate_||!sameQueue||stopped_||!sc||
+           (owner_&&owner_!=sc)||(!owner_&&colorOwner_&&colorOwner_!=sc))
+            return Transition(sc,timeout);
+        if(!Transition(sc,timeout))return false;
+        if(output_)return false;
+        if(outputFault_)return true; // allow original resize, not correction
+        timingBase_=timingSerial_;resizeOwner_=sc;stopped_=true;return true;
+    }
+    void FinishResize(IDXGISwapChain* sc,HRESULT hr) noexcept {
+        if(!sc||resizeOwner_!=sc)return;
+        resizeOwner_=nullptr;
+        if(SUCCEEDED(hr)&&!output_&&!outputFault_)stopped_=false;
+        // Keep old owner/queue identities; do not allow a queue migration.
+        // Transition cleared all previous encoding evidence.
     }
     bool Stopped()const noexcept{return stopped_;}
     // Explicit auto-color consent, never infer encoding from format or HDR toggle.
@@ -101,9 +127,9 @@ public:
             permit.nativeFrameOrderVerified=explicitlyAuthorized; // test contract, not engine proof
             permit.strength=1.f;
             auto r=output_->Submit(bb.Get(),permit);
-            if(r!=PresentationResult::Submitted||output_->Failed())stopped_=true;
+            if(r!=PresentationResult::Submitted||output_->Failed()){stopped_=true;outputFault_=true;}
             return r;
-        }catch(...){stopped_=true;return PresentationResult::Failed;}
+        }catch(...){stopped_=true;outputFault_=true;return PresentationResult::Failed;}
     }
 };
 }
