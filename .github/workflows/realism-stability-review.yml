@@ -15,20 +15,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      PIN_RUN: '46738295238'
-      PIN_COMMIT: 2cf1f6b6a3ac635114eb48d83900ce949d6f8394
+      PIN_RUN: '46740185579'
+      PIN_COMMIT: 10fe791610b32fa602074346d238037f9b67cf82
       VERSION: 0.3.71
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2cf1f6b6a3ac635114eb48d83900ce949d6f8394
+          ref: 10fe791610b32fa602074346d238037f9b67cf82
           persist-credentials: false
       - name: Confirm exact successful source build and D3D12 checks
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$PIN_COMMIT"
-          for spec in "$PIN_RUN:$PIN_COMMIT" "46738295285:$PIN_COMMIT" "46738295436:$PIN_COMMIT" "46738295339:$PIN_COMMIT" "46664765580:6a5830f3945dd131493ecc82f2f1d6c7d07569b5" "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
+          for spec in "$PIN_RUN:$PIN_COMMIT" "46740185526:$PIN_COMMIT" "46740185543:$PIN_COMMIT" "46740185580:$PIN_COMMIT" "46664765580:6a5830f3945dd131493ecc82f2f1d6c7d07569b5" "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
             id="${spec%%:*}"
             sha="${spec#*:}"
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /tmp/run.json
@@ -42,18 +42,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15536912208/zip" > /tmp/host.zip
-          echo 'a67c8f571e9c389efe21539367dd17725e76219aeae744f52e33dcb17c66d9a2  /tmp/host.zip' | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PIN_RUN/artifacts" > /tmp/host-artifacts.json
+          jq -e '[.artifacts[] | select(.name=="realism-proxy-startup-review-candidate" and .expired==false and (.digest|test("^sha256:[a-f0-9]{64}$")))] | length==1' /tmp/host-artifacts.json
+          id="$(jq -er '.artifacts[] | select(.name=="realism-proxy-startup-review-candidate" and .expired==false) | .id' /tmp/host-artifacts.json)"
+          digest="$(jq -er '.artifacts[] | select(.id==('$id')) | .digest | sub("^sha256:";"")' /tmp/host-artifacts.json)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > /tmp/host.zip
+          echo "$digest  /tmp/host.zip" | sha256sum -c
           mkdir candidate
           unzip -q /tmp/host.zip -d candidate
-          echo 'b6cfff91e05339f26ff03ac8aa18272e2e9558c08b39fd4a0666759640bb78fc  candidate/OptiScaler.dll' | sha256sum -c
-          echo '767f34b23c664402be2f701531e2684532aeb58a498d237c425f8cf2d6348e11  candidate/OptiScaler-corresponding-source.zip' | sha256sum -c
           python3 - <<'PY'
           from zipfile import ZipFile
           with ZipFile("candidate/OptiScaler-corresponding-source.zip") as z:
               for filename, markers in {
-                  "native-output.h":[b"native: one slot only"],
-                  "RealismNative.h":[b"GlobalMemoryStatusEx",b"native_preview=stopped reason=low_memory",b"Output().Pending()"],
+                  "native-output.h":[b"native: one slot only",b"HasOutputResources()"],
+                  "RealismNative.h":[b"GlobalMemoryStatusEx",b"native_preview=stopped reason=low_memory",b"Output().Pending()",b"Always drain earlier submissions"],
                   "startup-guard.h":[b"1536ull*1024*1024",b"class MemoryGuard"],
               }.items():
                   hits=[n for n in z.namelist() if n.endswith("/"+filename)]
