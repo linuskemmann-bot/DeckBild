@@ -6,6 +6,8 @@ for route,path in zip(("native","managed"),sys.argv[1:]):
     raw=Path(path).read_bytes()
     text=raw.decode("utf-8-sig",errors="replace")
     if "\x00" in text[:512]:text=raw.decode("utf-16",errors="replace")
+    # The source CI log is untrusted text; strip terminal styling, never execute it.
+    text=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',text)
     lines=[]
     for line in text.splitlines():
         m=re.search(r'\[\d\d:\d\d:\d\d\.\d+\] \[I\] DeckBild Realism '+route+r': .+$',line.rstrip("\r"))

@@ -244,7 +244,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/142985738911/logs" > /tmp/native-job.log
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/142985738911/logs" > /tmp/native-job.log
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/46743794539/artifacts" > /tmp/managed-artifacts.json
           id="$(jq -er '[.artifacts[]|select(.name=="managed-warp-evidence" and .expired==false)]|if length==1 then .[0].id else error("managed evidence") end' /tmp/managed-artifacts.json)"
           digest="$(jq -er '.artifacts[]|select(.id==('$id'))|.digest|sub("^sha256:";"")' /tmp/managed-artifacts.json)"
