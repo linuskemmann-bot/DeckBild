@@ -33,7 +33,7 @@ def prepare(d):
     ws/=np.maximum(total[:,None],1e-8)
     return dict(d=d,patches=patches,ids=ids,ws=ws,gate=gate.ravel()*clip(total/.25),
                 denom=np.maximum(y.ravel(),.015),headroom=1/np.maximum(d['x'].max(1),.0001)-1)
-def predict(a,params,indices,grad=False):
+def predict(a,params,indices,grad=False,cap=CAP):
     W,b,V,c=params
     f=a['patches'][a['ids'][indices]]
     hidden=np.maximum(f@W+b,0)
@@ -42,7 +42,7 @@ def predict(a,params,indices,grad=False):
     # Quantize to actual FP16 residual; straight-through estimator during fit.
     raw=raw.astype('f2').astype('f4')
     g=(raw*a['ws'][indices]).sum(1)/a['denom'][indices]
-    bounded=np.clip(g,-CAP,CAP)*a['gate'][indices]
+    bounded=np.clip(g,-cap,cap)*a['gate'][indices]
     gain=np.minimum(bounded,a['headroom'][indices])
     x=a['d']['x'][indices];out=x*(1+gain[:,None])
     if not grad:return out
@@ -51,18 +51,18 @@ def predict(a,params,indices,grad=False):
     penalty=np.where(a['d']['mask'][indices],.15,4.).astype('f4')
     error=out-target+penalty[:,None]*(out-x)
     dg=2*np.mean(error*x,axis=1)/len(indices)
-    dg*=((bounded<a['headroom'][indices])&(np.abs(g)<CAP))*a['gate'][indices]/a['denom'][indices]
+    dg*=((bounded<a['headroom'][indices])&(np.abs(g)<cap))*a['gate'][indices]/a['denom'][indices]
     dz=dg[:,None]*a['ws'][indices]*(np.abs(z)<.15)
     dh=dz[...,None]*V*(hidden>0)
     return [f.reshape(-1,27).T@dh.reshape(-1,12),dh.sum((0,1)),(hidden*dz[...,None]).sum((0,1)),np.asarray(dz.sum(),dtype='f4')]
-def fit(train,seed,steps):
+def fit(train,seed,steps,cap=CAP):
     rng=np.random.default_rng(seed)
     params=[rng.normal(0,.06,(27,12)).astype('f4'),np.zeros(12,'f4'),rng.normal(0,.005,12).astype('f4'),np.zeros((),'f4')]
     m=[np.zeros_like(p) for p in params];v=[np.zeros_like(p) for p in params]
     for t in range(1,steps+1):
       a=train[rng.integers(len(train))];pools=a['d']['pools']
       indices=np.concatenate([rng.choice(p,max(1,256//len(p))) for p in pools])
-      for p,mm,vv,g in zip(params,m,v,predict(a,params,indices,True)):
+      for p,mm,vv,g in zip(params,m,v,predict(a,params,indices,True,cap=cap)):
         mm*=.9;mm+=.1*g;vv*=.999;vv+=.001*g*g
         p-=.0003*(mm/(1-.9**t))/(np.sqrt(vv/(1-.999**t))+1e-8)
     return params
