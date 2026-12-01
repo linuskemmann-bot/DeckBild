@@ -39,6 +39,9 @@ jobs:
           if errorlevel 1 exit /b 1
           python embed-kernel.py
           if errorlevel 1 exit /b 1
+      - name: Test experimental component selection and rollback environment
+        working-directory: experiments/realism-lite/optiscaler-input
+        run: python -m unittest -v test_profile_policy
       - run: python experiments/realism-lite/optiscaler-input/instrument.py upstream
       - uses: microsoft/setup-msbuild@v2
       - name: Compile exact upstream with common scene and native presentation adapters
@@ -49,3 +52,17 @@ jobs:
           $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
           if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
           $dlls | Get-FileHash -Algorithm SHA256
+      - name: Package exact review candidate and corresponding source
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
+          python experiments/realism-lite/optiscaler-input/package_candidate.py upstream $dlls[0].FullName candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-optiscaler-review-candidate
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

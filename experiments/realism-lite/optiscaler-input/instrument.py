@@ -62,15 +62,15 @@ def instrument_present(src):
                    'HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::ResizeBuffers1('):
         start=src.index(marker)
         entry=src.index('{',start)+1
-        src=src[:entry]+'\n    RealismHost::StopPreview();'+src[entry:]
+        src=src[:entry]+'\n    RealismHost::StopPreview(_real);'+src[entry:]
         end=src.index('    WaitForGPUIdle(_device);',start)+len('    WaitForGPUIdle(_device);')
         src=src[:end]+'\n    RealismHost::RetirePreview();\n    if (RealismHost::ShadowOptIn()) RealismHost::RetireShadow();'+src[end:]
     marker='            const bool isCurrent = IsCurrentSwapchain(this);'
-    src=replace_once(src,marker,marker+'\n            RealismHost::StopPreview();\n            if (RealismHost::PreviewOptIn()) { WaitForGPUIdle(_device); RealismHost::RetirePreview(); }\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
+    src=replace_once(src,marker,marker+'\n            RealismHost::StopPreview(_real);\n            if (RealismHost::PreviewOptIn()) { WaitForGPUIdle(_device); RealismHost::RetirePreview(); }\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
     # A display-mode transition also ends the experimental session.
     marker='HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::SetFullscreenState('
     entry=src.index('{',src.index(marker))+1
-    src=src[:entry]+'\n    RealismHost::StopPreview();'+src[entry:]
+    src=src[:entry]+'\n    RealismHost::StopPreview(_real);'+src[entry:]
     return src
 
 if __name__=='__main__':

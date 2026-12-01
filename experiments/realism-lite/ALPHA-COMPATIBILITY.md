@@ -102,3 +102,13 @@ fullscreen transition or incompatible output. Shadow mode is mutually exclusive.
 This deliberately restricted experiment is not the full scene model, not HDR,
 not universal compatibility, not a released package. No device performance
 or quality claim. Default off; stable DeckBild remains unchanged.
+
+## Candidate packaging
+The pinned host workflow now produces a CI-only candidate containing the exact
+compiled DLL, SHA-256 manifest, license, modified upstream source and recursive
+submodule sources, original shader/model inputs and build scripts. It does not
+publish a release or install any files. Separate experimental library identity
+and pure selection/rollback-environment policy are tested; real DeckBild
+LibraryStore/Patcher and UI integration are still required. Initial swapchain
+resize/color negotiation no longer permanently disables a not-yet-started
+preview. An already started incompatible session remains stopped.

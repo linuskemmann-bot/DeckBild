@@ -55,15 +55,18 @@ inline void ConfirmColorSpace(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRE
     if(!PreviewOptIn())return;
     auto& p=Preview();std::scoped_lock lock(p.lock);
     p.colorOwner=sc;p.sdrConfirmed=SUCCEEDED(result)&&color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-    if(p.owner&&p.owner!=sc)p.stopped=true;
-    if(!p.sdrConfirmed)p.stopped=true;
+    // Startup can negotiate several color spaces before the first frame.
+    if(p.owner&&(p.owner!=sc||!p.sdrConfirmed))p.stopped=true;
 }
 // Disable the experimental session BEFORE upstream resize or release starts.
 // Any pending reference is kept until its private GPU fence completes.
 // Never wait inside the presentation hook.
-inline void StopPreview() noexcept {
+inline void StopPreview(IDXGISwapChain* sc) noexcept {
     if(!PreviewOptIn())return;
-    auto& p=Preview();std::scoped_lock lock(p.lock);p.stopped=true;
+    auto& p=Preview();std::scoped_lock lock(p.lock);
+    if(p.colorOwner==sc){p.colorOwner=nullptr;p.sdrConfirmed=false;}
+    if(p.owner!=sc||!p.owner)return;
+    p.stopped=true;
     if(p.output&&p.output->Retire())p.output.reset();
 }
 inline void RetirePreview() noexcept {
@@ -76,7 +79,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
     if(!PreviewOptIn())return;
     auto& p=Preview();std::unique_lock<std::mutex> lock(p.lock,std::try_to_lock);
     if(!lock.owns_lock())return;
-    if(p.output)p.output->Retire();
+    if(p.output&&p.output->Retire()&&p.stopped)p.output.reset();
     if(!eligible||!sc||!queue||(flags&~DXGI_PRESENT_ALLOW_TEARING)!=0){
         if(p.output)p.stopped=true;
         return;
