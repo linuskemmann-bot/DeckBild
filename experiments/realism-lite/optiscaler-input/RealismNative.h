@@ -106,6 +106,8 @@ void Reason(const char* reason,Log log) noexcept {
 }
 template<class Log>
 void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT flags,Log log) noexcept {
+    // DXGI_PRESENT_TEST is a probe, not a rendered frame or effect failure.
+    if(flags&DXGI_PRESENT_TEST)return;
     if(!OutputRequested()){Reason("effect_not_authorized",log);return;}
     if(nativeQueueChanged){Reason("queue_changed",log);return;}
     if(!originalOwner||!creationQueue){Reason("owner_mismatch",log);return;}

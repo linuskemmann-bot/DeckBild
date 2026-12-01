@@ -121,7 +121,7 @@ def instrument_native_startup(src):
             CheckWorkingMode();
             RealismNative::active = State::Instance().workingMode == WorkingMode::Dxgi &&
                                     DxgiProxy::Module() != nullptr;
-            LOG_INFO("DeckBild Realism native probe: {} stage={}", RealismNative::active ? "DXGI-only" : "bypass", static_cast<int>(RealismNative::NativeStage()));
+            spdlog::info("DeckBild Realism native probe: {} stage={}", RealismNative::active ? "DXGI-only" : "bypass", static_cast<int>(RealismNative::NativeStage()));
             break;
         }
 
@@ -173,7 +173,7 @@ static HRESULT NativeSwapchainResult(HRESULT result, IUnknown* device, HWND wind
         return result;
     try {
         auto wrapper = new (std::nothrow) WrappedIDXGISwapChain4(*output, device, window, desc.Flags, false, *output);
-        if (wrapper) { *output = static_cast<T*>(wrapper); LOG_INFO("DeckBild Realism native: native_swapchain wrapped=1"); }
+        if (wrapper) { *output = static_cast<T*>(wrapper); spdlog::info("DeckBild Realism native: native_swapchain wrapped=1"); }
     } catch (...) {}
     return result;
 }
@@ -205,10 +205,10 @@ def instrument_native_present(src):
       ('WrappedIDXGISwapChain4::Present(', '''    if (RealismNative::Active()) {
         std::scoped_lock lock(RealismNative::Gate());
         RealismNative::Correct(_real, _device, _owner == _real, Flags, [](const char* msg) {
-            LOG_INFO("DeckBild Realism native: {}", msg);
+            spdlog::info("DeckBild Realism native: {}", msg);
         });
         RealismNative::Observe(_real, _device, Flags, [](UINT64 w, UINT h, UINT fmt, bool neutral) {
-            LOG_INFO("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} metadata_only=1 neutral_contract_observe={}", w, h, fmt, neutral ? 1 : 0);
+            spdlog::info("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} metadata_only=1 neutral_contract_observe={}", w, h, fmt, neutral ? 1 : 0);
         });
         auto hr=_real ? _real->Present(SyncInterval, Flags) : DXGI_ERROR_DEVICE_REMOVED;
         RealismNative::AfterPresent(_real,_device,Flags,hr);
@@ -218,7 +218,7 @@ def instrument_native_present(src):
         std::scoped_lock lock(RealismNative::Gate());
         // Present1 is not an output route; stop if a corrected session existed.
         if (RealismNative::OutputRequested()) {
-            RealismNative::Reason("present1_unsupported",[](const char* msg){LOG_INFO("DeckBild Realism native: {}",msg);});
+            RealismNative::Reason("present1_unsupported",[](const char* msg){spdlog::info("DeckBild Realism native: {}",msg);});
             RealismNative::Output().Transition(_real, 0);
         }
         return _real1 ? _real1->Present1(SyncInterval, Flags, pPresentParameters) : DXGI_ERROR_DEVICE_REMOVED;
@@ -251,7 +251,7 @@ def instrument_native_present(src):
         auto result = _real3 ? _real3->SetColorSpace1(ColorSpace) : E_NOTIMPL;
         if (RealismNative::OutputRequested()) {
             RealismNative::Output().Color(_real, ColorSpace, result);
-            LOG_INFO("DeckBild Realism native: native_color observed={} value={}", SUCCEEDED(result)?1:0, static_cast<unsigned>(ColorSpace));
+            spdlog::info("DeckBild Realism native: native_color observed={} value={}", SUCCEEDED(result)?1:0, static_cast<unsigned>(ColorSpace));
         }
         return result;
     }'''),

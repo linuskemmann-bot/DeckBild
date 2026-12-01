@@ -179,7 +179,10 @@ jobs:
           if ($log -notmatch 'native_preview=submitted model=confirmed_auto') { throw 'Effect was not actually submitted' }
           if ($log -match 'native_preview=stopped reason=') { Write-Host "GPU safety guard triggered in WARP, not a Deck timing claim" }
           if ($log -notmatch 'native_gpu_timing samples=[1-9][0-9]* mean_ms=') { throw 'No completed GPU timing evidence' }
-          if ($log -notmatch 'native_status reason=warmup' -or $log -notmatch 'native_swapchain wrapped=1' -or $log -notmatch 'native_color observed=1') { throw 'Missing diagnostic lifecycle evidence' }
+          foreach ($marker in @('native_status reason=warmup','native_swapchain wrapped=1','native_color observed=1')) {
+            if ($log -notmatch [regex]::Escape($marker)) { throw "Missing diagnostic marker: $marker" }
+          }
+          $log -split "\r?\n" | Where-Object { $_ -match 'DeckBild Realism native' } | Select-Object -Last 20 | Write-Host
           Write-Host "actual_proxy_startup_ladder_verified=5 actual_effect_submitted=1 dedicated_evidence_log=1 completed_gpu_timing=1 software_warp=1"
       - name: Package exact review candidate and corresponding source
         shell: pwsh
