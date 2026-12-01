@@ -1,0 +1,74 @@
+name: Publish DeckBild 0.3.64 with visible opt-in Realism
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/publish-visible-realism.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: updater
+          persist-credentials: false
+      - name: Fetch and verify exact published preview and original base
+        run: |
+          curl -fL --retry 2 -o preview.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.63-realism.1/DeckBild-0.3.63-realism.1.zip
+          echo '8636734496998bd1c957e7bc3db3215d1fc88c7bf20602f7c0f759ab14543872  preview.zip' | sha256sum -c
+          curl -fL --retry 2 -o old.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
+          echo '9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f  old.zip' | sha256sum -c
+          curl -fL --retry 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
+          7z x /tmp/upstream.7z -o/tmp/stable
+      - name: Build standard update; verify actual frontend and transaction
+        run: |
+          python3 experiments/realism-lite/optiscaler-input/build_visible_update.py preview.zip release
+          node --check release/fixture/DeckBild/dist/index.js
+          node experiments/realism-lite/optiscaler-input/test_visible_menu.cjs "$PWD/release/menu-fixture.js"
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py release/fixture/DeckBild "$(dirname "${libs[0]}")"
+      - name: Validate regular updater selection and security staging
+        run: |
+          PYTHONPATH=updater python3 - <<'PY'
+          import hashlib,pathlib,tempfile,shutil,zipfile
+          from direct_updater.package_validation import validate_package
+          from direct_updater.github_releases import compatible_releases
+          from direct_updater.security_staging import SecurityStaging
+          old=validate_package("old.zip","DeckBild","0.3.62")
+          path=pathlib.Path("release/DeckBild-0.3.64.zip")
+          new=validate_package(path,"DeckBild","0.3.64",expected_root=old["root"],expected_package_name=old["package_name"])
+          plugin={"name":"DeckBild","package_name":old["package_name"],"version":"0.3.62"}
+          release={"id":1,"tag_name":"v0.3.64","prerelease":False,"draft":False,"assets":[{"id":2,"name":path.name}]}
+          choices,ambiguous=compatible_releases(plugin,[release])
+          assert not ambiguous and len(choices)==1 and choices[0][2]["id"]==2
+          with tempfile.TemporaryDirectory() as t:
+              p=pathlib.Path(t);plugins=p/"plugins";plugins.mkdir();stage=p/"stage";stage.mkdir()
+              with zipfile.ZipFile("old.zip") as z:z.extractall(plugins)
+              f=stage/"update-fixture.zip";shutil.copyfile(path,f)
+              review=SecurityStaging(plugins,stage)
+              candidate=review.register({"artifact":"file://"+str(f),"name":"DeckBild","version":"0.3.64","hash":hashlib.sha256(f.read_bytes()).hexdigest(),"root":new["root"],"package_name":new["package_name"],"security_facts":new["security"],"install_type":"update"},updating=True)
+              assert review.authorize(candidate["review_token"],acknowledged=True)["security_authorized"]
+          print("normal_update_selection_and_security_staging=passed")
+          PY
+      - name: Publish only after all checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.62
+          cd release
+          sha256sum -c SHA256SUMS
+          if gh release view v0.3.64 >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.3.64 DeckBild-0.3.64.zip SHA256SUMS --target "$GITHUB_SHA" --latest --title "DeckBild 0.3.64 – Realism direkt im Hauptmenü" --notes "Reguläres DeckBild-Update: Realism ist direkt auf der Hauptseite sichtbar, auch bei inkompatiblen Einstellungen. Die Grafikfunktion bleibt experimentell und standardmäßig aus; normales Anwenden/Reset unverändert. Nur Witcher 3 DX12 SDR, FG intern/extern aus, Auto/FSR2/3/4/XeSS. Keine nachgewiesene GPU-Qualität oder Steam-Deck-Stabilität; kein HDR, FG oder Spielstandard. Verwendet dieselbe bereits transaktionsgetestete DLL wie die Vorabversion, keine neue native Probe. OptiScaler entsprechender Quellcode und Lizenz unverändert verfügbar unter https://github.com/linuskemmann-bot/DeckBild/releases/tag/v0.3.63-realism.1 . Automatisierte Menü-, Paket-, Update- und Rücksetztests bestanden; Geräteabnahme offen."
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.64
