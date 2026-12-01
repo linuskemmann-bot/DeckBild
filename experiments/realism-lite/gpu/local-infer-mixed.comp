@@ -40,8 +40,8 @@ void main(){
     for(int j=0;j<12;j++){
         int acc=0;
         for(int i=0;i<7;i++){
-            uint packed=w[j*7+i];
-            for(int b=0;b<4;b++)acc+=neighborhood[i*4+b]*signedByte(packed,b);
+            uint word=w[j*7+i];
+            for(int b=0;b<4;b++)acc+=neighborhood[i*4+b]*signedByte(word,b);
         }
         // 27*127*127 fits safely in signed int32.
         float a=max(float(acc)*weight(84+j)+weight(96+j),0.0);
