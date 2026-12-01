@@ -149,3 +149,24 @@ fence retirement is used only during lifecycle changes. The WARP fixture now
 compares the new native output with the established shared output on the same
 image. No device performance/appearance proof and no stock profile installer
 yet. Version 0.3.66 remains unchanged.
+
+## Evidence update — 2026-12-01
+- Native stock profile and reset passed actual packaged backend/LibraryStore/Patcher
+  fixture (46641192796). No actual Steam Deck test.
+- SDR, scRGB FP16, HDR10/PQ packed 10-bit output passed owned WARP fixtures.
+  Run 46648705093: all 102 native/FFX readback images match, both native HDR
+  swapchain tests ran (not skipped). Automatic encoding route passed 46649604098.
+- Auto-color profile is CI-only; full packaged roundtrip for that path remains
+  pending (46649942531). Prior download failure was HTTP 618, not a shader failure.
+- Native HDR auto-color is not the common upscaler host's HDR route; it is not
+  permission to enable HDR with FG. No release or device validation.
+- FG source review at pinned OptiScaler commit: XeFG_Dx12::Dispatch tags
+  frame constants and SetPresentId (892–915); resource tagging (1512–1515)
+  is a separate operation. FSRFG_Dx12::Dispatch sets frameID and HUDLessColor
+  (352–370, 447–451); DispatchCallback (578–618) handles generation, including
+  duplicate and paused frames. Neither ID alone proves safe scene replacement.
+- New FGAdmission validates a host-attested pre-interpolation native resource,
+  coherent FG inputs, HUD separation, identity, encoding, synchronization and
+  lifetime. Each ID is consumed once per retired context epoch. Unknown or
+  externally generated frames remain unsupported. Synthetic test only; no
+  actual adapter connected and no FG profile unlocked.
