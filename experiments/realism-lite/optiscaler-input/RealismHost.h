@@ -5,12 +5,16 @@
 #include "RealismInput.h"
 #include "realism-kernel/pipeline-factory.h"
 #include "realism-kernel/shadow-job.h"
+#include "realism-kernel/presentation-queue.h"
 #include <mutex>
 #include <NVNGX_Parameter.h>
 #include <d3d11.h>
 #include <dxgi1_4.h>
 #include <wrl/client.h>
 namespace RealismHost {
+// Compiled into the host, but no game-output activation until queue/resize,
+// frame-generation order and UI policy are validated in the real host.
+using PreviewOutputController=realism::PresentationQueue;
 using Microsoft::WRL::ComPtr;
 inline std::atomic<unsigned long long> lastPresent{0},lastScene{0},sceneCount{0};
 inline bool Due(std::atomic<unsigned long long>& clock) noexcept {

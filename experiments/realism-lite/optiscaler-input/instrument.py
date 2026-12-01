@@ -69,7 +69,7 @@ if __name__=='__main__':
     kernel=src.parent/'realism-kernel'
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
-    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h')}
+    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h')}
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     kernel.mkdir()
     for name,data in kernel_files.items():(kernel/name).write_bytes(data)

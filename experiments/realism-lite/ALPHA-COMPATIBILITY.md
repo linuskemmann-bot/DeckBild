@@ -77,3 +77,16 @@ swapchains. Both are opt-in, read-only, throttled and use the same host.
 No missing scene call proves native rendering; no FG state proves that all
 presented images are native. The full model remains disabled until verified
 scene color, geometry, UI protection and GPU lifetime are available.
+
+## Native presentation output controller
+- D3D12 WARP native DXGI test run 46596457610: six presentation states passed;
+  output OFF / zero strength was byte exact, ON changed 29125 RGB channels
+  with max 9/255, repeat ON identical, D3D12 debug layer enabled without errors.
+- The new reusable PresentationQueue owns a direct-list allocator, private fence,
+  one bounded recorder and in-flight source reference. It rejects missing
+  permission, non-SDR, unverified queue/frame ordering and HUD policy, and
+  skips a busy slot without a CPU wait. Native test uses the same class that
+  is included in the OptiScaler build. Runtime game-output activation remains
+  disabled pending real host queue, lifecycle and frame-order validation.
+- The preview is color-only, not the pre-UI full model. No performance or game
+  quality claim. HDR and FG remain separate open output cases.

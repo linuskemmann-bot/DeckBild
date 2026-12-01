@@ -15,7 +15,7 @@
 #include <cstdlib>
 #include <memory>
 #include <cstring>
-#include "shadow-record.h"
+#include "presentation-queue.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){
  if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));
@@ -80,7 +80,7 @@ int main(){try{
   OK(dev->GetDeviceRemovedReason());
  };
  auto original=fixture();write("build/native-swapchain-original.rgba8",original);
- std::unique_ptr<realism::ShadowRecord> preview;
+ std::unique_ptr<realism::PresentationQueue> preview;
  Image previousOn;
  const UINT modes[]={0,1,2,0,2,1};
  for(UINT mode:modes){
@@ -97,26 +97,42 @@ int main(){try{
   barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
   list->CopyTextureRegion(&a,0,0,0,&b,nullptr);
   barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
-  if(!preview)preview=std::make_unique<realism::ShadowRecord>(dev.Get(),d,true);
-  // Mode 0: true bypass, mode 1: strength=0 (quantized identity),
-  // mode 2: full preview strength. Copyback only in this owned sample.
-  if(mode!=0){
-    if(!preview->Record(list.Get(),bb.Get(),true,true,mode==1?0.f:1.f))throw std::runtime_error("preview");
-    if(preview->Preview()->GetDesc().Format!=d.Format)throw std::runtime_error("format mismatch");
-    barrier(list.Get(),preview->Preview(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
-    barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
-    list->CopyResource(bb.Get(),preview->Preview());
-    barrier(list.Get(),preview->Preview(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
+  // Submit the upload first. The same queue then orders the real reusable
+  // presentation controller and the test-only readback. No CPU wait between.
+  OK(list->Close());ID3D12CommandList* uploadLists[]={list.Get()};queue->ExecuteCommandLists(1,uploadLists);
+  // Separate test allocator: never reset upload allocator while GPU may use it.
+  ComPtr<ID3D12CommandAllocator> readAlloc;OK(dev->CreateCommandAllocator(qd.Type,IID_PPV_ARGS(&readAlloc)));
+  ComPtr<ID3D12GraphicsCommandList> readList;OK(dev->CreateCommandList(0,qd.Type,readAlloc.Get(),nullptr,IID_PPV_ARGS(&readList)));
+  if(!preview)preview=std::make_unique<realism::PresentationQueue>(queue.Get(),d);
+  realism::PresentationPermit permit{mode!=0,true,true,true,true,true,true,mode==1?0.f:1.f};
+  // Every missing permission must leave the image unmodified.
+  bool realism::PresentationPermit::*gates[]={&realism::PresentationPermit::enabled,&realism::PresentationPermit::outputAuthorized,
+    &realism::PresentationPermit::presentStateVerified,&realism::PresentationPermit::sdrCodeVerified,
+    &realism::PresentationPermit::queueOrderVerified,&realism::PresentationPermit::hudPolicyAccepted,
+    &realism::PresentationPermit::nativeFrameOrderVerified};
+  for(auto gate:gates){
+    auto denied=permit;denied.*gate=false;
+    if(preview->Submit(bb.Get(),denied)!=realism::PresentationResult::Bypass)throw std::runtime_error("unverified presentation accepted");
   }
-  barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
-  b.pResource=readback.Get();list->CopyTextureRegion(&b,0,0,0,&a,nullptr);
-  barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
-  OK(list->Close());ID3D12CommandList* lists[]={list.Get()};queue->ExecuteCommandLists(1,lists);wait();
-  if(mode!=0){
-    if(preview->RecycleAfterCompletion(fence.Get(),serial+1))throw std::runtime_error("premature reuse accepted");
-    if(!preview->RecycleAfterCompletion(fence.Get(),serial)||preview->RecycleAfterCompletion(fence.Get(),serial))throw std::runtime_error("reuse state");
+  // An explicit GPU gate proves busy behaviour deterministically, without
+  // submitting overlapping work or releasing resources while still in flight.
+  ComPtr<ID3D12Fence> gate;
+  if(mode==2){OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));OK(queue->Wait(gate.Get(),1));}
+  auto result=preview->Submit(bb.Get(),permit);
+  bool busyOK=true;
+  if(gate){
+    busyOK=preview->Pending()&&!preview->Retire()&&
+      preview->Submit(bb.Get(),permit)==realism::PresentationResult::Busy;
+    OK(gate->Signal(1));
   }
+  if(!busyOK)throw std::runtime_error("busy slot reused");
+  if(result!=(mode==2?realism::PresentationResult::Submitted:realism::PresentationResult::Bypass))
+    throw std::runtime_error("unexpected presentation result");
+  barrier(readList.Get(),bb.Get(),D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
+  b.pResource=readback.Get();readList->CopyTextureRegion(&b,0,0,0,&a,nullptr);
+  barrier(readList.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
+  OK(readList->Close());ID3D12CommandList* readLists[]={readList.Get()};queue->ExecuteCommandLists(1,readLists);wait();
+  if(!preview->Retire()||preview->Pending()||preview->Failed())throw std::runtime_error("preview retirement failed");
   Image actual(original.size());D3D12_RANGE range{0,SIZE_T(bytes)};OK(readback->Map(0,&range,&ptr));
   for(UINT y=0;y<H;y++)std::memcpy(actual.data()+y*W*4,static_cast<char*>(ptr)+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,W*4);
   readback->Unmap(0,&none);
@@ -151,6 +167,11 @@ int main(){try{
     }
   }
  }
+ // A real resize must not be blocked by a retained old backbuffer.
+ if(!preview->Retire())throw std::runtime_error("pending at resize");
+ OK(sc->ResizeBuffers(2,W,H,DXGI_FORMAT_R8G8B8A8_UNORM,0));
+ preview.reset();
+ std::cout<<"presentation_queue_resize_verified=1\n";
  sc.Reset();sc1.Reset();DestroyWindow(hwnd);UnregisterClassW(wc.lpszClassName,module);
  std::cout<<"native_swapchain_modes_verified=6 debug_layer="<<debugEnabled<<"\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
