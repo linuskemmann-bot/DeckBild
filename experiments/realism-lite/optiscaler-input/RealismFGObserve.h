@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <atomic>
 #include <cstdio>
+#include <shared_mutex>
+#include <cstdint>
 namespace RealismFGObserve {
 inline bool Enabled() noexcept {
     char f[8]{},app[16]{};
@@ -16,6 +18,46 @@ inline bool Due(Stage stage=Stage::XeFGTag) noexcept {
     const auto now=GetTickCount64();
     auto old=last.load(std::memory_order_relaxed);
     return now-old>=5000&&last.compare_exchange_strong(old,now,std::memory_order_relaxed);
+}
+// Scalar metadata only. Never dereference an unretained GPU resource.
+struct ResourceInfo {
+    bool found=false,resource=false,copy=false,waiting=false;
+    int slot=-1;
+    unsigned validity=0,state=0,left=0,top=0,height=0;
+    uint64_t width=0;
+};
+template<class Map,class Key>
+ResourceInfo ReadResource(const Map& map,Key key) {
+    auto it=map.find(key);
+    if(it==map.end())return {};
+    const auto& r=it->second;
+    return {true,r.resource!=nullptr,r.copy!=nullptr,r.waitingExecution,r.frameIndex,
+        static_cast<unsigned>(r.validity),static_cast<unsigned>(r.state),r.left,r.top,r.height,r.width};
+}
+template<class Map,class Key,class Log>
+void Snapshot(const char* provider,unsigned long long frame,unsigned slot,
+              std::shared_mutex& mutex,const Map& resources,Key color,Key depth,Key motion,Key ui,Log log) noexcept {
+    try {
+        ResourceInfo values[4]{};
+        {
+            std::shared_lock<std::shared_mutex> lock(mutex,std::try_to_lock);
+            if(!lock.owns_lock())return;
+            values[0]=ReadResource(resources,color);values[1]=ReadResource(resources,depth);
+            values[2]=ReadResource(resources,motion);values[3]=ReadResource(resources,ui);
+        }
+        // A single locked map snapshot is not a GPU fence, frame identity,
+        // render-rectangle contract, or proof that UI is separated.
+        const char* names[]={"hudless","depth","motion","ui"};
+        for(unsigned i=0;i<4;i++){
+            const auto& v=values[i];
+            char out[512]{};
+            const int n=snprintf(out,sizeof(out),
+                "provider=%s stage=slot_snapshot frame=%llu slot=%u role=%s found=%u resource=%u copy=%u waiting_execution=%u resource_slot=%d validity=%u state=%u rect=%u,%u,%llux%u identity=unverified output=unchanged",
+                provider,frame,slot,names[i],unsigned(v.found),unsigned(v.resource),unsigned(v.copy),unsigned(v.waiting),
+                v.slot,v.validity,v.state,v.left,v.top,static_cast<unsigned long long>(v.width),v.height);
+            if(n>0&&n<static_cast<int>(sizeof(out)))log(out);
+        }
+    }catch(...){}
 }
 template<class Log>
 void XeFG(unsigned long long frame,unsigned slot,bool depthReady,bool motionReady,

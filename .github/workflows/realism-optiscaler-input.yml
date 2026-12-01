@@ -44,6 +44,16 @@ jobs:
       - name: Test experimental component selection and rollback environment
         working-directory: experiments/realism-lite/optiscaler-input
         run: python -m unittest -v test_profile_policy
+      - name: Validate FG scalar snapshot against synthetic resources
+        working-directory: experiments/realism-lite/optiscaler-input
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT fg-observe-test.cpp /Fe:fg-observe-test.exe
+          if errorlevel 1 exit /b 1
+          fg-observe-test.exe
+          if errorlevel 1 exit /b 1
       - run: python experiments/realism-lite/optiscaler-input/instrument.py upstream
       - uses: microsoft/setup-msbuild@v2
       - name: Compile exact upstream with common scene and native presentation adapters

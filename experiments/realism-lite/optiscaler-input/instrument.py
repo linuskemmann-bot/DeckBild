@@ -246,6 +246,10 @@ def instrument_xefg_observation(src):
             IsResourceReady(FG_ResourceType::HudlessColor, fIndex),
             hudless.has_value(), _gameCommandQueue != nullptr, _swapChainContext != nullptr,
             [](const char* msg) { LOG_INFO("DeckBild Realism FG: {}", msg); });
+        RealismFGObserve::Snapshot("xefg", willDispatchFrame, static_cast<unsigned>(fIndex),
+            _resourceMutex[fIndex], _frameResources[fIndex], FG_ResourceType::HudlessColor,
+            FG_ResourceType::Depth, FG_ResourceType::Velocity, FG_ResourceType::UIColor,
+            [](const char* msg) { LOG_INFO("DeckBild Realism FG: {}", msg); });
     }
 
     // When using Hudfix, we always copy hudless as swapchain size''')
@@ -262,6 +266,10 @@ def instrument_fsrfg_observation(src):
             IsResourceReady(FG_ResourceType::Velocity, fIndex),
             IsResourceReady(FG_ResourceType::HudlessColor, fIndex),
             fgConfig.HUDLessColor.resource != nullptr, _gameCommandQueue != nullptr, _fgContext != nullptr,
+            [](const char* msg) { LOG_INFO("DeckBild Realism FG: {}", msg); });
+        RealismFGObserve::Snapshot("fsrfg", willDispatchFrame, static_cast<unsigned>(fIndex),
+            _resourceMutex[fIndex], _frameResources[fIndex], FG_ResourceType::HudlessColor,
+            FG_ResourceType::Depth, FG_ResourceType::Velocity, FG_ResourceType::UIColor,
             [](const char* msg) { LOG_INFO("DeckBild Realism FG: {}", msg); });
     }''')
     return replace_once(src,'    auto dispatchResult = FfxApiProxy::D3D12_Dispatch(&_fgContext, &params->header);',
