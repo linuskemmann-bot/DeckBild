@@ -17,3 +17,5 @@ jobs:
           cd experiments/realism-lite/architecture
           g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address frame-contract-test.cpp -o /tmp/frame-contract-test
           /tmp/frame-contract-test
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsanitize=undefined,address session-guard-test.cpp -o /tmp/session-guard-test
+          /tmp/session-guard-test
