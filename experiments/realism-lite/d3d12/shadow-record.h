@@ -133,6 +133,19 @@ public:
         barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         return true;
     }
+    // For an SDK-owned presentation command list. No submit, wait or fence
+    // signal here; the SDK owner must retain the recorder until its actual
+    // post-execution fence completes. Source must be in verified PRESENT.
+    bool RecordCopyback(ID3D12GraphicsCommandList* list,ID3D12Resource* source,
+                       bool stateVerified,bool sdr,float strength,bool scrgb=false,bool pq=false){
+        if(!Record(list,source,stateVerified,sdr,strength,scrgb,pq))return false;
+        barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        barrier(list,source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyResource(source,preview_.Get());
+        barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        barrier(list,source,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
+        return true;
+    }
     // Only the owning host may certify the fence was signaled after ALL uses
     // of this recorder, and that each owned texture is back in NPS state.
     // No reset on an incomplete fence, device removal or different fence.

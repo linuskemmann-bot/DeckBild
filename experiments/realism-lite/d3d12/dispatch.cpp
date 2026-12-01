@@ -24,6 +24,9 @@
 #else
 #include "ffx-handoff.h"
 #endif
+#ifdef REALISM_FFX_PRESENT_FIXTURE
+#include "ffx-present-bridge.h"
+#endif
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
 #define OK(x) check((x),#x)
@@ -434,6 +437,62 @@ struct Test{
   std::cout<<"pq_model_cases_dispatched=3\n";
   std::cout<<"pq_presentation_cases_dispatched=6\n";
  }
+#ifdef REALISM_FFX_PRESENT_FIXTURE
+ void runFfxPresentFixture(const std::string& dir){
+   constexpr UINT w=128,h=96;
+   auto input=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto output=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_PRESENT,false);
+   auto upload=transfer(input,true),rb=transfer(output,false);
+   void* ptr=nullptr;D3D12_RANGE none{0,0};OK(upload.buf->Map(0,&none,&ptr));
+   for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+       unsigned char q[4]={static_cast<unsigned char>(x<64?42:168),static_cast<unsigned char>(x<64?91:122),static_cast<unsigned char>(x<64?151:61),static_cast<unsigned char>(x%255)};
+       std::memcpy(static_cast<char*>(ptr)+upload.fp.Offset+UINT64(y)*upload.fp.Footprint.RowPitch+x*4,q,4);
+   }
+   upload.buf->Unmap(0,nullptr);
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));copy(input,upload,true);
+   transition(input,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();
+   unsigned originalCalls=0;
+   auto original=+[](ffxCallbackDescFrameGenerationPresent* p,void* context)->ffxReturnCode_t{
+     ++*static_cast<unsigned*>(context);
+     auto* list=static_cast<ID3D12GraphicsCommandList*>(p->commandList);
+     auto* in=static_cast<ID3D12Resource*>(p->currentBackBuffer.resource);
+     auto* out=static_cast<ID3D12Resource*>(p->outputSwapChainBuffer.resource);
+     D3D12_RESOURCE_BARRIER b[2]{};
+     for(auto& t:b){t.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;t.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;t.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;}
+     b[0].Transition.pResource=in;b[0].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+     b[1].Transition.pResource=out;b[1].Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_DEST;
+     list->ResourceBarrier(2,b);list->CopyResource(out,in);
+     for(auto& t:b)std::swap(t.Transition.StateBefore,t.Transition.StateAfter);
+     list->ResourceBarrier(2,b);return FFX_API_RETURN_OK;
+   };
+   realism::FfxPresentBridge bridge(dev.Get(),output->GetDesc(),realism::OutputEncoding::SDR,1);
+   realism::FfxPresentEvidence ev{1,3,true,true,true,true,true};
+   for(unsigned i=0;i<6;i++){
+     OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+     ffxCallbackDescFrameGenerationPresent p{};
+     p.header.type=FFX_API_CALLBACK_DESC_TYPE_FRAMEGENERATION_PRESENT;p.device=dev.Get();p.commandList=cmd.Get();
+     p.currentBackBuffer.resource=input.Get();p.currentBackBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;
+     p.outputSwapChainBuffer.resource=output.Get();p.outputSwapChainBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;
+     p.frameID=i/2;p.isGeneratedFrame=(i%2)==0;
+     // Frames 0 and 1 have both generated and rendered callbacks. Frame 2
+     // deliberately lacks completion evidence: original still runs, no work.
+     auto e=ev;if(i>=4)e.postExecuteFenceVerified=false;
+     auto result=bridge.Invoke(&p,original,&originalCalls,e);
+     if(result.originalResult!=FFX_API_RETURN_OK||(i<4)!=(result.slot>=0))
+         throw std::runtime_error("FFX present callback admission");
+     if(result.slot>=0&&bridge.Retire())throw std::runtime_error("unsubmitted callback prematurely retired");
+     transition(output,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,rb,false);
+     transition(output,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+     if(result.slot>=0){
+       if(!bridge.MarkSubmitted(result.slot,fence.Get(),signal)||bridge.MarkSubmitted(result.slot,fence.Get(),signal)||!bridge.Retire())
+         throw std::runtime_error("FFX callback completion");
+     }
+     save(rb,dir+"/ffx-present-"+std::to_string(i)+".rgba8");
+   }
+   if(originalCalls!=6||!bridge.Stopped())throw std::runtime_error("FFX original composition or fail closed");
+   std::cout<<"ffx_present_callback_fixture=6 native_and_generated=1 original_preserved=1 actual_sdk_types=1 not_live_hook=1\n";
+ }
+#endif
  void runPQ10Queue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
   constexpr UINT W=64,H=48;
   D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R10G10B10A2_UNORM};
@@ -826,6 +885,11 @@ struct Test{
  }
 };
 int main(int argc,char** argv){try{
+#ifdef REALISM_FFX_PRESENT_FIXTURE
+ if(argc==3&&std::string(argv[1])=="--ffx-present-fixture"){
+   Test t;t.runFfxPresentFixture(argv[2]);return 0;
+ }
+#endif
 #ifdef REALISM_INCLUDE_HDR_DIRECT
  if(argc==3&&std::string(argv[1])=="--hdr-direct-rendered-pq"){
    Test t;t.runDirectRendered(argv[2],true);return 0;
