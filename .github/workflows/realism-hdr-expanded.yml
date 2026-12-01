@@ -1,0 +1,46 @@
+name: Realism expanded HDR material development
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - .github/workflows/realism-hdr-expanded.yml
+      - experiments/realism-lite/teacher/train-hdr-expanded.py
+      - experiments/realism-lite/teacher/render-hdr-expanded.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - name: Fetch pinned original linear renders and previous model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15495720578/zip" > /tmp/old.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15496345965/zip" > /tmp/frozen.zip
+          echo "95b62d98d70f0e91aea39d1e1cbf05cd3272de6def042ceb2c9621380de1e91d  /tmp/old.zip" | sha256sum -c
+          echo "cfbfe325c4331317299c65b0fbe9470fad7a0d33491ff3d3509684d8f53cf7f7  /tmp/frozen.zip" | sha256sum -c
+      - name: Render varied HDR training and validation scenes
+        run: python experiments/realism-lite/teacher/render-hdr-expanded.py renders
+      - name: Train three candidates and compare with frozen baseline
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python experiments/realism-lite/teacher/train-hdr-expanded.py /tmp/old.zip renders /tmp/frozen.zip quality
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-hdr-expanded-development
+          path: |
+            quality/
+            renders/**/manifest.json
+            renders/**/*.exr
+          if-no-files-found: error
