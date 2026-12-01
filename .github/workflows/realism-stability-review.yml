@@ -1,0 +1,208 @@
+name: DeckBild 0.3.71 Realism stability package review only
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-stability-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: realism-visual-preview-0-3-71
+  cancel-in-progress: false
+jobs:
+  checkpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      PIN_RUN: '46738295238'
+      PIN_COMMIT: 2cf1f6b6a3ac635114eb48d83900ce949d6f8394
+      VERSION: 0.3.71
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2cf1f6b6a3ac635114eb48d83900ce949d6f8394
+          persist-credentials: false
+      - name: Confirm exact successful source build and D3D12 checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PIN_COMMIT"
+          for spec in "$PIN_RUN:$PIN_COMMIT" "46738295285:$PIN_COMMIT" "46738295436:$PIN_COMMIT" "46738295339:$PIN_COMMIT" "46664765580:6a5830f3945dd131493ecc82f2f1d6c7d07569b5" "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
+            id="${spec%%:*}"
+            sha="${spec#*:}"
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /tmp/run.json
+            jq -e --arg sha "$sha" '.head_sha == $sha and .event == "push"' /tmp/run.json
+            timeout 1200 gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /tmp/run.json
+            jq -e --arg sha "$sha" '.head_sha == $sha and .conclusion == "success"' /tmp/run.json
+          done
+      - name: Restore exact startup-tested host archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15536912208/zip" > /tmp/host.zip
+          echo 'a67c8f571e9c389efe21539367dd17725e76219aeae744f52e33dcb17c66d9a2  /tmp/host.zip' | sha256sum -c
+          mkdir candidate
+          unzip -q /tmp/host.zip -d candidate
+          echo 'b6cfff91e05339f26ff03ac8aa18272e2e9558c08b39fd4a0666759640bb78fc  candidate/OptiScaler.dll' | sha256sum -c
+          echo '767f34b23c664402be2f701531e2684532aeb58a498d237c425f8cf2d6348e11  candidate/OptiScaler-corresponding-source.zip' | sha256sum -c
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("candidate/OptiScaler-corresponding-source.zip") as z:
+              for filename, markers in {
+                  "native-output.h":[b"native: one slot only"],
+                  "RealismNative.h":[b"GlobalMemoryStatusEx",b"native_preview=stopped reason=low_memory",b"Output().Pending()"],
+                  "startup-guard.h":[b"1536ull*1024*1024",b"class MemoryGuard"],
+              }.items():
+                  hits=[n for n in z.namelist() if n.endswith("/"+filename)]
+                  assert len(hits)>=1
+                  assert any(all(m in z.read(n) for m in markers) for n in hits),filename
+          PY
+      - name: Restore exact frozen SDR quality evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15496287800/zip" > /tmp/quality.zip
+          echo '59b2c93d5bb2a487d927014b7e3cc1bfa8c78eecdd58c14a4b29107a4a60c930  /tmp/quality.zip' | sha256sum -c
+          unzip -q /tmp/quality.zip -d quality-evidence
+      - name: Enforce actual independent quality gate, not just successful workflow
+        run: |
+          mapfile -t reports < <(find quality-evidence -name report.json)
+          test "${#reports[@]}" = 1
+          jq -e '.sdr_model_sha256 == "09e403fb1362bf742f32ce96c5d960626c03760789fd18a9afa54f40d2e3ef38" and .sdr.quality_gate == true and (.sdr_phase | length == 3 and all(.synthetic_gate == true))' "${reports[0]}"
+      - name: Verify independent HDR quality artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p hdr-evidence
+          for spec in "15501196551:4a9dab33c4203c8f1165973c0080c3737ce615972ae1d4cced1534e8b96463f5:scRGB" "15500661762:4218f8a90bfbdab1253b17c46f7f6d4dd46830cbbcf4780115bf8ab7fa7bb7f7:PQ"; do
+            IFS=: read -r id sha name <<< "$spec"
+            python experiments/realism-lite/architecture/restore-pinned-artifact.py "$id" "/tmp/$name.zip"
+            echo "$sha  /tmp/$name.zip" | sha256sum -c
+            python -c "import zipfile,json,sys,pathlib; z=zipfile.ZipFile(sys.argv[1]); n=[n for n in z.namelist() if n=='report.json' or n.endswith('/report.json')]; assert len(n)==1; r=json.loads(z.read(n[0])); assert r['model_sha256']=='fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f' and r['quality_gate'] is True; pathlib.Path(sys.argv[2]).write_bytes(z.read(n[0]))" "/tmp/$name.zip" "hdr-evidence/$name.json"
+          done
+      - name: Verify pinned inputs
+        run: |
+          # Exact immutable successful workflow run, not the latest artifact by name.
+          jq -e --arg sha "$PIN_COMMIT" '.experiment_commit == $sha and .upstream_commit == "90d9568d576d93ebb2d6c1c207596d21e9900651" and .default_enabled == false and .installation_approved == false' candidate/candidate.json
+          jq -e '.axial_sdr_candidate.model_sha256 == "09e403fb1362bf742f32ce96c5d960626c03760789fd18a9afa54f40d2e3ef38" and .axial_sdr_candidate.default_enabled == false and .axial_sdr_candidate.hdr_supported == false' candidate/candidate.json
+          jq -e '.dual_model_candidate.hdr_model_sha256 == "fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f" and .dual_model_candidate.default_enabled == false and .dual_model_candidate.fg_supported == false' candidate/candidate.json
+          dll="$(jq -er '.dll_sha256 | select(test("^[a-f0-9]{64}$"))' candidate/candidate.json)"
+          source="$(jq -er '.source_sha256 | select(test("^[a-f0-9]{64}$"))' candidate/candidate.json)"
+          echo "$dll  candidate/OptiScaler.dll" | sha256sum -c
+          echo "$source  candidate/OptiScaler-corresponding-source.zip" | sha256sum -c
+          echo "PIN_DLL=$dll" >> "$GITHUB_ENV"
+          echo "PIN_MANIFEST=$(sha256sum candidate/candidate.json | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 -o /tmp/current.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
+          echo '9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f  /tmp/current.zip' | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
+          7z x /tmp/upstream.7z -o/tmp/stable
+      - name: Reproduce actual library and profile transaction fixture
+        run: |
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          python3 experiments/realism-lite/optiscaler-input/stage_library.py /tmp/current.zip /tmp/upstream.7z "$(dirname "${libs[0]}")" candidate /tmp/realism-current "$PIN_MANIFEST" "$PIN_COMMIT" "$PIN_RUN"
+      - name: Assemble dual-model gameplay alpha with original menu and stock route
+        run: |
+          PYTHONPATH=experiments/realism-lite/optiscaler-input python3 - <<'PY'
+          import ast, hashlib, json, os, shutil, zipfile
+          from pathlib import Path
+          import build_preview_package as b
+          from instrument_native_profile import instrument_native
+          from instrument_dual_profile import instrument_dual
+          from native_menu import frontend, fixture
+          from build_minimal_update import RPC_NEW, replace_once
+          b.MANIFEST_SHA=os.environ["PIN_MANIFEST"]
+          b.HOST_COMMIT=os.environ["PIN_COMMIT"]
+          b.RUN_ID=os.environ["PIN_RUN"]
+          b.DLL_SHA=os.environ["PIN_DLL"]
+          out=Path("/tmp/checkpoint")
+          b.build(Path("/tmp/current.zip"),Path("candidate"),Path("/tmp/realism-current"),out)
+          root=out/"DeckBild"
+          main=root/"main.py"
+          backend=instrument_dual(instrument_native(main.read_text(encoding="utf-8")))
+          # Explicit Alpha button consent enables only timing, never FG inspection.
+          backend=replace_once(backend,'            versions.insert(0, entry.id)', '            if realism_version is not None:\n                launch = "DECKBILD_REALISM_GPU_TIMING=1 " + launch\n            versions.insert(0, entry.id)')
+          # The newer startup-guarded host requires explicit stock stage=effect.
+          # Managed upscaler route is unchanged; stock is the recommended first A/B.
+          backend=replace_once(backend,'                launch = " ".join(k+"="+v for k,v in native_env.items()) + " WINEDLLOVERRIDES=dxgi=n,b " + launch',
+              '                launch = "DECKBILD_REALISM_NATIVE_STAGE=effect " + " ".join(k+"="+v for k,v in native_env.items()) + " WINEDLLOVERRIDES=dxgi=n,b " + launch')
+          main.write_text(backend,encoding="utf-8")
+          pin=root/"py_modules/realism_pin.py"
+          pin.write_text(pin.read_text(encoding="utf-8")+"DUAL_MODEL_CI=True\n",encoding="utf-8")
+          with zipfile.ZipFile("/tmp/current.zip") as original:
+              ui=original.read("DeckBild/dist/index.js").decode("utf-8-sig")
+          js=frontend(ui)
+          old="DX12 · HDR und externe FG aus. HUD-Farben können sich ändern. Der Testknopf bestätigt diese Bedingungen."
+          new="Realism · Spielstandard / DX12, interne und externe FG aus. SDR/HDR automatisch. Aktivitätsnachweis in DeckBild Lab ab 0.4.18; nach Update Realism aus- und wieder einschalten. Der Testknopf bestätigt diese Bedingungen."
+          js=replace_once(js,old,new)
+          (root/"dist/index.js").write_text(js,encoding="utf-8")
+          fixture(out/"native-menu.cjs")
+          assert '"realism_auto_apply"' not in js
+          assert RPC_NEW in js
+          for name in ("package.json","plugin.json"):
+              f=root/name
+              data=json.loads(f.read_text())
+              if "version" in data:
+                  assert data["version"]=="0.3.62"
+                  data["version"]=os.environ["VERSION"]
+                  f.write_text(json.dumps(data,indent=2)+"\n")
+          (root/"realism/README.txt").write_text("Stability review only; single native slot and physical-memory stop. Not approved for device installation. Start with Witcher 3 DX12, stock, internal/external FG off. Startup-guarded host; effect after successful presents; stop on timing faults. Frozen axial SDR and direct HDR models. Presentation color correction, not DLSS 5 or scene reconstruction. May affect HUD. Default off. Reset restores original game files. No device performance claim. New Vulkan FP32 640x400 experiments are not integrated in this D3D12 package.\n")
+          for f in root.rglob("*.py"):ast.parse(f.read_text(encoding="utf-8-sig"))
+          release=Path("release");release.mkdir()
+          target=release/("DeckBild-"+os.environ["VERSION"]+".zip")
+          with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED,compresslevel=5) as z:
+              for f in sorted(root.rglob("*")):
+                  if f.is_file():z.write(f,f.relative_to(out).as_posix())
+          with zipfile.ZipFile(target) as z:
+              assert z.testzip() is None
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()==os.environ["PIN_DLL"]
+              z.extractall("/tmp/checkpoint-final")
+          for name in ("OptiScaler-corresponding-source.zip","OptiScaler-LICENSE.txt"):
+              shutil.copyfile(out/name,release/name)
+          shutil.copyfile(Path("candidate/candidate.json"),release/"candidate.json")
+          PY
+      - name: Test actual final ZIP contents, menu and rollback
+        run: |
+          node --check /tmp/checkpoint-final/DeckBild/dist/index.js
+          node experiments/realism-lite/optiscaler-input/test_native_menu.cjs /tmp/checkpoint/native-menu.cjs
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          # Run the actual final package rollback tests with additional timing flag assertions.
+          cp experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/timing-apply-test.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("/tmp/timing-apply-test.py")
+          s=p.read_text()
+          for obj,anchor in [("on",'        check(sha((target/"dxgi.dll").resolve())==DLL_SHA,"wrong test proxy")'),("native",'            check(native["opti_version"]==ID and sha((target/"dxgi.dll").resolve())==DLL_SHA,"native proxy pin")')]:
+              assert s.count(anchor)==1
+              indent=anchor[:len(anchor)-len(anchor.lstrip())]
+              s=s.replace(anchor,anchor+'\n'+indent+'check('+obj+'["launch"].count("DECKBILD_REALISM_GPU_TIMING=1")==1,"missing alpha timing flag")')
+          anchor='        check(off["original"]==original and off["launch"]==normal["launch"],"original launch options not restored")'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+'\n        check("DECKBILD_REALISM_GPU_TIMING" not in off["launch"],"timing leaked")')
+          anchor='            check(native["opti_version"]==ID and sha((target/"dxgi.dll").resolve())==DLL_SHA,"native proxy pin")'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+'\n            check(native["launch"].count("DECKBILD_REALISM_NATIVE_STAGE=effect")==1,"missing native effect stage")')
+          anchor='            check(not any(k+"=" in off["launch"] for k in NATIVE_FLAGS),"native flags leaked")'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,anchor+'\n            check("DECKBILD_REALISM_NATIVE_STAGE" not in off["launch"],"native stage leaked")')
+          p.write_text(s)
+          PY
+          python3 /tmp/timing-apply-test.py /tmp/checkpoint-final/DeckBild "$(dirname "${libs[0]}")" --native --dual-model
+          cd release
+          cp "$(find ../quality-evidence -name report.json)" quality-report.json
+          cp ../hdr-evidence/scRGB.json quality-hdr-scrgb.json
+          cp ../hdr-evidence/PQ.json quality-hdr-pq.json
+          sha256sum DeckBild-*.zip OptiScaler-corresponding-source.zip OptiScaler-LICENSE.txt candidate.json quality-report.json quality-hdr-scrgb.json quality-hdr-pq.json > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-0.3.71-Stability-Review
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
