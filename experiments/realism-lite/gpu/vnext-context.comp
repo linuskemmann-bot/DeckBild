@@ -1,0 +1,39 @@
+#version 450
+// Independent vNext research. Feature-major weights, no vendor assets.
+// Coarse 8 features evaluated once per 2x2 low-resolution cell.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D lowColor;
+layout(std430,set=0,binding=1) readonly buffer Model { float w[]; };
+layout(rgba32f,set=0,binding=2) uniform writeonly image2D features0;
+layout(rgba32f,set=0,binding=3) uniform writeonly image2D features1;
+layout(push_constant) uniform Settings { uint enabled; uint sdrConfirmed; } settings;
+bool finite4(vec4 x){return !any(isnan(x))&&!any(isinf(x));}
+bool rgbOK(vec3 c){return !any(isnan(c))&&!any(isinf(c))&&all(greaterThanEqual(c,vec3(0)))&&all(lessThanEqual(c,vec3(1)));}
+void invalid(ivec2 p){imageStore(features0,p,vec4(-1));imageStore(features1,p,vec4(-1));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=imageSize(features0),low=textureSize(lowColor,0);
+    if(any(greaterThanEqual(p,s)))return;
+    if(any(notEqual(imageSize(features1),s)))return; // reject mismatched host bindings
+    if(settings.enabled!=1u||settings.sdrConfirmed!=1u||any(notEqual(low,s*2))||w.length()!=644){invalid(p);return;}
+    vec3 n[9];int k=0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        ivec2 q=clamp(p+ivec2(x,y),ivec2(0),s-1)*2;
+        vec3 c=vec3(0);
+        for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
+            vec3 t=texelFetch(lowColor,q+ivec2(dx,dy),0).rgb;
+            if(!rgbOK(t)){invalid(p);return;}c+=t;
+        }
+        c*=.25;
+        // Match the training contract: pooled color stored as FP16.
+        c=vec3(unpackHalf2x16(packHalf2x16(c.rg)),unpackHalf2x16(packHalf2x16(vec2(c.b,0))).x);
+        n[k++]=c-.5;
+    }
+    vec4 a=vec4(0),b=vec4(0);
+    for(int j=0;j<8;j++){
+        float v=w[552+j];
+        for(int i=0;i<9;i++)for(int c=0;c<3;c++)v+=n[i][c]*w[336+(i*3+c)*8+j];
+        if(isnan(v)||isinf(v)){invalid(p);return;}
+        if(j<4)a[j]=max(v,0.0);else b[j-4]=max(v,0.0);
+    }
+    imageStore(features0,p,a);imageStore(features1,p,b);
+}

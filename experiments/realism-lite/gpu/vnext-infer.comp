@@ -1,0 +1,45 @@
+#version 450
+// Fixed ABI: W[27,12], b[12], U[27,8], c[8], V[20,4], d[4] = 644 floats.
+// Output alpha is signed detail gain, NOT a conventional validity channel.
+// Invalid is -2; valid gain is [-.25,.25].
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D lowColor;
+layout(set=0,binding=1) uniform sampler2D features0;
+layout(set=0,binding=2) uniform sampler2D features1;
+layout(std430,set=0,binding=3) readonly buffer Model { float w[]; };
+layout(rgba16f,set=0,binding=4) uniform writeonly image2D residual;
+layout(push_constant) uniform Settings { uint enabled; uint sdrConfirmed; } settings;
+bool valid4(vec4 a){return !any(isnan(a))&&!any(isinf(a))&&all(greaterThanEqual(a,vec4(0)));}
+bool rgbOK(vec3 c){return !any(isnan(c))&&!any(isinf(c))&&all(greaterThanEqual(c,vec3(0)))&&all(lessThanEqual(c,vec3(1)));}
+void invalid(ivec2 p){imageStore(residual,p,vec4(0,0,0,-2));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=imageSize(residual),cs=textureSize(features0,0);
+    if(any(greaterThanEqual(p,s)))return;
+    if(settings.enabled!=1u||settings.sdrConfirmed!=1u||any(notEqual(textureSize(lowColor,0),s))||any(notEqual(cs*2,s))||any(notEqual(textureSize(features1,0),cs))||w.length()!=644){invalid(p);return;}
+    vec3 n[9];int k=0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        vec3 t=texelFetch(lowColor,clamp(p+ivec2(x,y),ivec2(0),s-1),0).rgb;
+        if(!rgbOK(t)){invalid(p);return;}n[k++]=t-.5;
+    }
+    vec4 delta=vec4(w[640],w[641],w[642],w[643]);
+    for(int j=0;j<12;j++){
+        float h=w[324+j];
+        for(int i=0;i<9;i++)for(int c=0;c<3;c++)h+=n[i][c]*w[(i*3+c)*12+j];
+        if(isnan(h)||isinf(h)){invalid(p);return;}
+        int b=560+j*4;delta+=max(h,0.0)*vec4(w[b],w[b+1],w[b+2],w[b+3]);
+    }
+    vec2 uv=(vec2(p)+.5)*.5-.5;ivec2 base=ivec2(floor(uv));vec2 f=fract(uv);
+    vec4 ca=vec4(0),cb=vec4(0);
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec2 q=clamp(base+ivec2(x,y),ivec2(0),cs-1);
+        vec4 a=texelFetch(features0,q,0),b=texelFetch(features1,q,0);
+        if(!valid4(a)||!valid4(b)){invalid(p);return;}
+        float k=(x==0?1-f.x:f.x)*(y==0?1-f.y:f.y);ca+=k*a;cb+=k*b;
+    }
+    for(int j=0;j<8;j++){
+        int b=560+(12+j)*4;
+        delta+=(j<4?ca[j]:cb[j-4])*vec4(w[b],w[b+1],w[b+2],w[b+3]);
+    }
+    if(any(isnan(delta))||any(isinf(delta))){invalid(p);return;}
+    imageStore(residual,p,clamp(delta,vec4(-.1,-.1,-.1,-.25),vec4(.1,.1,.1,.25)));
+}

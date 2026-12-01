@@ -1,0 +1,50 @@
+name: Realism vNext Vulkan material detail compute
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-vnext-gpu.yml'
+      - 'experiments/realism-lite/gpu/vnext-*'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/gpu
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ libvulkan-dev glslang-tools spirv-tools mesa-vulkan-drivers vulkan-validationlayers
+          python -m pip install numpy==2.2.6 pillow==11.3.0
+      - run: |
+          set -euo pipefail
+          mkdir -p build
+          for shader in vnext-context vnext-infer vnext-composite; do
+            glslangValidator -V --target-env vulkan1.1 "$shader.comp" -o "build/$shader.spv"
+            spirv-val --target-env vulkan1.1 "build/$shader.spv"
+          done
+          g++ -std=c++17 -O2 vnext-fixture.cpp -lvulkan -o build/vnext-fixture
+          python vnext-reference.py make build/fixtures
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$VK_ICD_FILENAMES"
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+          for mode in 0 1 2 3 4; do build/vnext-fixture build build/fixtures "$mode"; done 2>&1 | tee build/vnext-gpu.log
+          if grep -Ei 'validation error|VUID-|UNASSIGNED-' build/vnext-gpu.log; then exit 1; fi
+          python vnext-reference.py verify build/fixtures | tee build/vnext-parity.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vnext-material-gpu-evidence
+          path: |
+            experiments/realism-lite/gpu/build/vnext-*.spv
+            experiments/realism-lite/gpu/build/vnext-*.log
+          if-no-files-found: error
