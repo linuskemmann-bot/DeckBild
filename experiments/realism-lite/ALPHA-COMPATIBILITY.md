@@ -250,3 +250,39 @@ yet. Version 0.3.66 remains unchanged.
 - Next combined CI build must pass the pinned ring/resize tests and independent
   SDR/HDR quality evidence. No public intermediate release; latest stable
   and the existing SDR alpha are unchanged.
+
+
+## Provider-level pre-UI route — 2026-12-01
+- The shared SDR/HDR host, ring, and resize gates passed run
+  46674229866. Still CI-only; no new public release.
+- Actual unmodified AMD SDK UI composition source compiled and ran on WARP:
+  46675594984. Separate corrected scene and original UI layer; opaque UI and
+  original input byte exact. Both straight and premultiplied alpha, rendered
+  and generated-kind test inputs. Not actual interpolated game footage.
+- SDK source audit established interpolated output is declared UAV, real
+  replacement scene PRESENT. RecordSceneCopy now transitions from and
+  restores exactly the verified source state, not an assumed swapchain state.
+  Run 46676150163 passed all four cases with that distinction.
+- Provider scene session with actual SDK compositor: run 46676860117
+  succeeded. Two distinct scenes (rendered PRESENT, generated UAV), two
+  simultaneously recorded/submitted command lists per pair, exact
+  composition-fence values, two pairs, opaque HUD exact, repeatable output,
+  invalid plan/unknown encoding/closed session exact bypass. No actual
+  interpolation algorithm or game was executed.
+- SDK2 source overlay inserts the session into the explicitly extensible
+  FrameinterpolationPresentInfoExt, not the SDK1 ABI types. Uses scheduled
+  real/generated doPresent mask, real presentIndex, exact default compositor,
+  original post-execution compositionFenceGPU signal. The separate scene/UI
+  path refuses unknown color, missing HUD layer, custom compositor, unsupported
+  texture, partial pair, stale ticket, and fence reset. A full-size scene
+  scratch texture is needed per slot; the 128 MiB pair-budget is an estimated
+  conservative cap, not measured VRAM. It does not rearm on provider resize.
+- Full SDK source TU compile initially failed in upstream ffx_provider.h
+  (missing ffxProviderExternal definition and C++20 std::span).
+  The isolated object-only check now uses C++20 and the original declaration
+  of GetResourceSizeFromDescription instead of that unused provider machinery;
+  no fake definition, linking or runtime DLL. Both frozen models are embedded
+  for the compilation check. Its result is still pending. Source experiment
+  requires a compatible complete provider build and deployment/rollback
+  validation, not just this object. Real OptiScaler provider DLL, XeFG,
+  external FG, and Deck hardware performance remain unverified.

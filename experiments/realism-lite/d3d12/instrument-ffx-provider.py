@@ -31,7 +31,7 @@ def patch(root):
     for symbol in ('CreateBackend(', 'MustCreateBackend(', 'GetBackendContextGpuMemoryUsage('):
         if symbol in s:raise ValueError('additional backend dependency '+symbol)
     s=once(s,'#include "../../../api/internal/ffx_backends.h"',
-           '// Object-only compile isolation: original SDK declaration, no body.\\n'+declaration)
+           '// Object-only compile isolation: original SDK declaration, no body.\n'+declaration)
     s=once(s,'        pacingEntry->presentCallback(reinterpret_cast<ffxCallbackDescFrameGenerationPresent*> (&desc), pacingEntry->presentCallbackContext);',
         '''        UINT64 realismTicket=0;
         if constexpr (std::is_same_v<PresentType, FrameinterpolationPresentInfoExt> &&
