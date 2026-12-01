@@ -24,7 +24,7 @@ class FfxProviderScene {
     ComPtr<ID3D12Fence> fence_;
     D3D12_RESOURCE_DESC format_{};
     OutputEncoding encoding_=OutputEncoding::Unknown;
-    bool stopped_=false,group_=false;
+    bool stopped_=false,group_=false,fenceEpochInvalid_=false;
     UINT64 lastIndex_=0,lastTicket_=0,base_=0;
     unsigned planMask_=0,seenMask_=0;
     FfxApiResource planned_[2]{};
@@ -35,6 +35,7 @@ class FfxProviderScene {
     static bool Enabled() noexcept {
         return ExactFlag("DECKBILD_REALISM_FFX_SOURCE_EXPERIMENT","1")&&ExactFlag("SteamAppId","292030");
     }
+    const bool enabled_=Enabled();
     static bool sameObject(IUnknown* a,IUnknown* b) noexcept {
         if(!a||!b)return false;
         if(a==b)return true;
@@ -114,7 +115,7 @@ public:
         (void)fence_.Detach();(void)queue_.Detach();(void)device_.Detach();
     }
     void Color(DXGI_COLOR_SPACE_TYPE c,HRESULT hr) noexcept {
-        if(!Enabled())return;
+        if(!enabled_)return;
         std::scoped_lock l(lock_);
         if(FAILED(hr))return;
         const auto next=c==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709?OutputEncoding::SDR:
@@ -123,17 +124,18 @@ public:
         if(device_&&next!=encoding_)StopLocked();
         encoding_=next;
     }
-    void Stop() noexcept {if(!Enabled())return;std::scoped_lock l(lock_);StopLocked();}
+    void Stop() noexcept {if(!enabled_)return;std::scoped_lock l(lock_);StopLocked();}
     // Called after the provider's actual wait-for-presents and thread join,
     // before it resets counters/fences. This experiment never re-arms a used
     // session after a lifecycle change; the original provider still proceeds.
     bool DrainBeforeFenceReset() noexcept {
-        if(!Enabled())return true;std::scoped_lock l(lock_);stopped_=true;
+        if(!enabled_)return true;std::scoped_lock l(lock_);stopped_=true;
         if(RetireLocked()){
             for(auto& s:slots_){s.recorder.reset();s.corrected.Reset();}
             return true;
         }
         // Never allow reset fence values to be mistaken for old completion.
+        fenceEpochInvalid_=true;
         for(auto& s:slots_)if(s.pending)s.submitted=false;
         return false;
     }
@@ -143,10 +145,19 @@ public:
                    bool eligible) noexcept {
         Result r{};
         if(!original)return r;
-        if(!Enabled()) {r.originalResult=original(p,context);return r;}
-        auto invoke=[&](ffxCallbackDescFrameGenerationPresent* v){r.originalResult=original(v,context);return r;};
-        std::scoped_lock l(lock_);
+        // Never hold the experimental mutex across an arbitrary original
+        // callback. The exact default compositor is selected by the source
+        // overlay, but custom callbacks always execute unmodified.
+        if(!enabled_){try{r.originalResult=original(p,context);}catch(...){}return r;}
+        std::unique_lock<std::mutex> l(lock_);
+        auto invoke=[&](ffxCallbackDescFrameGenerationPresent* v){
+            if(l.owns_lock())l.unlock();
+            try{r.originalResult=original(v,context);}catch(...){}
+            return r;
+        };
         if(stopped_)return invoke(p);
+        if(!device_&&(encoding_==OutputEncoding::Unknown||!eligible))
+            return invoke(p); // wait for positive evidence before arming
         try{
             RetireLocked();
             if(stopped_||!eligible||!p||encoding_==OutputEncoding::Unknown||
@@ -215,9 +226,9 @@ public:
             // Exact default SDK compositor only reads the surface format,
             // resource pointer and state. No third-party callback receives
             // this substituted descriptor or an invented resource identity.
-            r.originalResult=original(&forwarded,context);
-            if(r.originalResult!=FFX_API_RETURN_OK)StopLocked();
-            return r;
+            auto completed=invoke(&forwarded);
+            if(completed.originalResult!=FFX_API_RETURN_OK){std::scoped_lock relock(lock_);StopLocked();}
+            return completed;
         }catch(...){
             StopLocked();
             if(r.ticket)return r; // commands may already be recorded, don't compose twice
@@ -229,6 +240,7 @@ public:
     bool Complete(UINT64 ticket,ID3D12Fence* fence,UINT64 index,HRESULT signal) noexcept {
         if(!ticket)return true;
         std::scoped_lock l(lock_);
+        if(fenceEpochInvalid_)return false;
         for(auto& s:slots_)if(s.pending&&s.ticket==ticket){
             if(s.submitted||!sameObject(fence,fence_.Get())||index!=s.value||FAILED(signal)){
                 StopLocked();return false;

@@ -30,6 +30,7 @@
 #ifdef REALISM_FFX_UI_FIXTURE
 #include <ffx_framegeneration.h>
 #include "FrameInterpolationSwapchainDX12_UiComposition.h"
+#include "ffx-provider-scene.h"
 #endif
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
@@ -551,6 +552,116 @@ struct Test{
  }
 #endif
 #ifdef REALISM_FFX_UI_FIXTURE
+ void runFfxProviderSession(const std::string& dir){
+   constexpr UINT w=128,h=96;
+   struct Cleanup {~Cleanup(){releaseUiBlitGpuResources();}} cleanup;
+   auto real=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto generated=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,true);
+   auto ui=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto od=real->GetDesc();od.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+   Res outputs[]={resource(od,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_PRESENT),
+                 resource(od,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_PRESENT)};
+   auto realUp=transfer(real,true),genUp=transfer(generated,true),uiUp=transfer(ui,true);
+   auto fill=[&](const Transfer& t,unsigned kind){
+     void* ptr=nullptr;D3D12_RANGE none{0,0};OK(t.buf->Map(0,&none,&ptr));
+     for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+       unsigned char q[4]={static_cast<unsigned char>(x<64?42+kind*4:168-kind*4),
+                           static_cast<unsigned char>(x<64?91:122),static_cast<unsigned char>(x<64?151:61),255};
+       if(kind==2){q[0]=210;q[1]=90;q[2]=35;q[3]=x<32?255:x<64?128:0;}
+       memcpy(static_cast<char*>(ptr)+t.fp.Offset+UINT64(y)*t.fp.Footprint.RowPitch+x*4,q,4);
+     }
+     t.buf->Unmap(0,nullptr);
+   };
+   fill(realUp,0);fill(genUp,1);fill(uiUp,2);
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   copy(real,realUp,true);copy(generated,genUp,true);copy(ui,uiUp,true);
+   transition(real,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
+   transition(generated,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   transition(ui,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();
+   auto make=[](ID3D12Resource* resource,UINT state){
+     FfxApiResource r{};r.resource=resource;r.state=state;
+     r.description.format=FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;return r;
+   };
+   const auto realDesc=make(real.Get(),FFX_API_RESOURCE_STATE_PRESENT);
+   const auto generatedDesc=make(generated.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+   const auto uiDesc=make(ui.Get(),FFX_API_RESOURCE_STATE_PRESENT);
+   auto desc=[&](ID3D12GraphicsCommandList* l,unsigned kind,UINT64 id){
+     ffxCallbackDescFrameGenerationPresent p{};
+     p.header.type=FFX_API_CALLBACK_DESC_TYPE_FRAMEGENERATION_PRESENT;
+     p.device=dev.Get();p.commandList=l;p.currentUI=uiDesc;
+     p.currentBackBuffer=kind==0?generatedDesc:realDesc;
+     p.outputSwapChainBuffer=make(outputs[kind].Get(),FFX_API_RESOURCE_STATE_PRESENT);
+     p.frameID=id;p.isGeneratedFrame=kind==0;return p;
+   };
+   auto read=[&](unsigned kind,const std::string& n){
+     auto r=outputs[kind];auto rb=transfer(r,false);
+     OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+     transition(r,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(r,rb,false);
+     transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();save(rb,dir+"/"+n+".rgba8");
+   };
+   // Establish the exact original output using the real AMD compositor.
+   for(unsigned k=0;k<2;k++){
+     OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));auto p=desc(cmd.Get(),k,0);
+     if(ffxFrameInterpolationUiComposition(&p,nullptr)!=FFX_API_RETURN_OK)throw std::runtime_error("SDK baseline compositor");
+     finish();read(k,"provider-base-"+std::to_string(k));
+   }
+   OK(SetEnvironmentVariableA("SteamAppId","292030")?S_OK:E_FAIL);
+   OK(SetEnvironmentVariableA("DECKBILD_REALISM_FFX_SOURCE_EXPERIMENT","1")?S_OK:E_FAIL);
+   realism::FfxProviderScene session;
+   // The actual provider uses a separate fence whose values are presentIndex,
+   // not the test upload/readback command serial.
+   ComPtr<ID3D12Fence> composition;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&composition)));
+   // Before explicit successful color confirmation, preserve original output.
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   auto unknown=desc(cmd.Get(),0,1);
+   session.Color(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,E_FAIL);
+   auto denied=session.Compose(&unknown,ffxFrameInterpolationUiComposition,nullptr,queue.Get(),composition.Get(),0,1,3,realDesc,generatedDesc,true);
+   if(denied.ticket||denied.originalResult!=FFX_API_RETURN_OK)throw std::runtime_error("unverified provider color");
+   finish();read(0,"provider-unverified");
+   session.Color(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,S_OK);
+   for(unsigned pair=0;pair<2;pair++){
+     ComPtr<ID3D12CommandAllocator> al[2];ComPtr<ID3D12GraphicsCommandList> ls[2];
+     realism::FfxProviderScene::Result result[2];
+     for(unsigned k=0;k<2;k++){
+       OK(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&al[k])));
+       OK(dev->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,al[k].Get(),nullptr,IID_PPV_ARGS(&ls[k])));
+       auto p=desc(ls[k].Get(),k,pair+2);
+       result[k]=session.Compose(&p,ffxFrameInterpolationUiComposition,nullptr,queue.Get(),composition.Get(),pair*2,pair*2+k+1,3,realDesc,generatedDesc,true);
+       if(!result[k].ticket||result[k].originalResult!=FFX_API_RETURN_OK||
+          p.currentBackBuffer.resource!=(k?real.Get():generated.Get()))
+           throw std::runtime_error("provider pair scene admission");
+       OK(ls[k]->Close());
+     }
+     ComPtr<ID3D12Fence> gate;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));
+     OK(queue->Wait(gate.Get(),1));
+     bool completed=true;
+     for(unsigned k=0;k<2;k++){
+       ID3D12CommandList* lists[]={ls[k].Get()};queue->ExecuteCommandLists(1,lists);
+       const UINT64 index=pair*2+k+1;auto hr=queue->Signal(composition.Get(),index);
+       completed=completed&&SUCCEEDED(hr)&&session.Complete(result[k].ticket,composition.Get(),index,hr);
+     }
+     OK(gate->Signal(1));
+     // A normal readback on the same queue guarantees completion before
+     // the next pair is admitted; both correction commands were in flight.
+     for(unsigned k=0;k<2;k++)read(k,"provider-pair-"+std::to_string(pair)+"-"+std::to_string(k));
+     if(!completed)throw std::runtime_error("actual provider completion");
+   }
+   // A bad scheduled pair (generated resource missing) must bypass the whole
+   // first callback. The original AMD compositor still receives original input.
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   auto invalid=desc(cmd.Get(),0,4);
+   auto bad=session.Compose(&invalid,ffxFrameInterpolationUiComposition,nullptr,queue.Get(),composition.Get(),4,5,3,realDesc,FfxApiResource{},true);
+   if(bad.ticket||bad.originalResult!=FFX_API_RETURN_OK)throw std::runtime_error("invalid planned pair admitted");
+   finish();read(0,"provider-bad-plan");
+   if(!session.DrainBeforeFenceReset())throw std::runtime_error("provider drain");
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   auto after=desc(cmd.Get(),1,5);
+   auto closed=session.Compose(&after,ffxFrameInterpolationUiComposition,nullptr,queue.Get(),composition.Get(),0,1,1,realDesc,FfxApiResource{},true);
+   if(closed.ticket||closed.originalResult!=FFX_API_RETURN_OK)throw std::runtime_error("closed provider revived");
+   finish();read(1,"provider-closed");
+   SetEnvironmentVariableA("DECKBILD_REALISM_FFX_SOURCE_EXPERIMENT",nullptr);
+   std::cout<<"ffx_provider_session_actual_compositor_pairs=2 provider_fence=1 generated_uav=1 invalid_pair_bypass=1 drain=1 not_live_hook=1\n";
+ }
  void runFfxUiFixture(const std::string& dir){
    constexpr UINT w=128,h=96;
    struct Cleanup {~Cleanup(){releaseUiBlitGpuResources();}} cleanup;
@@ -1073,6 +1184,7 @@ struct Test{
 };
 int main(int argc,char** argv){try{
 #ifdef REALISM_FFX_UI_FIXTURE
+ if(argc==3&&std::string(argv[1])=="--ffx-provider-session"){Test t;t.runFfxProviderSession(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--ffx-ui-fixture"){Test t;t.runFfxUiFixture(argv[2]);return 0;}
 #endif
  if(argc==3&&std::string(argv[1])=="--presentation-ring"){Test t;t.runPresentationRing(argv[2]);return 0;}
