@@ -50,6 +50,8 @@ def fixture(tmp):
         _apply=main.Plugin._apply
         realism_apply=main.Plugin.realism_apply
         apply=main.Plugin.apply
+        _reset=main.Plugin._reset
+        reset=main.Plugin.reset
         def _file(self,appid):return state_file
         def _read(self,appid):return json.loads(state_file.read_text()) if state_file.exists() else {}
         def _game(self,appid,allow_native=False):
@@ -99,6 +101,17 @@ def fixture(tmp):
             check(off["original"]==original and off["launch"]==normal["launch"],"native rollback launch")
             check(not any(k+"=" in off["launch"] for k in NATIVE_FLAGS),"native flags leaked")
             check(sha((target/"dxgi.dll").resolve())==stable_sha,"native rollback DLL")
+            off["phase"]="done";state_file.write_text(json.dumps(off))
+            native=await h.realism_apply("292030","stock","off",off["launch"],True,True,True,True)
+            check(native.get("files_ready") is True and native.get("native_realism") is True,repr(native))
+            native["phase"]="done";state_file.write_text(json.dumps(native))
+            restored=await h.reset("292030",native["launch"])
+            check("error" not in restored and restored.get("files_ready") is True,repr(restored))
+            check(restored.get("restore_to",restored.get("launch"))==original,"native reset lost original options: "+repr(restored))
+            check({p.name:p.read_bytes() for p in target.iterdir() if p.is_file()}==original_files,"native reset left game files")
+            check(set(p.name for p in target.iterdir())==set(original_files),"native reset left paths")
+            print("actual_native_stock_reset=passed")
+            return
         result=patcher.unpatch_directory(target)
         check(result.get("status")=="success",repr(result))
         check({p.name:p.read_bytes() for p in target.iterdir() if p.is_file()}==original_files,"stock files not restored")
