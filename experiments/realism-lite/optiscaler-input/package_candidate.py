@@ -25,7 +25,7 @@ def package(root,dll,dest):
     if not dll.is_relative_to(expected):raise ValueError(f"binary outside build directory: {dll}; expected {expected}")
     paths=set(git(root,"ls-files","--recurse-submodules","-z").decode("utf-8").split("\0"))
     paths.discard("")
-    paths.update(("OptiScaler/inputs/RealismInput.h","OptiScaler/inputs/RealismHost.h"))
+    paths.update(("OptiScaler/inputs/RealismInput.h","OptiScaler/inputs/RealismHost.h","OptiScaler/inputs/RealismNative.h"))
     paths.update(p.relative_to(root).as_posix() for p in (root/"OptiScaler/inputs/realism-kernel").glob("*.h"))
     if "OptiScaler/inputs/realism-kernel/embedded-kernel.h" not in paths:raise ValueError("missing embedded kernel")
     if "LICENSE" not in paths or "OptiScaler/inputs/FfxApi_Dx12.cpp" not in paths:

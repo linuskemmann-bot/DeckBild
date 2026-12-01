@@ -124,3 +124,15 @@ an explicit SDR test and normal-apply off action. Native stock with no upscaler
 is still not connected to the DeckBild profile transaction, and FG/HDR and
 full scene/UI protection are not supported by this preview. Package validation
 and real game test remain required.
+
+## Native stock probe (post-preview release)
+An isolated, diagnostic-only DXGI-proxy startup uses the original library loader
+in passthrough mode and exits before normal OptiScaler hooks. Its opt-in is
+separate from the released preview, scoped to Witcher app 292030 and dxgi.dll.
+Factory enumeration and presentation calls forward their original arguments;
+only supported desktop DX12 swapchains are wrapped for one metadata observation
+of a same-device direct queue and backbuffer. No GPU dispatch or pixel changes.
+Resize/fullscreen ends observation; unsupported interfaces are passed through.
+This is source-level scaffolding pending full compile and device validation,
+not a claim that the native graphics profile is ready. The released preview
+and its stable counterpart remain unchanged. No DeckBild UI enables this mode.

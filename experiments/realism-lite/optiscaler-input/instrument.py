@@ -73,6 +73,140 @@ def instrument_present(src):
     src=src[:entry]+'\n    RealismHost::StopPreview(_real);'+src[entry:]
     return src
 
+
+def native_entry(src,marker,code):
+    if src.count(marker)!=1:raise ValueError('unexpected native entry '+marker)
+    pos=src.index('{',src.index(marker))+1
+    return src[:pos]+'\n'+code+'\n'+src[pos:]
+
+def instrument_native_startup(src):
+    src=replace_once(src,'#include <hooks/Dxgi_Hooks.h>','#include <hooks/Dxgi_Hooks.h>\n#include "inputs/RealismNative.h"')
+    anchor='        CheckForExcludedProcess();\n\n        if (_passThruMode)'
+    return replace_once(src,anchor,'''        CheckForExcludedProcess();
+
+        // Separate native observation mode: use the existing original-DXGI
+        // loader, then exit startup before ALL regular OptiScaler hooks.
+        // No driver/upscaler proxies, spoofing, plugins or FG initialized.
+        if (!_passThruMode && RealismNative::Requested() &&
+            _wcsicmp(Util::DllPath().filename().wstring().c_str(), L"dxgi.dll") == 0)
+        {
+            PrepareLogger();
+            NtdllProxy::Init();
+            KernelBaseProxy::Init();
+            Kernel32Proxy::Init();
+            _passThruMode = true;
+            CheckWorkingMode();
+            RealismNative::active = State::Instance().workingMode == WorkingMode::Dxgi &&
+                                    DxgiProxy::Module() != nullptr;
+            LOG_INFO("DeckBild Realism native probe: {}", RealismNative::active ? "DXGI-only" : "bypass");
+            break;
+        }
+
+        if (_passThruMode)''')
+
+def instrument_native_exports(src):
+    src=replace_once(src,'#include <proxies/KernelBase_Proxy.h>','#include <proxies/KernelBase_Proxy.h>\n#include <wrapped/wrapped_factory.h>\n#include "../inputs/RealismNative.h"')
+    marker='HRESULT WINAPI _CreateDXGIFactory(REFIID riid, IDXGIFactory** ppFactory)'
+    helper='''// Only wrap known DXGI factory interfaces; keep original HRESULT and
+// ownership when an allocation fails or an unsupported IID is requested.
+template<class T>
+static HRESULT NativeFactoryResult(HRESULT result, REFIID riid, T** ppFactory)
+{
+    if (!RealismNative::Active() || FAILED(result) || !ppFactory || !*ppFactory)
+        return result;
+    if (riid != __uuidof(IDXGIFactory) && riid != __uuidof(IDXGIFactory1) &&
+        riid != __uuidof(IDXGIFactory2) && riid != __uuidof(IDXGIFactory3) &&
+        riid != __uuidof(IDXGIFactory4) && riid != __uuidof(IDXGIFactory5) &&
+        riid != __uuidof(IDXGIFactory6) && riid != __uuidof(IDXGIFactory7))
+        return result;
+    try {
+        auto wrapper = new (std::nothrow) WrappedIDXGIFactory7(reinterpret_cast<IDXGIFactory*>(*ppFactory));
+        if (wrapper) *ppFactory = reinterpret_cast<T*>(wrapper);
+    } catch (...) {}
+    return result;
+}
+
+'''
+    src=replace_once(src,marker,helper+marker)
+    for name,args in [('CreateDxgiFactory_', 'riid, ppFactory'),('CreateDxgiFactory1_', 'riid, ppFactory'),('CreateDxgiFactory2_Hooked','flags, riid, ppFactory')]:
+        anchor=f'    return DxgiProxy::{name}()({args});'
+        src=replace_once(src,anchor,f'    return NativeFactoryResult(DxgiProxy::{name}()({args}), riid, ppFactory);')
+    return src
+
+def instrument_native_factory(src):
+    src=replace_once(src,'#include "wrapped_factory.h"','#include "wrapped_factory.h"\n#include "wrapped_swapchain.h"\n#include "../inputs/RealismNative.h"')
+    anchor='static UINT fCount = 0;'
+    helper='''template<class T>
+static HRESULT NativeSwapchainResult(HRESULT result, IUnknown* device, HWND window, T** output)
+{
+    if (FAILED(result) || !device || !window || !output || !*output)
+        return result;
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&queue))) ||
+        queue->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT)
+        return result;
+    DXGI_SWAP_CHAIN_DESC desc{};
+    if (FAILED((*output)->GetDesc(&desc)) || desc.BufferDesc.Width < 640 || desc.BufferDesc.Height < 360)
+        return result;
+    try {
+        auto wrapper = new (std::nothrow) WrappedIDXGISwapChain4(*output, device, window, desc.Flags, false, *output);
+        if (wrapper) *output = static_cast<T*>(wrapper);
+    } catch (...) {}
+    return result;
+}
+
+'''
+    src=replace_once(src,anchor,helper+anchor)
+    entries=[
+      ('WrappedIDXGIFactory7::EnumAdapters(', '    if (RealismNative::Active()) return _real->EnumAdapters(Adapter, ppAdapter);'),
+      ('WrappedIDXGIFactory7::EnumAdapters1(', '    if (RealismNative::Active()) return _real1 ? _real1->EnumAdapters1(Adapter, ppAdapter) : E_NOTIMPL;'),
+      ('WrappedIDXGIFactory7::EnumAdapterByLuid(', '    if (RealismNative::Active()) return _real4 ? _real4->EnumAdapterByLuid(AdapterLuid, riid, ppvAdapter) : E_NOTIMPL;'),
+      ('WrappedIDXGIFactory7::EnumWarpAdapter(', '    if (RealismNative::Active()) return _real4 ? _real4->EnumWarpAdapter(riid, ppvAdapter) : E_NOTIMPL;'),
+      ('WrappedIDXGIFactory7::EnumAdapterByGpuPreference(', '    if (RealismNative::Active()) return _real6 ? _real6->EnumAdapterByGpuPreference(Adapter, GpuPreference, riid, ppvAdapter) : E_NOTIMPL;'),
+      ('WrappedIDXGIFactory7::CreateSwapChain(', '''    if (RealismNative::Active()) {
+        auto result = _real->CreateSwapChain(pDevice, pDesc, ppSwapChain);
+        return NativeSwapchainResult(result, pDevice, pDesc ? pDesc->OutputWindow : nullptr, ppSwapChain);
+    }'''),
+      ('WrappedIDXGIFactory7::CreateSwapChainForHwnd(', '''    if (RealismNative::Active()) {
+        if (!_real2) return E_NOTIMPL;
+        auto result = _real2->CreateSwapChainForHwnd(pDevice, hWnd, pDesc, pFullscreenDesc, pRestrictToOutput, ppSwapChain);
+        return NativeSwapchainResult(result, pDevice, hWnd, ppSwapChain);
+    }'''),
+      ('WrappedIDXGIFactory7::CreateSwapChainForCoreWindow(', '''    if (RealismNative::Active()) return _real2 ? _real2->CreateSwapChainForCoreWindow(pDevice, pWindow, pDesc, pRestrictToOutput, ppSwapChain) : E_NOTIMPL;''')]
+    for marker,code in entries:src=native_entry(src,marker,code)
+    return src
+
+def instrument_native_present(src):
+    src=replace_once(src,'#include "../inputs/RealismHost.h"','#include "../inputs/RealismHost.h"\n#include "../inputs/RealismNative.h"')
+    entries=[
+      ('WrappedIDXGISwapChain4::Present(', '''    if (RealismNative::Active()) {
+        RealismNative::Observe(_real, _device, Flags, [](UINT64 w, UINT h, UINT fmt) {
+            LOG_INFO("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} pixels_unchanged=1", w, h, fmt);
+        });
+        return _real ? _real->Present(SyncInterval, Flags) : DXGI_ERROR_DEVICE_REMOVED;
+    }'''),
+      ('WrappedIDXGISwapChain4::Present1(', '''    if (RealismNative::Active()) return _real1 ? _real1->Present1(SyncInterval, Flags, pPresentParameters) : DXGI_ERROR_DEVICE_REMOVED;'''),
+      ('WrappedIDXGISwapChain4::ResizeBuffers(', '''    if (RealismNative::Active()) {
+        RealismNative::StopObservation();
+        return _real->ResizeBuffers(BufferCount, Width, Height, NewFormat, SwapChainFlags);
+    }'''),
+      ('WrappedIDXGISwapChain4::ResizeBuffers1(', '''    if (RealismNative::Active()) {
+        RealismNative::StopObservation();
+        return _real3 ? _real3->ResizeBuffers1(BufferCount, Width, Height, Format, SwapChainFlags, pCreationNodeMask, ppPresentQueue) : E_NOTIMPL;
+    }'''),
+      ('WrappedIDXGISwapChain4::SetFullscreenState(', '''    if (RealismNative::Active()) {
+        RealismNative::StopObservation();
+        return _real->SetFullscreenState(Fullscreen, pTarget);
+    }'''),
+      ('WrappedIDXGISwapChain4::SetColorSpace1(', '''    if (RealismNative::Active()) return _real3 ? _real3->SetColorSpace1(ColorSpace) : E_NOTIMPL;'''),
+      ('WrappedIDXGISwapChain4::Release()', '''    if (RealismNative::Active()) {
+        ULONG remaining=InterlockedDecrement(&_refcount);
+        if (!remaining) { _owner->Release(); delete this; }
+        return remaining;
+    }''')]
+    for marker,code in entries:src=native_entry(src,marker,code)
+    return src
+
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('checkout',type=pathlib.Path);a=p.parse_args()
     root=a.checkout.resolve()
@@ -86,7 +220,10 @@ if __name__=='__main__':
     if host.exists():raise SystemExit('host already instrumented')
     changes={src:instrument(src.read_text(encoding='utf-8-sig')),
              common:instrument_common(common.read_text(encoding='utf-8-sig')),
-             present:instrument_present(present.read_text(encoding='utf-8-sig'))}
+             present:instrument_native_present(instrument_present(present.read_text(encoding='utf-8-sig')))}
+    for rel,fn in [('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory)]:
+        p=root/'OptiScaler'/rel
+        changes[p]=fn(p.read_text(encoding='utf-8-sig'))
     kernel=src.parent/'realism-kernel'
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
@@ -94,7 +231,7 @@ if __name__=='__main__':
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     kernel.mkdir()
     for name,data in kernel_files.items():(kernel/name).write_bytes(data)
-    for path in (header,host):
+    for path in (header,host,src.with_name('RealismNative.h')):
         path.write_bytes(pathlib.Path(__file__).with_name(path.name).read_bytes())
     for path,content in changes.items():path.write_text(content,encoding='utf-8')
     print('Pinned FFX, common scene and native presentation observation entry points patched. GPU shadow diagnostic default off; no game installation.')
