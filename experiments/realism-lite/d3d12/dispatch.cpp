@@ -13,6 +13,7 @@
 #include <limits>
 #include <cstring>
 #include <memory>
+#include <algorithm>
 #include "pipeline-factory.h"
 #include "shadow-record.h"
 #include "shadow-job.h"
@@ -487,6 +488,73 @@ struct Test{
   }
   std::cout<<"pq10_queue_copyback_cases=5\n";
  }
+ // Controlled shader-only A/B measurement. WARP results are diagnostics,
+ // never a proxy for RDNA2 hardware or a release-performance gate.
+ void runInferBenchmark(const std::vector<float>& weights){
+  UINT64 frequency=0;
+  if(FAILED(queue->GetTimestampFrequency(&frequency))||!frequency){
+    std::cout<<"infer_benchmark_skipped=timestamp_unsupported\n";return;
+  }
+  constexpr UINT pairs=4,queries=pairs*4;
+  D3D12_QUERY_HEAP_DESC q{};q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;q.Count=queries;
+  ComPtr<ID3D12QueryHeap> times;OK(dev->CreateQueryHeap(&q,IID_PPV_ARGS(&times)));
+  auto read=buffer(queries*8,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+  auto reference=pipeline(L"infer.hlsl",true);
+  const UINT dims[][2]={{320,200},{400,225},{480,270}};
+  for(auto& d:dims){
+    const UINT w=d[0],h=d[1];
+    auto src=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+    auto a=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto b=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto up=transfer(src,true);
+    auto wb=buffer(1500,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+    void* ptr=nullptr;D3D12_RANGE none{0,0};OK(wb->Map(0,&none,&ptr));
+    memcpy(ptr,weights.data(),1500);wb->Unmap(0,nullptr);
+    OK(up.buf->Map(0,&none,&ptr));
+    for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+      float q[4]={float((x*13+y*7)%97)/96.f,float((x+y)%11)/10.f,.4f,1.f};
+      std::memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch+x*16,q,16);
+    }
+    up.buf->Unmap(0,nullptr);
+    for(UINT i=0;i<4;i++){srv(src,i);srv(src,i+5);}
+    weightsSrv(wb,1);weightsSrv(wb,6);uav(a,4);uav(b,9);
+    auto uavBarrier=[&](ID3D12Resource* resource){
+      D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;v.UAV.pResource=resource;
+      cmd->ResourceBarrier(1,&v);
+    };
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    copy(src,up,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+    // Warm up both shaders before recording the timed batch.
+    dispatch(reference.Get(),5,w,h,1,1);uavBarrier(b.Get());
+    dispatch(infer.Get(),0,w,h,1,1);uavBarrier(a.Get());finish();
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+    for(UINT i=0;i<pairs;i++)for(UINT j=0;j<2;j++){
+      const bool optimized=((i+j)&1)!=0;
+      const UINT index=(i*2+j)*2;
+      cmd->EndQuery(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,index);
+      dispatch(optimized?infer.Get():reference.Get(),optimized?0:5,w,h,1,1);
+      uavBarrier(optimized?a.Get():b.Get());
+      cmd->EndQuery(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,index+1);
+    }
+    cmd->ResolveQueryData(times.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,queries,read.Get(),0);finish();
+    D3D12_RANGE range{0,queries*8};OK(read->Map(0,&range,&ptr));
+    UINT64 ticks[queries]{};memcpy(ticks,ptr,sizeof(ticks));read->Unmap(0,&none);
+    std::vector<double> base,fast;
+    for(UINT i=0;i<pairs;i++)for(UINT j=0;j<2;j++){
+      const UINT index=(i*2+j)*2;
+      if(ticks[index+1]<ticks[index])throw std::runtime_error("invalid inference timestamps");
+      double ms=double(ticks[index+1]-ticks[index])*1000.0/double(frequency);
+      if(!std::isfinite(ms)||ms<0)throw std::runtime_error("invalid inference duration");
+      (((i+j)&1)?fast:base).push_back(ms);
+    }
+    auto median=[](std::vector<double>& v){std::sort(v.begin(),v.end());return (v[1]+v[2])*.5;};
+    std::cout<<"infer_ab_benchmark width="<<w<<" height="<<h<<" pairs="<<pairs
+             <<" reference_median_ms="<<median(base)<<" cached_median_ms="<<median(fast)
+             <<" software_warp=1 shader_only=1\n";
+  }
+ }
  void runInferParity(const std::vector<float>& weights){
   auto reference=pipeline(L"infer.hlsl",true);
   unsigned tested=0;
@@ -661,6 +729,7 @@ int main(int argc,char** argv){try{
    std::string(argv[2])+"/scrgb"+std::to_string(i),true,1.f,true);
  t.runAreaParity();
  t.runInferParity(weights);
+ t.runInferBenchmark(weights);
  t.runScRGBQueue(argv[2]);
  t.runPQ(argv[2]);
  t.runPQ10Queue(argv[2]);
