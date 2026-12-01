@@ -1,0 +1,57 @@
+name: Realism isolated axial candidate D3D12 validation
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - .github/workflows/realism-axial-candidate.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/d3d12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install numpy pillow
+          New-Item -ItemType Directory -Path build
+          python ../gpu/export-reference.py ../teacher/student-v054.json --output build/model.bin
+      - name: Fetch pinned candidate and development fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15495050844/zip" > build/candidate.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15494866960/zip" > build/scenes.zip
+          echo "af91755cfb786c70ba5a6e5d7df4c02eee434c292e13300c5c9cba4043905306  build/candidate.zip" | sha256sum -c
+          echo "0cb81c94479c5e71a239814783aded292a5465fa5f00bb05577d845c1e6a64c3  build/scenes.zip" | sha256sum -c
+          python candidate-verify.py prepare build/candidate --candidate build/candidate.zip --scenes build/scenes.zip
+      - name: Compile stable embedded kernel and isolated candidate harness
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT embed-compile.cpp /Fe:build\embed-compile.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          build\embed-compile.exe
+          if errorlevel 1 exit /b 1
+          python embed-kernel.py
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild /DREALISM_NATIVE_ONLY dispatch.cpp /Fe:build\native.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Dispatch isolated candidate and verify against CPU simulation
+        run: |
+          build/native.exe --candidate build/candidate/candidate.bin build/candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python candidate-verify.py verify build/candidate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

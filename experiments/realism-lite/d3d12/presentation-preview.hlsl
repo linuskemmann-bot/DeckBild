@@ -36,7 +36,12 @@ void main(uint3 id:SV_DispatchThreadID){
    total+=wt;acc+=wt*r.rgb;
  }
  [branch] if(total<=1e-8){outputColor[p]=src;return;}
- float gain=1+clamp(dot(acc/total,lum)/max(y,.015),-.04,.04)*gate*saturate(total/.25)*saturate(strength);
+#ifdef REALISM_CANDIDATE_AXIAL
+ const float cap=.08;
+#else
+ const float cap=.04;
+#endif
+ float gain=1+clamp(dot(acc/total,lum)/max(y,.015),-cap,cap)*gate*saturate(total/.25)*saturate(strength);
  gain=min(gain,1/max(max(src.r,max(src.g,src.b)),.0001));
  outputColor[p]=float4(src.rgb*gain,src.a);
 }

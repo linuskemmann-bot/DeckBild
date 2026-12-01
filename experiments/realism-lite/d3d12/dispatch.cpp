@@ -53,10 +53,11 @@ struct Test{
   D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=20;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   OK(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=dev->GetDescriptorHandleIncrementSize(hd.Type);
  }
- ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path,bool referenceArea=false){
+ ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path,bool referenceArea=false,bool candidate=false){
   ComPtr<ID3DBlob> shader,err;
   D3D_SHADER_MACRO reference[]={{"REALISM_DISABLE_AREA_FAST","1"},{"REALISM_DISABLE_INFER_CACHE","1"},{nullptr,nullptr}};
-  HRESULT hr=D3DCompileFromFile(path,referenceArea?reference:nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|((GetEnvironmentVariableW(L"DECKBILD_D3D12_DEBUG_SHADER",nullptr,0)>0)?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL3),0,&shader,&err);
+  D3D_SHADER_MACRO axial[]={{"REALISM_CANDIDATE_AXIAL","1"},{nullptr,nullptr}};
+  HRESULT hr=D3DCompileFromFile(path,candidate?axial:referenceArea?reference:nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|((GetEnvironmentVariableW(L"DECKBILD_D3D12_DEBUG_SHADER",nullptr,0)>0)?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL3),0,&shader,&err);
   if(err)std::cerr.write((char*)err->GetBufferPointer(),err->GetBufferSize());check(hr,"D3DCompileFromFile");
   D3D12_COMPUTE_PIPELINE_STATE_DESC p{};p.pRootSignature=root.Get();p.CS={shader->GetBufferPointer(),shader->GetBufferSize()};
   ComPtr<ID3D12PipelineState> ps;OK(dev->CreateComputePipelineState(&p,IID_PPV_ARGS(&ps)));return ps;
@@ -490,6 +491,48 @@ struct Test{
  }
  // Controlled shader-only A/B measurement. WARP results are diagnostics,
  // never a proxy for RDNA2 hardware or a release-performance gate.
+ void runCandidate(const std::vector<float>& weights,const std::string& dir){
+  auto ci=pipeline(L"infer.hlsl",false,true);
+  auto cp=pipeline(L"presentation-preview.hlsl",false,true);
+  constexpr UINT w=256,h=160,lw=w/4,lh=h/4;
+  for(unsigned i=0;i<4;i++){
+    std::vector<float> pixels(w*h*4);
+    std::ifstream in(dir+"/source-"+std::to_string(i)+".f32",std::ios::binary);
+    in.read(reinterpret_cast<char*>(pixels.data()),pixels.size()*4);
+    if(!in||in.peek()!=EOF)throw std::runtime_error("candidate source size");
+    auto src=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+    auto low=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto raw=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto out=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto wb=buffer(1500,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+    auto up=transfer(src,true), rb=transfer(out,false);
+    void* ptr=nullptr;D3D12_RANGE none{0,0};OK(wb->Map(0,&none,&ptr));
+    memcpy(ptr,weights.data(),1500);wb->Unmap(0,nullptr);
+    OK(up.buf->Map(0,&none,&ptr));
+    for(UINT y=0;y<h;y++)memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch,pixels.data()+size_t(y)*w*4,w*16);
+    up.buf->Unmap(0,nullptr);
+    for(UINT j=0;j<4;j++)srv(src,j);uav(low,4);
+    srv(low,5);weightsSrv(wb,6);srv(low,7);srv(low,8);uav(raw,9);
+    srv(src,10);srv(low,11);srv(raw,12);srv(src,13);uav(out,14);
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    copy(src,up,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+    dispatch(area.Get(),0,lw,lh,1,1);
+    transition(low,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    dispatch(ci.Get(),5,lw,lh,1,1);
+    transition(raw,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    dispatch(cp.Get(),10,w,h,1,1,0,1.f);
+    transition(out,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    copy(out,rb,false);finish();save(rb,dir+"/actual-"+std::to_string(i)+".f16");
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    transition(out,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+    dispatch(cp.Get(),10,w,h,0,1,0,1.f);
+    transition(out,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    copy(out,rb,false);finish();save(rb,dir+"/off-"+std::to_string(i)+".f16");
+  }
+  std::cout<<"candidate_axial_warp_cases=4 runtime_unchanged=1\n";
+ }
  void runInferBenchmark(const std::vector<float>& weights){
   UINT64 frequency=0;
   if(FAILED(queue->GetTimestampFrequency(&frequency))||!frequency){
@@ -695,6 +738,12 @@ struct Test{
  }
 };
 int main(int argc,char** argv){try{
+ if(argc==4&&std::string(argv[1])=="--candidate"){
+   std::vector<float> weights(375);std::ifstream in(argv[2],std::ios::binary);
+   in.read(reinterpret_cast<char*>(weights.data()),1500);
+   if(!in||in.peek()!=EOF)throw std::runtime_error("candidate weight size");
+   Test t;t.runCandidate(weights,argv[3]);return 0;
+ }
  if(argc!=3)throw std::runtime_error("usage: dispatch.exe model.bin output-dir");
  std::vector<float> weights(375);std::ifstream in(argv[1],std::ios::binary);in.read((char*)weights.data(),1500);if(!in||in.peek()!=EOF)throw std::runtime_error("weight size");
  constexpr UINT W=17,H=13;std::vector<float> pixels(W*H*4);

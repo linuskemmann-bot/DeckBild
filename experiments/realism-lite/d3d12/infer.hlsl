@@ -29,7 +29,12 @@ void main(uint3 id : SV_DispatchThreadID,uint lane : SV_GroupIndex){
     }
     float3 neighborhood[9];int k=0;
     [unroll] for(int y=-1;y<=1;y++)[unroll] for(int x=-1;x<=1;x++){
-        float3 c=lowColor.Load(int3(clamp(p+int2(x,y),int2(0,0),size-1),0)).rgb;
+        int2 offset=int2(x,y);
+#ifdef REALISM_CANDIDATE_AXIAL
+        // Frozen candidate uses axial radius 3, diagonal radius 1.
+        if((x==0)!=(y==0))offset*=3;
+#endif
+        float3 c=lowColor.Load(int3(clamp(p+offset,int2(0,0),size-1),0)).rgb;
         [branch] if(!finite3(c)||any(c<0)||any(c>1)){residual[p]=0;return;}
         neighborhood[k++]=c-.5;
     }
