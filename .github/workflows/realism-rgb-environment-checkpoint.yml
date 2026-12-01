@@ -1,0 +1,70 @@
+name: Realism RGB environment research checkpoint
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-rgb-environment-checkpoint.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/evidence
+          fetch() {
+            local name="$1" id="$2" digest="$3"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/evidence/$name.zip"
+            echo "$digest  /tmp/evidence/$name.zip" | sha256sum -c
+          }
+          fetch rgb-models 15541442312 9d81b054da7257a5c2b2107a27e009ebd77dfcb9fb81bfd5689a847c3ce9e7bc
+          fetch rgb-holdout 15542710932 f2f3bb854fae1076bd979d45a84fec164a738561dbbc97b3eb996bba680a9992
+          fetch rgb-gpu 15542670654 931fca85f460741a09467ca48470a029ed974acdf7c063fb851a5276ef2e2447
+          fetch hdr-models 15542625901 a0e2d996a82bfddbb8d5acb70c6b4b7058315a2710fb150f9d5c26d33bab5d14
+          fetch hdr-holdout 15542506239 1c182f212b8a8d1760dadbe68e7df990537ece1a2259e27fa40c56a0803df8ca
+          fetch benchmark 15542820803 0833c03ba8871c6111eeca40bc3acca359815d9438cbcd40b99cb634115e5777
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile,struct
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-01-rgb-environment')
+          p.mkdir(parents=True,exist_ok=False)
+          records={}
+          for zpath in sorted(pathlib.Path('/tmp/evidence').glob('*.zip')):
+              folder=p/zpath.stem;folder.mkdir()
+              with zipfile.ZipFile(zpath) as z:
+                  for name in z.namelist():
+                      if name.endswith(('.json','.png','.log','.spv','.f32')) and not name.endswith('/'):
+                          rel=pathlib.PurePosixPath(name)
+                          assert not rel.is_absolute() and '..' not in rel.parts
+                          target=folder.joinpath(*rel.parts);target.parent.mkdir(parents=True,exist_ok=True)
+                          data=z.read(name);target.write_bytes(data)
+                          records[str(target.relative_to(p))]=hashlib.sha256(data).hexdigest()
+          hits=list((p/'rgb-models').rglob('rgb_texture_guard.json'));assert len(hits)==1
+          model=json.loads(hits[0].read_text())
+          assert model['parameters']==388 and model['runtime_approved'] is False
+          raw=struct.pack('<388f',*model['weights'])
+          assert hashlib.sha256(raw).hexdigest()=='639ca9b26261cfb9b8f6e24f9f4154f39490c93ef364b81ace1df2ac5088e5ca'
+          (p/'SHA256SUMS.json').write_text(json.dumps(records,indent=2,sort_keys=True)+'\n')
+          (p/'README.md').write_text('# Research checkpoint only\nFrozen RGB-only model, independent quality reports, GPU parity, experimental HDR results and software Vulkan benchmark. Not a DeckBild release. No hardware validation, game integration or installation approval. HDR candidates failed the independent quality gate.\n')
+          print('verified_files',len(records))
+          PY
+      - run: |
+          set -euo pipefail
+          branch=checkpoint/realism-rgb-environment-2026-12-01
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "Checkpoint already exists; refusing overwrite"
+            exit 1
+          fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-01-rgb-environment
+          git commit -m "Archive frozen RGB environment research and reproducible evaluation evidence"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
