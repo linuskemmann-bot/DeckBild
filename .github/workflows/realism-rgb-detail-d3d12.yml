@@ -62,7 +62,8 @@ jobs:
           fetch() { python ../architecture/restore-pinned-artifact.py "$2" "build/$1.zip"; echo "$3  build/$1.zip" | sha256sum -c; }
           fetch candidate 15495050844 af91755cfb786c70ba5a6e5d7df4c02eee434c292e13300c5c9cba4043905306
           fetch scenes 15494866960 0cb81c94479c5e71a239814783aded292a5465fa5f00bb05577d845c1e6a64c3
-          fetch rgb 15541442312 9d81b054da7257a5c2b2107a27e009ebd77dfcb9fb81bfd5689a847c3ce9e7bc
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15541442312/zip" > build/rgb.zip
+          echo '9d81b054da7257a5c2b2107a27e009ebd77dfcb9fb81bfd5689a847c3ce9e7bc  build/rgb.zip' | sha256sum -c
           python -m pip install numpy==2.2.6 pillow==11.3.0
           python candidate-verify.py prepare build/candidate --candidate build/candidate.zip --scenes build/scenes.zip
           python rgb-detail-compare.py prepare build/rgb.zip fresh build/evidence

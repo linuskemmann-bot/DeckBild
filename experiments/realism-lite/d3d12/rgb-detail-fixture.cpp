@@ -1,6 +1,9 @@
 // Owned native D3D12 presentation controller, real copyback and retirement.
 // Baseline and research executables are compiled from the same source.
 // Never load a game DLL or inject anything.
+#include <windows.h>
+#include <d3d12.h>
+#include <d3d12sdklayers.h>
 #define main deckbild_dispatch_main
 #include "dispatch.cpp"
 #undef main
