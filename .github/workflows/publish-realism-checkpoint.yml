@@ -1,0 +1,143 @@
+name: Publish manual Realism checkpoint 0.3.67-realism.1
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/publish-realism-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: realism-checkpoint-0-3-67-1
+  cancel-in-progress: false
+jobs:
+  checkpoint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PIN_RUN: '46650420108'
+      PIN_COMMIT: ad0c5497302e8f107716d9ca79bcd3382c0e0d7e
+      PIN_MANIFEST: 9664d9f3d282ede15bdc919a6f76f82cf77f5d7cbe0b4fd8a778e54b50ed8f5f
+      PIN_DLL: b7b54a1c1a98ec102ee1649230515979101c48cba4fb13b93376a5722414d5f1
+      VERSION: 0.3.67-realism.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ad0c5497302e8f107716d9ca79bcd3382c0e0d7e
+          persist-credentials: false
+      - name: Confirm exact successful source build and D3D12 checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PIN_COMMIT"
+          for id in "$PIN_RUN" 46650419997; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /tmp/run.json
+            jq -e --arg sha "$PIN_COMMIT" '.head_sha == $sha and .conclusion == "success"' /tmp/run.json
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: realism-optiscaler-review-candidate
+          run-id: 46650420108
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify pinned inputs
+        run: |
+          echo "$PIN_MANIFEST  candidate/candidate.json" | sha256sum -c
+          echo "$PIN_DLL  candidate/OptiScaler.dll" | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 -o /tmp/current.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
+          echo '9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f  /tmp/current.zip' | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
+          7z x /tmp/upstream.7z -o/tmp/stable
+      - name: Reproduce actual library and profile transaction fixture
+        run: |
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          python3 experiments/realism-lite/optiscaler-input/stage_library.py /tmp/current.zip /tmp/upstream.7z "$(dirname "${libs[0]}")" candidate /tmp/realism-current "$PIN_MANIFEST" "$PIN_COMMIT" "$PIN_RUN"
+      - name: Assemble manual checkpoint with original UI and native HDR button route
+        run: |
+          PYTHONPATH=experiments/realism-lite/optiscaler-input python3 - <<'PY'
+          import ast, hashlib, json, os, shutil, zipfile
+          from pathlib import Path
+          import build_preview_package as b
+          from instrument_native_profile import instrument_native
+          from instrument_auto_color import instrument_auto
+          from native_menu import frontend, fixture
+          from build_minimal_update import RPC_NEW, replace_once
+          b.MANIFEST_SHA=os.environ["PIN_MANIFEST"]
+          b.HOST_COMMIT=os.environ["PIN_COMMIT"]
+          b.RUN_ID=os.environ["PIN_RUN"]
+          b.DLL_SHA=os.environ["PIN_DLL"]
+          out=Path("/tmp/checkpoint")
+          b.build(Path("/tmp/current.zip"),Path("candidate"),Path("/tmp/realism-current"),out)
+          root=out/"DeckBild"
+          main=root/"main.py"
+          main.write_text(instrument_auto(instrument_native(main.read_text(encoding="utf-8"))),encoding="utf-8")
+          pin=root/"py_modules/realism_pin.py"
+          pin.write_text(pin.read_text(encoding="utf-8")+"AUTO_COLOR_CI=True\n",encoding="utf-8")
+          with zipfile.ZipFile("/tmp/current.zip") as original:
+              ui=original.read("DeckBild/dist/index.js").decode("utf-8-sig")
+          js=frontend(ui)
+          js=replace_once(js,'    "realism_apply",\n','    "realism_apply",\n    "realism_auto_apply",\n')
+          auto_rpc=RPC_NEW.replace('await rpc.realism_apply(id, scale, fg, current, true, true, true, true)','(scale === "stock" ? await rpc.realism_auto_apply(id, scale, fg, current, true, true, true, true) : await rpc.realism_apply(id, scale, fg, current, true, true, true, true))')
+          assert auto_rpc!=RPC_NEW
+          js=replace_once(js,RPC_NEW,auto_rpc)
+          old="DX12 · HDR und externe FG aus. HUD-Farben können sich ändern. Der Testknopf bestätigt diese Bedingungen."
+          new="DX12 · Spielstandard: SDR/HDR automatisch. Upscaler: nur SDR. Interne und externe FG aus. HUD-Farben können sich ändern. Der Testknopf bestätigt diese Bedingungen."
+          js=replace_once(js,old,new)
+          (root/"dist/index.js").write_text(js,encoding="utf-8")
+          fixture(out/"native-menu.cjs")
+          # Exercise the actual RPC expression for each supported route, not a copy.
+          rpc_test=out/"rpc-test.cjs"
+          rpc_test.write_text("const assert=require('node:assert/strict');\nasync function call(scale,reset,telemetry){const id='292030',fg='off',current='%command%';const rpc={reset:async()=> 'reset',apply:async()=> 'stable',telemetry_apply:async()=> 'telemetry',realism_apply:async()=> 'sdr',realism_auto_apply:async()=> 'auto'};"+auto_rpc+" return p;}\n(async()=>{assert.equal(await call('stock',false,'realism'),'auto');assert.equal(await call('fsr4',false,'realism'),'sdr');assert.equal(await call('stock',true,false),'reset');assert.equal(await call('fsr4',false,false),'stable');assert.equal(await call('fsr4',false,true),'telemetry');})().catch(e=>{console.error(e);process.exit(1)});\n")
+          for name in ("package.json","plugin.json"):
+              f=root/name
+              data=json.loads(f.read_text())
+              if "version" in data:
+                  assert data["version"]=="0.3.62"
+                  data["version"]=os.environ["VERSION"]
+                  f.write_text(json.dumps(data,indent=2)+"\n")
+          (root/"realism/README.txt").write_text("Manual experimental backup. NOT device tested. Witcher 3 DX12 only, FG off. Stock: confirmed SDR/scRGB/PQ automatic; managed upscalers: SDR only. Presentation color correction, not DLSS 5 or scene reconstruction. May affect HUD. Default off. Reset restores original game files. No device performance claim.\n")
+          for f in root.rglob("*.py"):ast.parse(f.read_text(encoding="utf-8-sig"))
+          release=Path("release");release.mkdir()
+          target=release/("DeckBild-"+os.environ["VERSION"]+".zip")
+          with zipfile.ZipFile(target,"w",zipfile.ZIP_DEFLATED,compresslevel=5) as z:
+              for f in sorted(root.rglob("*")):
+                  if f.is_file():z.write(f,f.relative_to(out).as_posix())
+          with zipfile.ZipFile(target) as z:
+              assert z.testzip() is None
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()==os.environ["PIN_DLL"]
+              z.extractall("/tmp/checkpoint-final")
+          for name in ("OptiScaler-corresponding-source.zip","OptiScaler-LICENSE.txt"):
+              shutil.copyfile(out/name,release/name)
+          shutil.copyfile(Path("candidate/candidate.json"),release/"candidate.json")
+          PY
+      - name: Test actual final ZIP contents, menu and rollback
+        run: |
+          node --check /tmp/checkpoint-final/DeckBild/dist/index.js
+          node /tmp/checkpoint/rpc-test.cjs
+          node experiments/realism-lite/optiscaler-input/test_native_menu.cjs /tmp/checkpoint/native-menu.cjs
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/checkpoint-final/DeckBild "$(dirname "${libs[0]}")" --native --auto-color
+          cd release
+          sha256sum DeckBild-*.zip OptiScaler-corresponding-source.zip OptiScaler-LICENSE.txt candidate.json > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Publish explicitly separate manual prerelease only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Checkpoint already exists; refusing overwrite"; exit 1; fi
+          latest="$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)"
+          cat > /tmp/release-notes <<EOF
+          Manueller experimenteller Zwischenstand / Ausfallsicherung, kein reguläres Update.
+          Getesteter Host: $PIN_COMMIT (CI $PIN_RUN). Originales DeckBild-Menü mit einem Realism-Knopf unter Frame Generation.
+          Witcher 3 DX12, FG aus. Spielstandard: automatische Auswahl von SDR, scRGB oder HDR10/PQ nach bestätigtem Farbraum; verwaltete Upscaler: SDR. Nur Farb-/Helligkeitskorrektur, keine vollständige DLSS-5-Szenenrekonstruktion. HUD-Farben können sich ändern.
+          XeFG/FSR-FG-Korrektur nicht enthalten. Steam-Deck-Hardwaretest, Bildqualität und Performance offen. Standardmäßig aus. Keine automatische Installation.
+          Paket- und Rücksetztests vor Veröffentlichung; SHA256SUMS und entsprechender OptiScaler-Quellcode enthalten. Buildrezept: $GITHUB_SHA.
+          EOF
+          gh release create "$TAG" release/* --target "$PIN_COMMIT" --prerelease --latest=false --title "DeckBild $VERSION – manueller Realism-Zwischenstand" --notes-file /tmp/release-notes
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = "$latest"
+          gh release view "$TAG" --json url,isPrerelease,assets
