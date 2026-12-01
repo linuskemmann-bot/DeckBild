@@ -8,6 +8,9 @@
 #ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
 #include "embedded-axial-candidate.h"
 #endif
+#ifdef REALISM_INCLUDE_HDR_FIXTURE
+#include "embedded-hdr-fixture.h"
+#endif
 namespace realism {
 // Host-owned immutable pipelines, no game resources, queue or dispatch.
 inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
@@ -71,6 +74,23 @@ inline Pipelines CreateAxialPresentationPipelines(ID3D12Device* device){
     static_assert(sizeof(axial_candidate::weights)==1500);
     void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
     std::memcpy(ptr,axial_candidate::weights,sizeof(axial_candidate::weights));p.weights->Unmap(0,nullptr);
+    return p;
+}
+#endif
+#ifdef REALISM_INCLUDE_HDR_FIXTURE
+// Test-only, never auto-selected by the host or ordinary build.
+inline Pipelines CreateHdrFixturePipelines(ID3D12Device* device){
+    auto p=CreateEmbeddedPipelines(device);
+    auto make=[&](const unsigned char* bytes,size_t size){
+        D3D12_COMPUTE_PIPELINE_STATE_DESC d{};d.pRootSignature=p.root.Get();d.CS={bytes,size};
+        ComPtr<ID3D12PipelineState> result;
+        Check(device->CreateComputePipelineState(&d,IID_PPV_ARGS(&result)));return result;
+    };
+    p.scrgbPresentation=make(hdr_fixture::hdr_fixture_scrgb,sizeof(hdr_fixture::hdr_fixture_scrgb));
+    p.pqPresentation=make(hdr_fixture::hdr_fixture_pq,sizeof(hdr_fixture::hdr_fixture_pq));
+    static_assert(sizeof(hdr_fixture::weights)==1500);
+    void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
+    std::memcpy(ptr,hdr_fixture::weights,sizeof(hdr_fixture::weights));p.weights->Unmap(0,nullptr);
     return p;
 }
 #endif

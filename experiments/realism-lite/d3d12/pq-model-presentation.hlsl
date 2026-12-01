@@ -37,7 +37,12 @@ void main(uint3 id:SV_DispatchThreadID){
  }
  [branch] if(total<=1e-8){outputColor[p]=src;return;}
  float next=dot(decode(saturate(code+acc/total)),lum);
- float gain=1+clamp(next/old-1,-.04,.04)*gate*saturate(total/.25)*strength;
+#ifdef REALISM_HDR_FIXTURE
+ const float cap=.08;
+#else
+ const float cap=.04;
+#endif
+ float gain=1+clamp(next/old-1,-cap,cap)*gate*saturate(total/.25)*strength;
  // Multiplicative linear light correction preserves ratios, alpha and HDR range.
  if(gain==1){outputColor[p]=src;return;}
  outputColor[p]=float4(pqEncode(n*gain),src.a);
