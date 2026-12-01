@@ -154,13 +154,38 @@ int main(){try{
    clear();if(read()!=original)throw std::runtime_error("resized input mismatch");
    if(automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=submitted)throw std::runtime_error("resize fresh color not rearmed");
    wait();if(!automatic.Retire()||read()!=expected)throw std::runtime_error("post-resize model mismatch");
+   // Queue a real correction behind a deliberately unsignalled test fence.
+   // Test-only queue gate; never used in the injected host.
+   clear();
+   ComPtr<ID3D12Fence> hold;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&hold)));
+   OK(queue->Wait(hold.Get(),1));
+   try {
+      if(automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=submitted||
+         !automatic.Pending()||!automatic.HasOutputResources())throw std::runtime_error("expected in-flight correction");
+      if(automatic.Transition(sc.Get(),0)||!automatic.Stopped()||
+         !automatic.Pending()||!automatic.HasOutputResources())throw std::runtime_error("premature retirement during stop");
+      if(automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)
+         throw std::runtime_error("stopped controller resubmitted");
+   } catch (...) {hold->Signal(1);wait();automatic.Retire();throw;}
+   OK(hold->Signal(1));wait();
+   if(!automatic.Retire()||automatic.Pending()||automatic.HasOutputResources()||!automatic.Stopped())
+      throw std::runtime_error("stopped controller retained completed resources");
+   if(automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)
+      throw std::runtime_error("stopped controller rearmed");
+   std::cout<<"dual_dxgi_format="<<mode.name<<" pending_stop_retained_until_fence=1 completed_stop_resources_released=1 no_resubmit=1\n";
+   // Use a separate healthy controller for the existing failed resize test.
+   realism::NativeOutput resizeFailure(true,false,true);
+   resizeFailure.Color(sc.Get(),mode.color,sc->SetColorSpace1(mode.color));
+   clear();
+   if(resizeFailure.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=submitted)throw std::runtime_error("resize failure setup");
+   wait();if(!resizeFailure.Retire())throw std::runtime_error("resize failure setup retirement");
    bb.Reset();
-   if(!automatic.BeginResize(sc.Get(),true))throw std::runtime_error("second resize begin");
-   automatic.FinishResize(sc.Get(),E_FAIL); // failure injection, no fake success
-   color=sc->SetColorSpace1(mode.color);OK(color);automatic.Color(sc.Get(),mode.color,color);
-   if(!automatic.Stopped()||automatic.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)
+   if(!resizeFailure.BeginResize(sc.Get(),true))throw std::runtime_error("second resize begin");
+   resizeFailure.FinishResize(sc.Get(),E_FAIL); // failure injection, no fake success
+   color=sc->SetColorSpace1(mode.color);OK(color);resizeFailure.Color(sc.Get(),mode.color,color);
+   if(!resizeFailure.Stopped()||resizeFailure.PresentAuto(sc.Get(),queue.Get(),0,true,true)!=bypass)
        throw std::runtime_error("failed resize revived");
-   if(!automatic.Transition(sc.Get()))throw std::runtime_error("lifecycle not closed");
+   if(!resizeFailure.Transition(sc.Get()))throw std::runtime_error("lifecycle not closed");
    std::cout<<"dual_dxgi_format="<<mode.name<<" correct_model_byte_exact=1 bypass_exact=1 transition_retired=1 resize_rearmed_after_fresh_color=1 failed_resize_bypass=1\n";
  }
  if(info)for(UINT64 i=0;i<info->GetNumStoredMessages();i++){

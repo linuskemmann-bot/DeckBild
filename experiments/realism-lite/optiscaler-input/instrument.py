@@ -218,6 +218,7 @@ def instrument_native_present(src):
         std::scoped_lock lock(RealismNative::Gate());
         // Present1 is not an output route; stop if a corrected session existed.
         if (RealismNative::OutputRequested()) {
+            RealismNative::Output().Retire();
             RealismNative::Reason("present1_unsupported",[](const char* msg){spdlog::info("DeckBild Realism native: {}",msg);});
             RealismNative::Output().Transition(_real, 0);
         }

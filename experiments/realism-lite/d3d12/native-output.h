@@ -79,6 +79,7 @@ public:
     bool Stopped()const noexcept{return stopped_;}
     const char* Reason() const noexcept {return reason_;}
     bool Pending() const noexcept {return output_&&output_->Pending();}
+    bool HasOutputResources() const noexcept {return bool(output_);}
     // Explicit auto-color consent, never infer encoding from format or HDR toggle.
     PresentationResult PresentAuto(IDXGISwapChain* sc,ID3D12CommandQueue* queue,UINT flags,
         bool autoColorAuthorized,bool originalQueueVerified) noexcept {

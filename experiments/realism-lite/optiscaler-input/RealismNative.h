@@ -107,13 +107,15 @@ void Reason(const char* reason,Log log) noexcept {
 }
 template<class Log>
 void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT flags,Log log) noexcept {
+    if(!OutputRequested()){Reason("effect_not_authorized",log);return;}
+    // Always drain earlier submissions, including on an ineligible present.
+    // A changed queue or probe must not strand retained GPU resources.
+    Output().Retire();
     // DXGI_PRESENT_TEST is a probe, not a rendered frame or effect failure.
     if(flags&DXGI_PRESENT_TEST)return;
-    if(!OutputRequested()){Reason("effect_not_authorized",log);return;}
     if(nativeQueueChanged){Reason("queue_changed",log);return;}
     if(!originalOwner||!creationQueue){Reason("owner_mismatch",log);return;}
     if((flags&~DXGI_PRESENT_ALLOW_TEARING)!=0){Reason("present_flags",log);return;}
-    Output().Retire();
     UINT64 completed=0;double correctionMs=0;
     if(Output().LastGpuTime(completed,correctionMs)){
         const bool wasStopped=Warmup().Stopped();Warmup().Sample(completed,correctionMs);
