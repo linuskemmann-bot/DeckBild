@@ -37,6 +37,7 @@ inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
     p.hdrArea=make(embedded::hdr_area,sizeof(embedded::hdr_area));
     p.hdrComposite=make(embedded::hdr_composite,sizeof(embedded::hdr_composite));
     p.presentationPreview=make(embedded::presentation_preview,sizeof(embedded::presentation_preview));
+    p.scrgbPresentation=make(embedded::scrgb_presentation,sizeof(embedded::scrgb_presentation));
     static_assert(sizeof(embedded::model)==1500);
     D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_UPLOAD;heap.CreationNodeMask=heap.VisibleNodeMask=1;
     D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=sizeof(embedded::model);

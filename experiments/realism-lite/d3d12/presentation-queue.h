@@ -1,6 +1,6 @@
 #pragma once
 // Shared presentation-output controller. No hooks, CPU readback or waits.
-// Only invoke on an explicitly authorized, verified SDR presentation buffer.
+// Only invoke on explicitly authorized, verified SDR or FP16 scRGB presentation buffers.
 // The caller serializes resize/present/queue access and retains this controller
 // until Retire() succeeds. It must not be used on pre-UI scene textures.
 #include "shadow-record.h"
@@ -12,6 +12,7 @@ struct PresentationPermit {
          sdrCodeVerified=false, queueOrderVerified=false, hudPolicyAccepted=false,
          nativeFrameOrderVerified=false;
     float strength=0;
+    bool scrgbCodeVerified=false;
 };
 class PresentationQueue {
     ComPtr<ID3D12Device> device_;
@@ -23,7 +24,7 @@ class PresentationQueue {
     std::unique_ptr<ShadowRecord> recorder_;
     D3D12_RESOURCE_DESC format_{};
     UINT64 serial_=0;
-    bool pending_=false,signaled_=false,failed_=false;
+    bool pending_=false,signaled_=false,failed_=false,scrgb_=false;
     static void barrier(ID3D12GraphicsCommandList* l,ID3D12Resource* r,D3D12_RESOURCE_STATES a,D3D12_RESOURCE_STATES b){
         D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
         v.Transition.pResource=r;v.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
@@ -37,16 +38,16 @@ class PresentationQueue {
                SUCCEEDED(device_.As(&b))&&a.Get()==b.Get();
     }
 public:
-    PresentationQueue(ID3D12CommandQueue* queue,const D3D12_RESOURCE_DESC& format):queue_(queue),format_(format){
+    PresentationQueue(ID3D12CommandQueue* queue,const D3D12_RESOURCE_DESC& format,bool scRGB=false):queue_(queue),format_(format),scrgb_(scRGB){
         if(!queue||queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT||
-           format.Format!=DXGI_FORMAT_R8G8B8A8_UNORM||!ShadowRecord::Supported(format))
+           format.Format!=(scrgb_?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM)||!ShadowRecord::Supported(format))
             throw std::invalid_argument("unsupported presentation queue");
         Check(queue_->GetDevice(IID_PPV_ARGS(&device_)));
         Check(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator_)));
         Check(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator_.Get(),nullptr,IID_PPV_ARGS(&list_)));
         Check(list_->Close());
         Check(device_->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence_)));
-        recorder_=std::make_unique<ShadowRecord>(device_.Get(),format,true);
+        recorder_=std::make_unique<ShadowRecord>(device_.Get(),format,true,scrgb_);
     }
     PresentationQueue(const PresentationQueue&)=delete;PresentationQueue& operator=(const PresentationQueue&)=delete;
     // A signal error does not cancel already submitted commands. Keep all
@@ -66,7 +67,7 @@ public:
     bool Pending()const noexcept{return pending_;}
     PresentationResult Submit(ID3D12Resource* source,const PresentationPermit& p) noexcept{
         bool ready=Retire();
-        if(!p.enabled||!p.outputAuthorized||!p.presentStateVerified||!p.sdrCodeVerified||
+        if(!p.enabled||!p.outputAuthorized||!p.presentStateVerified||p.sdrCodeVerified==scrgb_||p.scrgbCodeVerified!=scrgb_||
            !p.queueOrderVerified||!p.hudPolicyAccepted||!p.nativeFrameOrderVerified||
            !std::isfinite(p.strength)||p.strength<=0||p.strength>1)
             return PresentationResult::Bypass;
@@ -76,7 +77,7 @@ public:
         if(serial_>=UINT64_MAX-1){failed_=true;return PresentationResult::Failed;}
         try{
             Check(allocator_->Reset());Check(list_->Reset(allocator_.Get(),nullptr));
-            if(!recorder_->Record(list_.Get(),source,true,true,p.strength)){
+            if(!recorder_->Record(list_.Get(),source,true,!scrgb_,p.strength,scrgb_)){
                 list_->Close();failed_=true;return PresentationResult::Failed;
             }
             auto* preview=recorder_->Preview();

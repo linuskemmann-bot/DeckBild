@@ -16,6 +16,7 @@
 #include "pipeline-factory.h"
 #include "shadow-record.h"
 #include "shadow-job.h"
+#include "presentation-queue.h"
 #ifdef REALISM_NATIVE_ONLY
 #include "frame-runtime.h"
 #else
@@ -276,6 +277,47 @@ struct Test{
     std::cout<<"shadow_dispatch_verified=1\n";
   }
  }
+ void runScRGBQueue(const std::string& dir){
+  constexpr UINT W=64,H=48;
+  auto source=tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+  auto upload=transfer(source,true),rb=transfer(source,false);
+  void* ptr=nullptr;D3D12_RANGE none{0,0};OK(upload.buf->Map(0,&none,&ptr));
+  for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
+   uint16_t q[4]={0x3600,0x3900,0x3d00,0x3800}; // .375,.625,1.25,.5
+   if(x>=32){q[0]=0x4000;q[1]=0x4200;q[2]=0x4400;}
+   if(y>=36)q[0]=q[1]=q[2]=0x4c00;
+   if(y>=44&&x<8){q[0]=0xb400;q[1]=0x3c00;q[2]=0x4000;}
+   if(y>=44&&x>=8&&x<16)q[0]=q[1]=q[2]=0;
+   std::memcpy(static_cast<char*>(ptr)+upload.fp.Offset+UINT64(y)*upload.fp.Footprint.RowPitch+x*8,q,8);
+  }
+  upload.buf->Unmap(0,nullptr);
+  bool rejected=false;
+  try {realism::PresentationQueue wrong(queue.Get(),source->GetDesc());}
+  catch(const std::invalid_argument&){rejected=true;}
+  if(!rejected)throw std::runtime_error("FP16 accepted by SDR controller");
+  realism::PresentationQueue output(queue.Get(),source->GetDesc(),true);
+  for(int i=0;i<5;i++){
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   if(i)transition(source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
+   copy(source,upload,true);transition(source,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();
+   realism::PresentationPermit permit{};
+   permit.enabled=i!=1;permit.outputAuthorized=true;permit.presentStateVerified=true;
+   permit.scrgbCodeVerified=i!=2;permit.queueOrderVerified=true;permit.hudPolicyAccepted=true;
+   permit.nativeFrameOrderVerified=true;permit.strength=i==3?0.f:i==4?.35f:1.f;
+   auto wrong=permit;wrong.sdrCodeVerified=true;
+   if(output.Submit(source.Get(),wrong)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("mixed SDR/HDR permit accepted");
+   auto result=output.Submit(source.Get(),permit);
+   if(result!=((i==0||i==4)?realism::PresentationResult::Submitted:realism::PresentationResult::Bypass))
+       throw std::runtime_error("scRGB presentation permit mismatch");
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   transition(source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
+   copy(source,rb,false);transition(source,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+   if(!output.Retire()||output.Pending()||output.Failed())throw std::runtime_error("scRGB retirement");
+   save(rb,dir+"/scrgb"+std::to_string(i)+"-queue.f16");
+  }
+  std::cout<<"scrgb_queue_copyback_cases=5\n";
+ }
 };
 int main(int argc,char** argv){try{
  if(argc!=3)throw std::runtime_error("usage: dispatch.exe model.bin output-dir");
@@ -310,5 +352,6 @@ int main(int argc,char** argv){try{
  }
  for(int i=0;i<5;i++)t.run(sc,weights,SW,SH,SW/4,SH/4,i!=1,i!=2,i==3?0.f:i==4?.35f:1.f,
    std::string(argv[2])+"/scrgb"+std::to_string(i),true,1.f,true);
+ t.runScRGBQueue(argv[2]);
  std::cout<<"scrgb_presentation_cases_dispatched=5\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

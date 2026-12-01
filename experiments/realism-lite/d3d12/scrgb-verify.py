@@ -27,6 +27,8 @@ for i in range(5):
         assert np.ptp(ratio,axis=-1).max()<.002
         assert np.max(out[:36,:,:3])>1
         assert np.count_nonzero(out[:30,:,:3]!=expected[:30,:,:3])>0
+    queued=np.fromfile(root/f'scrgb{i}-queue.f16',dtype='<f2').reshape(h,w,4).astype(np.float32)
+    np.testing.assert_array_equal(queued,out,err_msg=f'queue copyback case {i}')
     outputs.append(out)
 assert np.all(np.abs(outputs[4]-expected)<=np.abs(outputs[0]-expected)+.004)
 print("scrgb_presentation_cases_verified=5 highlight_and_signed_bypass=1")
