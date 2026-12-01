@@ -27,6 +27,9 @@
 #ifdef REALISM_FFX_PRESENT_FIXTURE
 #include "ffx-present-bridge.h"
 #endif
+#ifdef REALISM_FFX_UI_FIXTURE
+#include "FrameInterpolationSwapchainDX12_UiComposition.h"
+#endif
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));}
 #define OK(x) check((x),#x)
@@ -546,6 +549,83 @@ struct Test{
    std::cout<<"ffx_async_slots_verified=2 exact_ticket_list_and_fence=1 preallocated=1\n";
  }
 #endif
+#ifdef REALISM_FFX_UI_FIXTURE
+ void runFfxUiFixture(const std::string& dir){
+   constexpr UINT w=128,h=96;
+   struct Cleanup {~Cleanup(){releaseUiBlitGpuResources();}} cleanup;
+   auto input=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto ui=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto corrected=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_PRESENT,false);
+   auto od=input->GetDesc();od.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+   auto output=resource(od,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_PRESENT);
+   auto sceneUp=transfer(input,true),uiUp=transfer(ui,true),rb=transfer(output,false),sceneRead=transfer(input,false);
+   auto fill=[&](const Transfer& t,bool overlay,bool premul,bool generated){
+      void* ptr=nullptr;D3D12_RANGE none{0,0};OK(t.buf->Map(0,&none,&ptr));
+      for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+          // Different genuine test inputs for each frame kind; same UI.
+          unsigned char q[4]={static_cast<unsigned char>(x<64?42+generated*4:168-generated*4),
+            static_cast<unsigned char>(x<64?91:122),static_cast<unsigned char>(x<64?151:61),255};
+          if(overlay){
+             const unsigned alpha=x<32?255:x<64?128:0;
+             const unsigned colors[]={210,90,35};
+             for(unsigned k=0;k<3;k++)q[k]=static_cast<unsigned char>(premul?(colors[k]*alpha+127)/255:colors[k]);
+             q[3]=static_cast<unsigned char>(alpha);
+          }
+          std::memcpy(static_cast<char*>(ptr)+t.fp.Offset+UINT64(y)*t.fp.Footprint.RowPitch+x*4,q,4);
+      }
+      t.buf->Unmap(0,nullptr);
+   };
+   realism::ShadowRecord recorder(dev.Get(),input->GetDesc(),true,false,false,true);
+   bool first=true;
+   for(unsigned mode=0;mode<4;mode++){
+      const bool premul=mode>=2,generated=mode%2;
+      fill(sceneUp,false,false,generated);fill(uiUp,true,premul,generated);
+      OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+      if(!first){transition(input,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
+                 transition(ui,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);}
+      copy(input,sceneUp,true);copy(ui,uiUp,true);
+      transition(input,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
+      transition(ui,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();first=false;
+      for(unsigned on=0;on<2;on++){
+         OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+         ffxCallbackDescFrameGenerationPresent p{};
+         p.header.type=FFX_API_CALLBACK_DESC_TYPE_FRAMEGENERATION_PRESENT;
+         ffxCallbackDescFrameGenerationPresentPremulAlpha ext{};
+         ext.header.type=FFX_API_CALLBACK_DESC_TYPE_FRAMEGENERATION_PRESENT_PREMUL_ALPHA;ext.usePremulAlpha=premul;
+         p.header.pNext=&ext.header;p.device=dev.Get();p.commandList=cmd.Get();
+         p.currentBackBuffer.resource=input.Get();p.currentBackBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;
+         p.currentBackBuffer.description.format=FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+         p.currentUI.resource=ui.Get();p.currentUI.state=FFX_API_RESOURCE_STATE_PRESENT;
+         p.currentUI.description.format=FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+         p.outputSwapChainBuffer.resource=output.Get();p.outputSwapChainBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;
+         p.outputSwapChainBuffer.description.format=FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
+         p.frameID=mode/2;p.isGeneratedFrame=generated;
+         if(on){
+             if(recorder.RecordSceneCopy(cmd.Get(),input.Get(),input.Get(),true,true,1.f))
+                 throw std::runtime_error("aliased scene copy admitted");
+             if(!recorder.RecordSceneCopy(cmd.Get(),input.Get(),corrected.Get(),true,true,1.f))
+                 throw std::runtime_error("scene correction copy not recorded");
+         }
+         // Only the local descriptor changes; the SDK UI compositor and
+         // premultiplied-alpha extension remain entirely unmodified.
+         auto forwarded=p;
+         if(on)forwarded.currentBackBuffer.resource=corrected.Get();
+         if(ffxFrameInterpolationUiComposition(&forwarded,nullptr)!=FFX_API_RETURN_OK)
+             throw std::runtime_error("original AMD UI compositor failed");
+         if(p.currentBackBuffer.resource!=input.Get()||p.header.pNext!=&ext.header)
+             throw std::runtime_error("original descriptor mutated");
+         transition(output,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,rb,false);
+         transition(output,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
+         transition(input,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(input,sceneRead,false);
+         transition(input,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+         if(on&&!recorder.RecycleAfterCompletion(fence.Get(),signal))throw std::runtime_error("pre-UI scene retirement");
+         auto tag=std::to_string(mode)+"-"+std::to_string(on);
+         save(rb,dir+"/ffx-ui-"+tag+".rgba8");save(sceneRead,dir+"/ffx-scene-"+tag+".rgba8");
+      }
+   }
+   std::cout<<"ffx_original_ui_compositor_cases=8 premul_and_straight=1 separate_scene_copy=1 sdk_source=1 not_live_hook=1\n";
+ }
+#endif
  void runPQ10Queue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
   constexpr UINT W=64,H=48;
   D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R10G10B10A2_UNORM};
@@ -989,6 +1069,9 @@ struct Test{
  }
 };
 int main(int argc,char** argv){try{
+#ifdef REALISM_FFX_UI_FIXTURE
+ if(argc==3&&std::string(argv[1])=="--ffx-ui-fixture"){Test t;t.runFfxUiFixture(argv[2]);return 0;}
+#endif
  if(argc==3&&std::string(argv[1])=="--presentation-ring"){Test t;t.runPresentationRing(argv[2]);return 0;}
 #ifdef REALISM_FFX_PRESENT_FIXTURE
  if(argc==3&&std::string(argv[1])=="--ffx-present-fixture"){

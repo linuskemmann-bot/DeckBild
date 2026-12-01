@@ -146,6 +146,29 @@ public:
         barrier(list,source,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
         return true;
     }
+    // Record a correction into a distinct, owner-provided scene texture.
+    // The source is never written. Both resources must be PRESENT/COMMON,
+    // exact format/size, and retained by the caller through GPU completion.
+    // This is a pre-UI presentation-color route, NOT pre-interpolation.
+    bool RecordSceneCopy(ID3D12GraphicsCommandList* list,ID3D12Resource* source,
+                         ID3D12Resource* corrected,bool stateVerified,bool sdr,float strength,
+                         bool scrgb=false,bool pq=false){
+        if(!source||!corrected||source==corrected||corrected==preview_.Get()||
+           corrected==staging_.Get()||!sameDevice(corrected))return false;
+        ComPtr<IUnknown> a,b;
+        if(FAILED(source->QueryInterface(IID_PPV_ARGS(&a)))||
+           FAILED(corrected->QueryInterface(IID_PPV_ARGS(&b)))||a.Get()==b.Get())return false;
+        const auto d=corrected->GetDesc(),s=source->GetDesc();
+        if(!Supported(d)||d.Format!=s.Format||d.Width!=s.Width||d.Height!=s.Height||
+           preview_->GetDesc().Format!=d.Format)return false;
+        if(!Record(list,source,stateVerified,sdr,strength,scrgb,pq))return false;
+        barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        barrier(list,corrected,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
+        list->CopyResource(corrected,preview_.Get());
+        barrier(list,corrected,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
+        barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        return true;
+    }
     // Only the owning host may certify the fence was signaled after ALL uses
     // of this recorder, and that each owned texture is back in NPS state.
     // No reset on an incomplete fence, device removal or different fence.
