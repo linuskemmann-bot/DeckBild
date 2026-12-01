@@ -1,4 +1,4 @@
-name: DeckBild 0.3.71 Realism stability package review only
+name: DeckBild 0.3.71 Realism full stability and installed integration audit
 on:
   push:
     branches: [experimental/realism-lite]
@@ -13,22 +13,21 @@ concurrency:
 jobs:
   checkpoint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
-      PIN_RUN: '46740185579'
-      PIN_COMMIT: 10fe791610b32fa602074346d238037f9b67cf82
+      PIN_RUN: '46743222149'
+      PIN_COMMIT: b1959ae3c91cacbceaebc5c9d22a6bb6a121600b
       VERSION: 0.3.71
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 10fe791610b32fa602074346d238037f9b67cf82
           persist-credentials: false
       - name: Confirm exact successful source build and D3D12 checks
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(git rev-parse HEAD)" = "$PIN_COMMIT"
-          for spec in "$PIN_RUN:$PIN_COMMIT" "46740185526:$PIN_COMMIT" "46740185543:$PIN_COMMIT" "46740185580:$PIN_COMMIT" "46664765580:6a5830f3945dd131493ecc82f2f1d6c7d07569b5" "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for spec in "$PIN_RUN:$PIN_COMMIT" "46743222360:$PIN_COMMIT" "46740185543:10fe791610b32fa602074346d238037f9b67cf82" "46740185580:10fe791610b32fa602074346d238037f9b67cf82" "46743794539:8d4e59866c4ac48d07282045b10ce587753aab8f" "46664765580:6a5830f3945dd131493ecc82f2f1d6c7d07569b5" "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
             id="${spec%%:*}"
             sha="${spec#*:}"
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /tmp/run.json
@@ -140,7 +139,7 @@ jobs:
               ui=original.read("DeckBild/dist/index.js").decode("utf-8-sig")
           js=frontend(ui)
           old="DX12 · HDR und externe FG aus. HUD-Farben können sich ändern. Der Testknopf bestätigt diese Bedingungen."
-          new="Realism · Spielstandard / DX12, interne und externe FG aus. SDR/HDR automatisch. Aktivitätsnachweis in DeckBild Lab ab 0.4.18; nach Update Realism aus- und wieder einschalten. Der Testknopf bestätigt diese Bedingungen."
+          new="Realism · Spielstandard / DX12, interne und externe FG aus. SDR/HDR automatisch. Aktivitätsnachweis in DeckBild Lab ab 0.4.19; nach Update Realism aus- und wieder einschalten. Der Testknopf bestätigt diese Bedingungen."
           js=replace_once(js,old,new)
           (root/"dist/index.js").write_text(js,encoding="utf-8")
           fixture(out/"native-menu.cjs")
@@ -202,6 +201,61 @@ jobs:
           cp ../hdr-evidence/PQ.json quality-hdr-pq.json
           sha256sum DeckBild-*.zip OptiScaler-corresponding-source.zip OptiScaler-LICENSE.txt candidate.json quality-report.json quality-hdr-scrgb.json quality-hdr-pq.json > SHA256SUMS
           sha256sum -c SHA256SUMS
+      - name: Fetch and verify exact Lab review package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/46743409604 | jq -e '.head_sha=="4b7fad1901ecd090318d6639b662a3aeaac833b5" and .conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15539831067/zip > /tmp/lab.zip
+          echo 'a26aaccbcd22fe89abedc80eb365fcb75d3919966e36e75a8da949045d01af68  /tmp/lab.zip' | sha256sum -c
+          mkdir /tmp/lab-review
+          unzip -q /tmp/lab.zip -d /tmp/lab-review
+          cd /tmp/lab-review
+          sha256sum -c SHA256SUMS
+      - name: Audit exact ZIP contents, original function links and executable permissions
+        run: |
+          python3 experiments/realism-lite/architecture/full-package-audit.py /tmp/current.zip release/DeckBild-0.3.71.zip /tmp/lab-review/DeckBild-Lab-0.4.19.zip /tmp/full-audit
+          node --check '/tmp/full-audit/lab/DeckBild Lab/dist/index.js'
+          node --check /tmp/full-audit/deck/DeckBild/dist/index.js
+          python3 -m compileall -q /tmp/full-audit/deck/DeckBild /tmp/full-audit/lab/'DeckBild Lab'
+      - name: Execute bundled original DeckBild offline tests and real updater archive gate
+        run: |
+          set -euo pipefail
+          export HOME="$(mktemp -d)"
+          cd /tmp/full-audit/deck/DeckBild
+          test -f tests/test_release_matrix.py
+          test -f tests/test_transitions.py
+          test -f tests/test_update_package.py
+          python3 -m unittest discover -v -s tests 2>&1 | tee /tmp/deck-offline-tests.log
+          PYTHONPATH=tests:py_modules python3 - <<'PY'
+          import hashlib
+          from pathlib import Path
+          import test_update_package
+          import main
+          p=Path('/tmp/full-audit/deck-candidate.zip')
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          r=main.Plugin()._update_request(p,'0.3.70','0.3.71',digest)
+          assert r['request'][:4]==[p.as_uri(),'DeckBild','0.3.71',digest],r
+          print('exact_candidate_updater_acceptance=passed')
+          PY
+      - name: Verify native and managed producer messages against installed Lab parser
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/142985738911/logs" > /tmp/native-job.log
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46743794539/artifacts" > /tmp/managed-artifacts.json
+          id="$(jq -er '[.artifacts[]|select(.name=="managed-warp-evidence" and .expired==false)]|if length==1 then .[0].id else error("managed evidence") end' /tmp/managed-artifacts.json)"
+          digest="$(jq -er '.artifacts[]|select(.id==('$id'))|.digest|sub("^sha256:";"")' /tmp/managed-artifacts.json)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > /tmp/managed-log.zip
+          echo "$digest  /tmp/managed-log.zip" | sha256sum -c
+          unzip -p /tmp/managed-log.zip managed-evidence.log > /tmp/managed-job.log
+          PYTHONPATH='/tmp/full-audit/lab/DeckBild Lab' python3 experiments/realism-lite/architecture/check-evidence-contract.py /tmp/native-job.log /tmp/managed-job.log
+      - name: Save independent audit evidence
+        run: |
+          cp /tmp/full-audit/audit.json /tmp/deck-offline-tests.log release/
+          sha256sum release/audit.json release/deck-offline-tests.log > release/AUDIT-SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: DeckBild-0.3.71-Stability-Review

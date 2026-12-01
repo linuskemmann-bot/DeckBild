@@ -50,6 +50,8 @@ def build(base,candidate,fixture,out):
             if len(names)>20000 or total>1024*1024*1024:raise ValueError("archive limit")
             if info.is_dir():continue
             f=out/p;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(z.read(info))
+            # ZIP reconstruction must preserve the original safe Unix permission bits.
+            f.chmod((info.external_attr>>16)&0o777 or 0o644)
     modules=root/"py_modules"
     support=(fixture/"support-manifest.json").read_bytes()
     if not support or len(support)>1024*1024:raise ValueError("missing support manifest")
