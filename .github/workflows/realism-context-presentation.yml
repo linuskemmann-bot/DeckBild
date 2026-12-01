@@ -1,0 +1,40 @@
+name: Realism same-cost spatial context ablation
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - experiments/realism-lite/teacher/context-presentation.py
+      - .github/workflows/realism-context-presentation.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch fixed training and development datasets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in 15365280665 15361876801 15363983706 15364759300 15493048768 15494866960; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > "/tmp/artifact-$id.json"
+            jq -e --argjson id "$id" '.id == $id and .expired == false' "/tmp/artifact-$id.json"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "/tmp/artifact-$id.zip"
+            unzip -t "/tmp/artifact-$id.zip"
+          done
+      - run: python3 -m pip install numpy pillow
+      - name: Compare six same-cost spatial models and phase stability
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python3 experiments/realism-lite/teacher/context-presentation.py /tmp/artifact-15365280665.zip /tmp/artifact-15361876801.zip /tmp/artifact-15363983706.zip /tmp/artifact-15364759300.zip /tmp/artifact-15493048768.zip /tmp/artifact-15494866960.zip quality
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-context-presentation-development
+          path: quality/
+          if-no-files-found: error
