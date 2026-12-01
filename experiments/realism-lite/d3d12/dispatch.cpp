@@ -554,7 +554,7 @@ struct Test{
  void runFfxUiFixture(const std::string& dir){
    constexpr UINT w=128,h=96;
    struct Cleanup {~Cleanup(){releaseUiBlitGpuResources();}} cleanup;
-   auto input=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
+   auto input=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,true);
    auto ui=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_COPY_DEST,false);
    auto corrected=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_PRESENT,false);
    auto od=input->GetDesc();od.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -578,14 +578,16 @@ struct Test{
    };
    realism::ShadowRecord recorder(dev.Get(),input->GetDesc(),true,false,false,true);
    bool first=true;
+   D3D12_RESOURCE_STATES priorState=D3D12_RESOURCE_STATE_COPY_DEST;
    for(unsigned mode=0;mode<4;mode++){
       const bool premul=mode>=2,generated=mode%2;
+      const auto sceneState=generated?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:D3D12_RESOURCE_STATE_PRESENT;
       fill(sceneUp,false,false,generated);fill(uiUp,true,premul,generated);
       OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
-      if(!first){transition(input,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
+      if(!first){transition(input,priorState,D3D12_RESOURCE_STATE_COPY_DEST);
                  transition(ui,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);}
       copy(input,sceneUp,true);copy(ui,uiUp,true);
-      transition(input,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);
+      transition(input,D3D12_RESOURCE_STATE_COPY_DEST,sceneState);priorState=sceneState;
       transition(ui,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_PRESENT);finish();first=false;
       for(unsigned on=0;on<2;on++){
          OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
@@ -594,7 +596,7 @@ struct Test{
          ffxCallbackDescFrameGenerationPresentPremulAlpha ext{};
          ext.header.type=FFX_API_CALLBACK_DESC_TYPE_FRAMEGENERATION_PRESENT_PREMUL_ALPHA;ext.usePremulAlpha=premul;
          p.header.pNext=&ext.header;p.device=dev.Get();p.commandList=cmd.Get();
-         p.currentBackBuffer.resource=input.Get();p.currentBackBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;
+         p.currentBackBuffer.resource=input.Get();p.currentBackBuffer.state=generated?FFX_API_RESOURCE_STATE_UNORDERED_ACCESS:FFX_API_RESOURCE_STATE_PRESENT;
          p.currentBackBuffer.description.format=FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
          p.currentUI.resource=ui.Get();p.currentUI.state=FFX_API_RESOURCE_STATE_PRESENT;
          p.currentUI.description.format=FFX_API_SURFACE_FORMAT_R8G8B8A8_UNORM;
@@ -604,27 +606,27 @@ struct Test{
          if(on){
              if(recorder.RecordSceneCopy(cmd.Get(),input.Get(),input.Get(),true,true,1.f))
                  throw std::runtime_error("aliased scene copy admitted");
-             if(!recorder.RecordSceneCopy(cmd.Get(),input.Get(),corrected.Get(),true,true,1.f))
+             if(!recorder.RecordSceneCopy(cmd.Get(),input.Get(),corrected.Get(),true,true,1.f,false,false,sceneState))
                  throw std::runtime_error("scene correction copy not recorded");
          }
          // Only the local descriptor changes; the SDK UI compositor and
          // premultiplied-alpha extension remain entirely unmodified.
          auto forwarded=p;
-         if(on)forwarded.currentBackBuffer.resource=corrected.Get();
+         if(on){forwarded.currentBackBuffer.resource=corrected.Get();forwarded.currentBackBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;}
          if(ffxFrameInterpolationUiComposition(&forwarded,nullptr)!=FFX_API_RETURN_OK)
              throw std::runtime_error("original AMD UI compositor failed");
          if(p.currentBackBuffer.resource!=input.Get()||p.header.pNext!=&ext.header)
              throw std::runtime_error("original descriptor mutated");
          transition(output,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,rb,false);
          transition(output,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
-         transition(input,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(input,sceneRead,false);
-         transition(input,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+         transition(input,sceneState,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(input,sceneRead,false);
+         transition(input,D3D12_RESOURCE_STATE_COPY_SOURCE,sceneState);finish();
          if(on&&!recorder.RecycleAfterCompletion(fence.Get(),signal))throw std::runtime_error("pre-UI scene retirement");
          auto tag=std::to_string(mode)+"-"+std::to_string(on);
          save(rb,dir+"/ffx-ui-"+tag+".rgba8");save(sceneRead,dir+"/ffx-scene-"+tag+".rgba8");
       }
    }
-   std::cout<<"ffx_original_ui_compositor_cases=8 premul_and_straight=1 separate_scene_copy=1 sdk_source=1 not_live_hook=1\n";
+   std::cout<<"ffx_original_ui_compositor_cases=8 premul_and_straight=1 separate_scene_copy=1 sdk_source=1 generated_uav_state_restored=1 not_live_hook=1\n";
  }
 #endif
  void runPQ10Queue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){

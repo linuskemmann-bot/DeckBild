@@ -103,11 +103,13 @@ public:
         srv(staging_.Get(),10);srv(low_.Get(),11);srv(raw_.Get(),12);srv(staging_.Get(),13);uav(preview_.Get(),14);
     }
     ShadowRecord(const ShadowRecord&)=delete;ShadowRecord& operator=(const ShadowRecord&)=delete;
-    bool Record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,bool presentStateVerified,bool sdrCodeVerified,float previewStrength=0,bool scrgbCodeVerified=false,bool pqCodeVerified=false){
+    bool Record(ID3D12GraphicsCommandList* list,ID3D12Resource* source,bool presentStateVerified,bool sdrCodeVerified,float previewStrength=0,bool scrgbCodeVerified=false,bool pqCodeVerified=false,D3D12_RESOURCE_STATES sourceBefore=D3D12_RESOURCE_STATE_PRESENT){
         if(recorded_||!presentStateVerified||sdrCodeVerified!=(!scrgb_&&!pq_)||scrgbCodeVerified!=scrgb_||pqCodeVerified!=pq_||!sameDevice(list)||!sameDevice(source)||
             list->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT)return false;
         auto d=source->GetDesc();
-        if(!Supported(d)||d.Width!=sourceDesc_.Width||d.Height!=sourceDesc_.Height||d.Format!=sourceDesc_.Format)return false;
+        if(!Supported(d)||d.Width!=sourceDesc_.Width||d.Height!=sourceDesc_.Height||d.Format!=sourceDesc_.Format||
+           (sourceBefore!=D3D12_RESOURCE_STATE_PRESENT&&sourceBefore!=D3D12_RESOURCE_STATE_UNORDERED_ACCESS)||
+           (sourceBefore==D3D12_RESOURCE_STATE_UNORDERED_ACCESS&&!(d.Flags&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)))return false;
         recorded_=true;
         if(!first_){
             barrier(list,staging_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
@@ -115,9 +117,9 @@ public:
                 barrier(list,r,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         }
         first_=false;
-        barrier(list,source,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        barrier(list,source,sourceBefore,D3D12_RESOURCE_STATE_COPY_SOURCE);
         list->CopyResource(staging_.Get(),source);
-        barrier(list,source,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
+        barrier(list,source,D3D12_RESOURCE_STATE_COPY_SOURCE,sourceBefore);
         barrier(list,staging_.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         ID3D12DescriptorHeap* heaps[]={heap_.Get()};list->SetDescriptorHeaps(1,heaps);list->SetComputeRootSignature(p_.root.Get());
         dispatch(list,pq_?p_.pqArea.Get():scrgb_?p_.hdrArea.Get():p_.area.Get(),0);
@@ -147,12 +149,13 @@ public:
         return true;
     }
     // Record a correction into a distinct, owner-provided scene texture.
-    // The source is never written. Both resources must be PRESENT/COMMON,
+    // The source is never written. It must be verified PRESENT/COMMON or UAV;
+    // the distinct corrected texture must be PRESENT/COMMON.
     // exact format/size, and retained by the caller through GPU completion.
     // This is a pre-UI presentation-color route, NOT pre-interpolation.
     bool RecordSceneCopy(ID3D12GraphicsCommandList* list,ID3D12Resource* source,
                          ID3D12Resource* corrected,bool stateVerified,bool sdr,float strength,
-                         bool scrgb=false,bool pq=false){
+                         bool scrgb=false,bool pq=false,D3D12_RESOURCE_STATES sourceBefore=D3D12_RESOURCE_STATE_PRESENT){
         if(!source||!corrected||source==corrected||corrected==preview_.Get()||
            corrected==staging_.Get()||!sameDevice(corrected))return false;
         ComPtr<IUnknown> a,b;
@@ -161,7 +164,7 @@ public:
         const auto d=corrected->GetDesc(),s=source->GetDesc();
         if(!Supported(d)||d.Format!=s.Format||d.Width!=s.Width||d.Height!=s.Height||
            preview_->GetDesc().Format!=d.Format)return false;
-        if(!Record(list,source,stateVerified,sdr,strength,scrgb,pq))return false;
+        if(!Record(list,source,stateVerified,sdr,strength,scrgb,pq,sourceBefore))return false;
         barrier(list,preview_.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
         barrier(list,corrected,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_DEST);
         list->CopyResource(corrected,preview_.Get());
