@@ -15,20 +15,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      PIN_RUN: '46734752386'
-      PIN_COMMIT: ccb64fb072894fdb4fb4599a22a501e51c1ce5b8
+      PIN_RUN: '46736438561'
+      PIN_COMMIT: 582678d602f55ae1ee3cf0817ed6b57255fbc1f7
       VERSION: 0.3.70
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ccb64fb072894fdb4fb4599a22a501e51c1ce5b8
+          ref: 582678d602f55ae1ee3cf0817ed6b57255fbc1f7
           persist-credentials: false
       - name: Confirm exact successful source build and D3D12 checks
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$PIN_COMMIT"
-          for spec in "$PIN_RUN:$PIN_COMMIT" "46734752375:$PIN_COMMIT" "46734752607:$PIN_COMMIT" "46734752464:$PIN_COMMIT" "46664765580:6a5830f3945dd131493ecc82f2f1d6c7d07569b5" "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
+          for spec in "$PIN_RUN:$PIN_COMMIT" "46736438569:$PIN_COMMIT" "46734752607:ccb64fb072894fdb4fb4599a22a501e51c1ce5b8" "46734752464:ccb64fb072894fdb4fb4599a22a501e51c1ce5b8" "46664765580:6a5830f3945dd131493ecc82f2f1d6c7d07569b5" "46669519128:1ec1e727fe687792d4081123cfa04ea2694a1d4e" "46670360834:5cd46032f6b060306cfb9119f4021e31eb972b6d" "46670631919:1f0017f5543fc4f4fc32647978d653df4663cf59" "46673192096:d7ea4f511216c13da745f717f9ac4188b5a315a5" "46673968540:5edd93436ffcee1e03de8b758be7c735f0e20578" "46673969266:5edd93436ffcee1e03de8b758be7c735f0e20578"; do
             id="${spec%%:*}"
             sha="${spec#*:}"
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /tmp/run.json
@@ -137,7 +137,7 @@ jobs:
               ui=original.read("DeckBild/dist/index.js").decode("utf-8-sig")
           js=frontend(ui)
           old="DX12 · HDR und externe FG aus. HUD-Farben können sich ändern. Der Testknopf bestätigt diese Bedingungen."
-          new="Realism · Spielstandard / DX12, interne und externe FG aus. SDR/HDR automatisch. Aktivitätsnachweis in DeckBild Lab ab 0.4.16; nach Update Realism aus- und wieder einschalten. Der Testknopf bestätigt diese Bedingungen."
+          new="Realism · Spielstandard / DX12, interne und externe FG aus. SDR/HDR automatisch. Aktivitätsnachweis in DeckBild Lab ab 0.4.17; nach Update Realism aus- und wieder einschalten. Der Testknopf bestätigt diese Bedingungen."
           js=replace_once(js,old,new)
           (root/"dist/index.js").write_text(js,encoding="utf-8")
           fixture(out/"native-menu.cjs")
@@ -229,7 +229,7 @@ jobs:
           python3 - <<'PY'
           import zipfile,json,hashlib
           m=json.load(open("candidate.json"))
-          assert m["experiment_commit"]=="ccb64fb072894fdb4fb4599a22a501e51c1ce5b8"
+          assert m["experiment_commit"]=="582678d602f55ae1ee3cf0817ed6b57255fbc1f7"
           assert m["default_enabled"] is False
           with zipfile.ZipFile("DeckBild-0.3.70.zip") as z:
               assert z.testzip() is None
@@ -240,7 +240,7 @@ jobs:
           if gh release view v0.3.70 >/dev/null 2>&1; then echo 'Refusing overwrite'; exit 1; fi
           test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.69
           cat > /tmp/notes <<'EOF'
-          Realism Fehlerdiagnose: neue begrenzte Statusmeldungen bei Startschutz, fehlender Farbraumbestaetigung, inkompatibler Bildausgabe, Queue-/GPU-Problemen und Schutzabschaltung. Modelle und Schutzmechanismen unveraendert. Lab 0.4.16 zeigt die Gruende und historische Meldungen getrennt von Live-Daten.
+          Realism Fehlerdiagnose: neue begrenzte Statusmeldungen bei Startschutz, fehlender Farbraumbestaetigung, inkompatibler Bildausgabe, Queue-/GPU-Problemen und Schutzabschaltung. Modelle und Schutzmechanismen unveraendert. Lab 0.4.17 zeigt die Gruende und historische Meldungen getrennt von Live-Daten.
           Witcher schliessen, DeckBild und Lab aktualisieren, Realism einmal aus- und wieder einschalten. Spielstandard/DX12, interne/externe Frame Generation aus. Messung in Lab starten. Kein Hardwarebenchmark erforderlich.
           Windows-WARP-Host-, D3D12-, Paket- und Rollback-Pruefungen bestanden. Reale Deck-/Proton-Effektaktivitaet weiterhin nicht bestaetigt. Standardmaessig aus. Keine automatische Profilaenderung.
           EOF
