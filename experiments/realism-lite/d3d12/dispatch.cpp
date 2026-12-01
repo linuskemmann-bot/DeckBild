@@ -774,6 +774,8 @@ struct Test{
     if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Submitted)throw std::runtime_error("rendered HDR submit");
     read("actual");
     if(!preview.Retire()||preview.Failed())throw std::runtime_error("rendered HDR retire");
+    UINT64 serial=0;double ms=0;
+    if(preview.LastGpuTime(serial,ms))std::cout<<"hdr_rendered_gpu_ms="<<ms<<" packed_pq="<<packed<<" case="<<i<<" software_warp=1\n";
     upload();permit.scrgbCodeVerified=packed;permit.pqCodeVerified=!packed;
     if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("rendered HDR wrong encoding");
     read("denied");

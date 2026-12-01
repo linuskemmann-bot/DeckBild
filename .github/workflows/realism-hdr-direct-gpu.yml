@@ -63,3 +63,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python verify-hdr-direct-rendered.py verify build/rendered
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build reference direct HDR shader without shared tile
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          build\embed-compile.exe --hdr-direct-reference
+          if errorlevel 1 exit /b 1
+          python embed-hdr-direct.py build/hdr.zip
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild /DREALISM_NATIVE_ONLY /DREALISM_INCLUDE_HDR_DIRECT dispatch.cpp /Fe:build\reference.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Compare shared tile output byte for byte with reference
+        run: |
+          New-Item -ItemType Directory -Path build/reference
+          Copy-Item build/rendered/source-* build/reference/
+          build/reference.exe --hdr-direct-rendered build/reference
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          build/reference.exe --hdr-direct-rendered-pq build/reference
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python hdr-direct-tile-parity.py build/rendered build/reference
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
