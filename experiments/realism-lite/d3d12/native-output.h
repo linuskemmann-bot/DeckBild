@@ -9,7 +9,7 @@ class NativeOutput {
     IDXGISwapChain* colorOwner_=nullptr;
     IDXGISwapChain* owner_=nullptr;
     ID3D12CommandQueue* queue_=nullptr;
-    bool sdr_=false,scrgb_=false,stopped_=false;
+    bool sdr_=false,scrgb_=false,pq_=false,stopped_=false;
     std::unique_ptr<PresentationQueue> output_;
 public:
     void Color(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRESULT hr) noexcept {
@@ -17,9 +17,10 @@ public:
         if(owner_&&owner_!=sc)return;
         const bool nextSDR=color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
         const bool nextScRGB=color==DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
+        const bool nextPQ=color==DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
         // Never reinterpret a previously allocated controller after a color-space switch.
-        if(owner_&&(nextSDR!=sdr_||nextScRGB!=scrgb_))stopped_=true;
-        colorOwner_=sc;sdr_=nextSDR;scrgb_=nextScRGB;
+        if(owner_&&(nextSDR!=sdr_||nextScRGB!=scrgb_||nextPQ!=pq_))stopped_=true;
+        colorOwner_=sc;sdr_=nextSDR;scrgb_=nextScRGB;pq_=nextPQ;
     }
     bool Retire() noexcept {
         if(!output_)return true;
@@ -30,7 +31,7 @@ public:
     // Before changing buffer ownership: stop new writes, retire only our fence.
     // Wait is bounded and occurs ONLY on explicit lifecycle changes, not Present.
     bool Transition(IDXGISwapChain* sc,DWORD timeout=250) noexcept {
-        if(colorOwner_==sc){sdr_=false;scrgb_=false;colorOwner_=nullptr;}
+        if(colorOwner_==sc){sdr_=false;scrgb_=false;pq_=false;colorOwner_=nullptr;}
         if(!owner_||owner_!=sc)return true;
         stopped_=true;
         auto start=GetTickCount64();
@@ -42,17 +43,18 @@ public:
     }
     bool Stopped()const noexcept{return stopped_;}
     PresentationResult Present(IDXGISwapChain* sc,ID3D12CommandQueue* queue,
-        UINT flags,bool explicitlyAuthorized,bool originalQueueVerified,bool hdrScRGBAuthorized=false) noexcept {
+        UINT flags,bool explicitlyAuthorized,bool originalQueueVerified,bool hdrScRGBAuthorized=false,bool hdrPQAuthorized=false) noexcept {
         Retire();
         if(!explicitlyAuthorized||!originalQueueVerified||stopped_||!sc||!queue||
            (flags&~DXGI_PRESENT_ALLOW_TEARING)||colorOwner_!=sc||
-           (hdrScRGBAuthorized?!scrgb_:!sdr_))
+           (hdrScRGBAuthorized&&hdrPQAuthorized)||
+           (hdrPQAuthorized?!pq_:hdrScRGBAuthorized?!scrgb_:!sdr_))
             return PresentationResult::Bypass;
         if(owner_&&(owner_!=sc||queue_!=queue)){stopped_=true;return PresentationResult::Bypass;}
         ComPtr<IDXGISwapChain3> sc3;
         if(FAILED(sc->QueryInterface(IID_PPV_ARGS(&sc3))))return PresentationResult::Bypass;
         DXGI_SWAP_CHAIN_DESC1 sd{};
-        if(FAILED(sc3->GetDesc1(&sd))||sd.Format!=(hdrScRGBAuthorized?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM)||
+        if(FAILED(sc3->GetDesc1(&sd))||sd.Format!=(hdrPQAuthorized?DXGI_FORMAT_R10G10B10A2_UNORM:hdrScRGBAuthorized?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R8G8B8A8_UNORM)||
            sd.SwapEffect!=DXGI_SWAP_EFFECT_FLIP_DISCARD||sd.BufferCount<2||sd.BufferCount>4||
            sd.Stereo||sd.SampleDesc.Count!=1||
            (sd.Flags&(DXGI_SWAP_CHAIN_FLAG_HW_PROTECTED|DXGI_SWAP_CHAIN_FLAG_RESTRICTED_CONTENT))||
@@ -69,7 +71,7 @@ public:
         if(!sameDevice)return PresentationResult::Bypass;
         try {
             if(!output_){
-                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc(),hdrScRGBAuthorized);
+                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized);
                 owner_=sc;queue_=queue;
             }
             // Native host has no FG hooks. The caller separately attests
@@ -78,7 +80,7 @@ public:
             PresentationPermit permit{};
             permit.enabled=explicitlyAuthorized;permit.outputAuthorized=explicitlyAuthorized;
             permit.presentStateVerified=true; // ordinary DXGI Present boundary
-            permit.sdrCodeVerified=sdr_;permit.scrgbCodeVerified=scrgb_;permit.queueOrderVerified=originalQueueVerified&&sameDevice;
+            permit.sdrCodeVerified=sdr_;permit.scrgbCodeVerified=scrgb_;permit.pqCodeVerified=pq_;permit.queueOrderVerified=originalQueueVerified&&sameDevice;
             permit.hudPolicyAccepted=explicitlyAuthorized;
             permit.nativeFrameOrderVerified=explicitlyAuthorized; // test contract, not engine proof
             permit.strength=1.f;
