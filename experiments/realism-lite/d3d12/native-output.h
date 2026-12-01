@@ -1,0 +1,87 @@
+#pragma once
+// Stock DXGI presentation-only output. Shared by host and owned DXGI fixture.
+// Caller serializes all operations through the original Present/resize calls.
+#include "presentation-queue.h"
+#include <dxgi1_4.h>
+#include <windows.h>
+namespace realism {
+class NativeOutput {
+    IDXGISwapChain* colorOwner_=nullptr;
+    IDXGISwapChain* owner_=nullptr;
+    ID3D12CommandQueue* queue_=nullptr;
+    bool sdr_=false,stopped_=false;
+    std::unique_ptr<PresentationQueue> output_;
+public:
+    void Color(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRESULT hr) noexcept {
+        if(!sc||FAILED(hr))return;
+        if(owner_&&owner_!=sc)return;
+        colorOwner_=sc;sdr_=color==DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+        if(owner_&&!sdr_)stopped_=true;
+    }
+    bool Retire() noexcept {
+        if(!output_)return true;
+        if(!output_->Retire())return false;
+        if(stopped_)output_.reset();
+        return true;
+    }
+    // Before changing buffer ownership: stop new writes, retire only our fence.
+    // Wait is bounded and occurs ONLY on explicit lifecycle changes, not Present.
+    bool Transition(IDXGISwapChain* sc,DWORD timeout=250) noexcept {
+        if(colorOwner_==sc){sdr_=false;colorOwner_=nullptr;}
+        if(!owner_||owner_!=sc)return true;
+        stopped_=true;
+        auto start=GetTickCount64();
+        do {
+            if(Retire())return true;
+            if(GetTickCount64()-start>=timeout)return false;
+            Sleep(1);
+        }while(true);
+    }
+    bool Stopped()const noexcept{return stopped_;}
+    PresentationResult Present(IDXGISwapChain* sc,ID3D12CommandQueue* queue,
+        UINT flags,bool explicitlyAuthorized,bool originalQueueVerified) noexcept {
+        Retire();
+        if(!explicitlyAuthorized||!originalQueueVerified||stopped_||!sc||!queue||
+           (flags&~DXGI_PRESENT_ALLOW_TEARING)||!sdr_||colorOwner_!=sc)
+            return PresentationResult::Bypass;
+        if(owner_&&(owner_!=sc||queue_!=queue)){stopped_=true;return PresentationResult::Bypass;}
+        ComPtr<IDXGISwapChain3> sc3;
+        if(FAILED(sc->QueryInterface(IID_PPV_ARGS(&sc3))))return PresentationResult::Bypass;
+        DXGI_SWAP_CHAIN_DESC1 sd{};
+        if(FAILED(sc3->GetDesc1(&sd))||sd.Format!=DXGI_FORMAT_R8G8B8A8_UNORM||
+           sd.SwapEffect!=DXGI_SWAP_EFFECT_FLIP_DISCARD||sd.BufferCount<2||sd.BufferCount>4||
+           sd.Stereo||sd.SampleDesc.Count!=1||
+           (sd.Flags&(DXGI_SWAP_CHAIN_FLAG_HW_PROTECTED|DXGI_SWAP_CHAIN_FLAG_RESTRICTED_CONTENT))||
+           queue->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT)return PresentationResult::Bypass;
+        auto index=sc3->GetCurrentBackBufferIndex();
+        if(index>=sd.BufferCount)return PresentationResult::Bypass;
+        ComPtr<ID3D12Resource> bb;
+        if(FAILED(sc3->GetBuffer(index,IID_PPV_ARGS(&bb)))||!ShadowRecord::Supported(bb->GetDesc()))
+            return PresentationResult::Bypass;
+        ComPtr<ID3D12Device> qdev,bdev;ComPtr<IUnknown> a,b;
+        const bool sameDevice=SUCCEEDED(queue->GetDevice(IID_PPV_ARGS(&qdev)))&&
+            SUCCEEDED(bb->GetDevice(IID_PPV_ARGS(&bdev)))&&SUCCEEDED(qdev.As(&a))&&
+            SUCCEEDED(bdev.As(&b))&&a.Get()==b.Get();
+        if(!sameDevice)return PresentationResult::Bypass;
+        try {
+            if(!output_){
+                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc());
+                owner_=sc;queue_=queue;
+            }
+            // Native host has no FG hooks. The caller separately attests
+            // that game and external FG are OFF, and accepts HUD color change.
+            // Not a verified pre-UI scene or engine-level native-frame marker.
+            PresentationPermit permit{};
+            permit.enabled=explicitlyAuthorized;permit.outputAuthorized=explicitlyAuthorized;
+            permit.presentStateVerified=true; // ordinary DXGI Present boundary
+            permit.sdrCodeVerified=sdr_;permit.queueOrderVerified=originalQueueVerified&&sameDevice;
+            permit.hudPolicyAccepted=explicitlyAuthorized;
+            permit.nativeFrameOrderVerified=explicitlyAuthorized; // test contract, not engine proof
+            permit.strength=1.f;
+            auto r=output_->Submit(bb.Get(),permit);
+            if(r!=PresentationResult::Submitted||output_->Failed())stopped_=true;
+            return r;
+        }catch(...){stopped_=true;return PresentationResult::Failed;}
+    }
+};
+}

@@ -16,6 +16,7 @@
 #include <memory>
 #include <cstring>
 #include "presentation-queue.h"
+#include "native-output.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){
  if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));
@@ -82,6 +83,8 @@ int main(){try{
  auto original=fixture();write("build/native-swapchain-original.rgba8",original);
  std::unique_ptr<realism::PresentationQueue> preview;
  Image previousOn;
+ realism::NativeOutput native;
+ unsigned corrected=0;
  const UINT modes[]={0,1,2,0,2,1};
  for(UINT mode:modes){
   ComPtr<ID3D12Resource> bb;OK(sc->GetBuffer(sc->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&bb)));
@@ -117,8 +120,19 @@ int main(){try{
   // An explicit GPU gate proves busy behaviour deterministically, without
   // submitting overlapping work or releasing resources while still in flight.
   ComPtr<ID3D12Fence> gate;
-  if(mode==2){OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));OK(queue->Wait(gate.Get(),1));}
-  auto result=preview->Submit(bb.Get(),permit);
+  const bool stockMode=mode==2&&corrected++==1;
+  if(mode==2&&!stockMode){OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));OK(queue->Wait(gate.Get(),1));}
+  realism::PresentationResult result;
+  if(stockMode){
+    if(native.Present(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("unknown native color space accepted");
+    native.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,S_OK);
+    if(native.Present(sc.Get(),queue.Get(),0,false,true)!=realism::PresentationResult::Bypass||
+       native.Present(sc.Get(),queue.Get(),0,true,false)!=realism::PresentationResult::Bypass||
+       native.Present(sc.Get(),queue.Get(),DXGI_PRESENT_TEST,true,true)!=realism::PresentationResult::Bypass)
+       throw std::runtime_error("native permission accepted");
+    result=native.Present(sc.Get(),queue.Get(),0,true,true);
+  } else result=preview->Submit(bb.Get(),permit);
   bool busyOK=true;
   if(gate){
     busyOK=preview->Pending()&&!preview->Retire()&&
@@ -132,7 +146,7 @@ int main(){try{
   b.pResource=readback.Get();readList->CopyTextureRegion(&b,0,0,0,&a,nullptr);
   barrier(readList.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
   OK(readList->Close());ID3D12CommandList* readLists[]={readList.Get()};queue->ExecuteCommandLists(1,readLists);wait();
-  if(!preview->Retire()||preview->Pending()||preview->Failed())throw std::runtime_error("preview retirement failed");
+  if(!preview->Retire()||preview->Pending()||preview->Failed()||!native.Retire())throw std::runtime_error("preview retirement failed");
   Image actual(original.size());D3D12_RANGE range{0,SIZE_T(bytes)};OK(readback->Map(0,&range,&ptr));
   for(UINT y=0;y<H;y++)std::memcpy(actual.data()+y*W*4,static_cast<char*>(ptr)+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,W*4);
   readback->Unmap(0,&none);
@@ -148,6 +162,7 @@ int main(){try{
     if((x==59||x==60||x==67||x==68||y>=84)&&std::memcmp(actual.data()+p,original.data()+p,4)!=0)
       throw std::runtime_error("high contrast edge changed");
   }
+  if(stockMode)std::cout<<"stock_native_output_matches_shared_controller=1\n";
   if(mode==2){
     if(!changed||maxDelta>11)throw std::runtime_error("missing or excessive 8-bit correction");
     if(!previousOn.empty()&&actual!=previousOn)throw std::runtime_error("reused preview differs");
@@ -168,7 +183,8 @@ int main(){try{
   }
  }
  // A real resize must not be blocked by a retained old backbuffer.
- if(!preview->Retire())throw std::runtime_error("pending at resize");
+ if(!preview->Retire()||!native.Transition(sc.Get())||!native.Stopped())throw std::runtime_error("pending at resize");
+ if(native.Present(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Bypass)throw std::runtime_error("native transition failed closed");
  OK(sc->ResizeBuffers(2,W,H,DXGI_FORMAT_R8G8B8A8_UNORM,0));
  preview.reset();
  std::cout<<"presentation_queue_resize_verified=1\n";

@@ -136,3 +136,16 @@ Resize/fullscreen ends observation; unsupported interfaces are passed through.
 This is source-level scaffolding pending full compile and device validation,
 not a claim that the native graphics profile is ready. The released preview
 and its stable counterpart remain unchanged. No DeckBild UI enables this mode.
+
+## Native stock output prototype
+The native DXGI-only route now has a separately authorized SDR presentation
+output using the same tested PresentationQueue as the existing preview.
+It requires an observed successful explicit G22/P709 SetColorSpace1, original
+owner and creation queue, direct same-device RGBA8 flip-discard buffer,
+and an explicit no-FG/HUD-color consent contract. Unknown encoding bypasses
+rather than inferring SDR from output capabilities. Resize/queue change,
+fullscreen transitions and Present1 stop the active correction; bounded private
+fence retirement is used only during lifecycle changes. The WARP fixture now
+compares the new native output with the established shared output on the same
+image. No device performance/appearance proof and no stock profile installer
+yet. Version 0.3.66 remains unchanged.

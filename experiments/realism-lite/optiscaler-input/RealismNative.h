@@ -1,6 +1,7 @@
 #pragma once
 // Experimental stock presentation observation only. No upscaler replacement,
-// hardware spoofing, FG, shader dispatch, CPU readback or game pixel writes.
+// hardware spoofing or FG. The separate SDR output opt-in permits only
+// the shared presentation color correction, never pre-UI scene changes.
 // Mode is set once during DXGI-proxy startup and is never enabled in releases.
 #include <windows.h>
 #include <dxgi1_6.h>
@@ -8,8 +9,11 @@
 #include <wrl/client.h>
 #include <atomic>
 #include <new>
+#include <mutex>
+#include "realism-kernel/native-output.h"
 namespace RealismNative {
 inline bool active=false;
+inline bool nativeQueueChanged=false;
 inline std::atomic<bool> observed{false},stopped{false};
 inline bool Requested() noexcept {
     char flag[8]{},app[16]{};
@@ -18,6 +22,28 @@ inline bool Requested() noexcept {
            lstrcmpA(app,"292030")==0;
 }
 inline bool Active() noexcept {return active;}
+// No visible changes for the original diagnostic-only mode.
+inline bool OutputRequested() noexcept {
+    char f[8]{};
+    return Active()&&GetEnvironmentVariableA("DECKBILD_REALISM_NATIVE_PREVIEW_SDR",f,8)==1&&f[0]=='1';
+}
+inline std::recursive_mutex& Gate(){static auto* lock=new std::recursive_mutex;return *lock;}
+inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput;return *output;}
+inline bool BeforeTransition(IDXGISwapChain* sc) noexcept {
+    return !OutputRequested()||Output().Transition(sc);
+}
+template<class Log>
+void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT flags,Log log) noexcept {
+    if(!OutputRequested()||nativeQueueChanged||!originalOwner||!creationQueue)return;
+    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+    if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue))))return;
+    static bool logged=false;
+    const auto result=Output().Present(sc,queue.Get(),flags,true,originalOwner);
+    if(!logged&&result!=realism::PresentationResult::Bypass){
+        logged=true;
+        try{log(result==realism::PresentationResult::Submitted?"native_preview=submitted color_only=1":"native_preview=stopped");}catch(...){}
+    }
+}
 inline void StopObservation() noexcept {stopped=true;}
 template<class Log>
 void Observe(IDXGISwapChain* sc,IUnknown* creationQueue,UINT flags,Log log) noexcept {

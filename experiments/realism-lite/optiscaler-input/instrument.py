@@ -180,28 +180,55 @@ def instrument_native_present(src):
     src=replace_once(src,'#include "../inputs/RealismHost.h"','#include "../inputs/RealismHost.h"\n#include "../inputs/RealismNative.h"')
     entries=[
       ('WrappedIDXGISwapChain4::Present(', '''    if (RealismNative::Active()) {
+        std::scoped_lock lock(RealismNative::Gate());
+        RealismNative::Correct(_real, _device, _owner == _real, Flags, [](const char* msg) {
+            LOG_INFO("DeckBild Realism native: {}", msg);
+        });
         RealismNative::Observe(_real, _device, Flags, [](UINT64 w, UINT h, UINT fmt) {
-            LOG_INFO("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} pixels_unchanged=1", w, h, fmt);
+            LOG_INFO("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} metadata_only=1", w, h, fmt);
         });
         return _real ? _real->Present(SyncInterval, Flags) : DXGI_ERROR_DEVICE_REMOVED;
     }'''),
-      ('WrappedIDXGISwapChain4::Present1(', '''    if (RealismNative::Active()) return _real1 ? _real1->Present1(SyncInterval, Flags, pPresentParameters) : DXGI_ERROR_DEVICE_REMOVED;'''),
+      ('WrappedIDXGISwapChain4::Present1(', '''    if (RealismNative::Active()) {
+        std::scoped_lock lock(RealismNative::Gate());
+        // Present1 is not an output route; stop if a corrected session existed.
+        if (RealismNative::OutputRequested()) RealismNative::Output().Transition(_real, 0);
+        return _real1 ? _real1->Present1(SyncInterval, Flags, pPresentParameters) : DXGI_ERROR_DEVICE_REMOVED;
+    }'''),
       ('WrappedIDXGISwapChain4::ResizeBuffers(', '''    if (RealismNative::Active()) {
+        std::scoped_lock lock(RealismNative::Gate());
         RealismNative::StopObservation();
+        if (!RealismNative::BeforeTransition(_real)) return DXGI_ERROR_WAS_STILL_DRAWING;
         return _real->ResizeBuffers(BufferCount, Width, Height, NewFormat, SwapChainFlags);
     }'''),
       ('WrappedIDXGISwapChain4::ResizeBuffers1(', '''    if (RealismNative::Active()) {
+        std::scoped_lock lock(RealismNative::Gate());
         RealismNative::StopObservation();
+        if (!RealismNative::BeforeTransition(_real)) return DXGI_ERROR_WAS_STILL_DRAWING;
+        if (ppPresentQueue != nullptr) RealismNative::nativeQueueChanged = true;
         return _real3 ? _real3->ResizeBuffers1(BufferCount, Width, Height, Format, SwapChainFlags, pCreationNodeMask, ppPresentQueue) : E_NOTIMPL;
     }'''),
       ('WrappedIDXGISwapChain4::SetFullscreenState(', '''    if (RealismNative::Active()) {
+        std::scoped_lock lock(RealismNative::Gate());
         RealismNative::StopObservation();
+        if (!RealismNative::BeforeTransition(_real)) return DXGI_ERROR_WAS_STILL_DRAWING;
         return _real->SetFullscreenState(Fullscreen, pTarget);
     }'''),
-      ('WrappedIDXGISwapChain4::SetColorSpace1(', '''    if (RealismNative::Active()) return _real3 ? _real3->SetColorSpace1(ColorSpace) : E_NOTIMPL;'''),
+      ('WrappedIDXGISwapChain4::SetColorSpace1(', '''    if (RealismNative::Active()) {
+        std::scoped_lock lock(RealismNative::Gate());
+        auto result = _real3 ? _real3->SetColorSpace1(ColorSpace) : E_NOTIMPL;
+        if (RealismNative::OutputRequested()) RealismNative::Output().Color(_real, ColorSpace, result);
+        return result;
+    }'''),
       ('WrappedIDXGISwapChain4::Release()', '''    if (RealismNative::Active()) {
+        std::scoped_lock lock(RealismNative::Gate());
         ULONG remaining=InterlockedDecrement(&_refcount);
-        if (!remaining) { _owner->Release(); delete this; }
+        if (!remaining) {
+            // On a timeout the process-lifetime output retains in-flight resources.
+            // Never destruct a live GPU allocation.
+            RealismNative::BeforeTransition(_real);
+            _owner->Release(); delete this;
+        }
         return remaining;
     }''')]
     for marker,code in entries:src=native_entry(src,marker,code)
@@ -227,7 +254,7 @@ if __name__=='__main__':
     kernel=src.parent/'realism-kernel'
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
-    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h')}
+    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h','native-output.h')}
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     kernel.mkdir()
     for name,data in kernel_files.items():(kernel/name).write_bytes(data)
