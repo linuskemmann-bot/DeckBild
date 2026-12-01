@@ -27,7 +27,9 @@ int main(int argc,char** argv){try{
  auto down=c.pipeline(build+"/downsample.spv",{S,I},12),infer=c.pipeline(build+(dot4?"/local-infer-dot4.spv":mixed?"/local-infer-mixed.spv":tiled?"/local-infer-tiled.spv":"/local-infer.spv"),{S,B,I},8);
  c.bindImage(down,0,full);c.bindImage(down,1,low,true);c.bindImage(infer,0,low);c.bindBuffer(infer,1,wb);c.bindImage(infer,2,raw,true);
  std::array<Pipe,2> temporal,comp;
- for(int k=0;k<2;k++){temporal[k]=c.pipeline(build+"/temporal-image.spv",{S,S,S,S,I},16);comp[k]=c.pipeline(build+"/hybrid-composite.spv",{S,S,S,S,I},16);
+ const bool tiledComposite=std::getenv("DECKBILD_TILED_COMPOSITE")!=nullptr;
+ std::cout<<"composition_mode="<<(tiledComposite?"shared_mask_tile":"baseline_hybrid")<<"\n";
+ for(int k=0;k<2;k++){temporal[k]=c.pipeline(build+"/temporal-image.spv",{S,S,S,S,I},16);comp[k]=c.pipeline(build+(tiledComposite?"/hybrid-composite-tiled.spv":"/hybrid-composite.spv"),{S,S,S,S,I},16);
  c.bindImage(temporal[k],0,raw);c.bindImage(temporal[k],1,hist[1-k]);c.bindImage(temporal[k],2,geo);c.bindImage(temporal[k],3,depth);c.bindImage(temporal[k],4,hist[k],true);
  c.bindImage(comp[k],0,full);c.bindImage(comp[k],1,low,false,true);c.bindImage(comp[k],2,hist[k],false,true);c.bindImage(comp[k],3,valid);c.bindImage(comp[k],4,out,true);}
  uint32_t count=0;vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&count,nullptr);std::vector<VkQueueFamilyProperties> families(count);vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&count,families.data());uint32_t bits=families[c.family].timestampValidBits;if(!bits)throw std::runtime_error("No queue timestamp support");
