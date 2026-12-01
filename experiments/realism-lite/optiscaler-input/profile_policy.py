@@ -4,6 +4,7 @@ ID=re.compile(r"realism-0\.9\.5-[0-9a-f]{12}\Z")
 FLAGS=("DECKBILD_REALISM_INSPECT","DECKBILD_REALISM_PREVIEW_SDR","DECKBILD_REALISM_SHADOW_SDR","DECKBILD_REALISM_KERNEL_CHECK")
 NATIVE_FLAGS=("DECKBILD_REALISM_NATIVE_PROBE","DECKBILD_REALISM_NATIVE_PREVIEW_SDR")
 NATIVE_AUTO_FLAGS=("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR",)
+FG_DIAGNOSTIC_FLAGS=("DECKBILD_REALISM_FG_INSPECT",)
 def _select(entries,app_id,fg,requested=None,*,confirmed=False,color_permitted=False,external_fg_off=False,hud_accepted=False,approved_id=None):
     if requested is None:
         normal=[e for e in entries if not str(e.id).startswith(("realism-","telemetry-"))]
@@ -21,7 +22,7 @@ def select(entries,app_id,fg,requested=None,*,confirmed=False,sdr=False,external
 def environment(base,*,preview=False):
     """Call preview=True only after explicit selection and approval."""
     out=dict(base)
-    for k in FLAGS+NATIVE_FLAGS+NATIVE_AUTO_FLAGS:out.pop(k,None)
+    for k in FLAGS+NATIVE_FLAGS+NATIVE_AUTO_FLAGS+FG_DIAGNOSTIC_FLAGS:out.pop(k,None)
     if preview:
         out["DECKBILD_REALISM_INSPECT"]="1"
         out["DECKBILD_REALISM_PREVIEW_SDR"]="1"

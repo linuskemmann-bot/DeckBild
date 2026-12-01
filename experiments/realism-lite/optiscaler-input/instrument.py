@@ -234,6 +234,22 @@ def instrument_native_present(src):
     for marker,code in entries:src=native_entry(src,marker,code)
     return src
 
+def instrument_xefg_observation(src):
+    src=replace_once(src,'#include "XeFG_Dx12.h"','#include "XeFG_Dx12.h"\n#include "../../inputs/RealismFGObserve.h"')
+    return replace_once(src,'    // When using Hudfix, we always copy hudless as swapchain size', '''    // Metadata only after the actual XeFG SetPresentId success. No GPU access.
+    if (RealismFGObserve::Enabled() && RealismFGObserve::Due())
+    {
+        const auto hudless = GetResource(FG_ResourceType::HudlessColor, fIndex);
+        RealismFGObserve::XeFG(willDispatchFrame, static_cast<unsigned>(fIndex),
+            IsResourceReady(FG_ResourceType::Depth, fIndex),
+            IsResourceReady(FG_ResourceType::Velocity, fIndex),
+            IsResourceReady(FG_ResourceType::HudlessColor, fIndex),
+            hudless.has_value(), _gameCommandQueue != nullptr, _swapChainContext != nullptr,
+            [](const char* msg) { LOG_INFO("DeckBild Realism FG: {}", msg); });
+    }
+
+    // When using Hudfix, we always copy hudless as swapchain size''')
+
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('checkout',type=pathlib.Path);a=p.parse_args()
     root=a.checkout.resolve()
@@ -248,7 +264,7 @@ if __name__=='__main__':
     changes={src:instrument(src.read_text(encoding='utf-8-sig')),
              common:instrument_common(common.read_text(encoding='utf-8-sig')),
              present:instrument_native_present(instrument_present(present.read_text(encoding='utf-8-sig')))}
-    for rel,fn in [('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory)]:
+    for rel,fn in [('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory),('framegen/xefg/XeFG_Dx12.cpp',instrument_xefg_observation)]:
         p=root/'OptiScaler'/rel
         changes[p]=fn(p.read_text(encoding='utf-8-sig'))
     kernel=src.parent/'realism-kernel'
@@ -258,7 +274,7 @@ if __name__=='__main__':
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     kernel.mkdir()
     for name,data in kernel_files.items():(kernel/name).write_bytes(data)
-    for path in (header,host,src.with_name('RealismNative.h')):
+    for path in (header,host,src.with_name('RealismNative.h'),src.with_name('RealismFGObserve.h')):
         path.write_bytes(pathlib.Path(__file__).with_name(path.name).read_bytes())
     for path,content in changes.items():path.write_text(content,encoding='utf-8')
     print('Pinned FFX, common scene and native presentation observation entry points patched. GPU shadow diagnostic default off; no game installation.')

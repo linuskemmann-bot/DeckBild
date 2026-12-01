@@ -16,8 +16,8 @@ def instrument_native(src):
     src=replace_once(src,'        original = state.get("original", options)',
         '''        original = state.get("original", options)
         if native_realism:
-            from realism_profile_policy import FLAGS, NATIVE_FLAGS, NATIVE_AUTO_FLAGS
-            if any(k in original for k in FLAGS + NATIVE_FLAGS + NATIVE_AUTO_FLAGS) or re.search(r"WINEDLLOVERRIDES|SteamDeck\\s*=|PROTON_FSR4_UPGRADE", original, re.I):
+            from realism_profile_policy import FLAGS, NATIVE_FLAGS, NATIVE_AUTO_FLAGS, FG_DIAGNOSTIC_FLAGS
+            if any(k in original for k in FLAGS + NATIVE_FLAGS + NATIVE_AUTO_FLAGS + FG_DIAGNOSTIC_FLAGS) or re.search(r"WINEDLLOVERRIDES|SteamDeck\\s*=|PROTON_FSR4_UPGRADE", original, re.I):
                 raise ValueError("Native Realism benötigt unveränderte Grafik-Startoptionen.")''')
     old='''            if realism_version is not None:
                 from realism_pin import ID

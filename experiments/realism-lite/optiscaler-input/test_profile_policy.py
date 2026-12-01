@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from profile_policy import select,environment,FLAGS,NATIVE_FLAGS,NATIVE_AUTO_FLAGS,native_profile
+from profile_policy import select,environment,FLAGS,NATIVE_FLAGS,NATIVE_AUTO_FLAGS,FG_DIAGNOSTIC_FLAGS,native_profile
 class ProfileTests(unittest.TestCase):
     def setUp(self):
         self.stable=SimpleNamespace(id="stable-0.9.5",family="0.9",channel="stable")
@@ -63,6 +63,11 @@ class ProfileTests(unittest.TestCase):
                         dict(external_fg_off=False),dict(scale="fsr4"),dict(approved_id="old")):
             with self.subTest(changes=changes),self.assertRaises(ValueError):
                 self.native(**{**args,**changes})
+    def test_fg_diagnostic_flag_never_leaks_into_managed_profile(self):
+        base={FG_DIAGNOSTIC_FLAGS[0]:"1","OTHER":"keep"}
+        self.assertEqual(environment(base),{"OTHER":"keep"})
+        self.assertNotIn(FG_DIAGNOSTIC_FLAGS[0],environment(base,preview=True))
+        self.assertNotIn(FG_DIAGNOSTIC_FLAGS[0],self.native(base=base)[1])
     def test_native_planning_does_not_mutate_input(self):
         base={"OTHER":"keep",NATIVE_FLAGS[0]:"old"}
         self.native(base=base)
