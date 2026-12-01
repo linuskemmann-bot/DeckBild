@@ -17,10 +17,11 @@ class SessionGuard {
     uint64_t session_=0, lastFrame_=0;
     Ticket pending_{};
     unsigned overBudget_=0, warmup_=0;
+    double pendingBudgetMs_=0;
     bool stopped_=true, poisoned_=false;
 public:
     bool Begin(uint64_t session) noexcept {
-        if (!session || session<=session_ || pending_ || poisoned_) return false;
+        if (!session || session<=session_ || !stopped_ || pending_ || poisoned_) return false;
         session_=session; lastFrame_=0; warmup_=0; overBudget_=0; stopped_=false;
         return true;
     }
@@ -40,12 +41,13 @@ public:
         const auto plan=Choose(f,c,p);
         if(plan.decision!=Decision::Baseline && plan.decision!=Decision::Scene) return {};
         pending_={session_,f.frame};
+        pendingBudgetMs_=p.correctionBudgetMs;
         return pending_;
     }
     // A ticket alone does not establish a fence. Backend must verify completion
     // of the exact submission; stale and duplicate callbacks never clear it.
-    bool Report(Ticket t, Completion status, double gpuMs, double budgetMs) noexcept {
-        if(!pending_ || t.session!=pending_.session || t.frame!=pending_.frame) return false;
+    bool Report(Ticket t, Completion status, double gpuMs) noexcept {
+        if(poisoned_ || !pending_ || t.session!=pending_.session || t.frame!=pending_.frame) return false;
         if(status==Completion::Pending) return false;
         if(status==Completion::DeviceLost) {
             stopped_=true; poisoned_=true;
@@ -53,6 +55,7 @@ public:
             return false;
         }
         pending_={};
+        const double budgetMs=pendingBudgetMs_; pendingBudgetMs_=0;
         if(!std::isfinite(gpuMs)||!std::isfinite(budgetMs)||gpuMs<=0||budgetMs<=0) {
             Stop(); return true;
         }
