@@ -262,16 +262,16 @@ int main(){try{
      HRESULT color=sc->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
      OK(color);
      realism::NativeOutput hdr;
-     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,false,true)!=realism::PresentationResult::Bypass)
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,true)!=realism::PresentationResult::Bypass)
        throw std::runtime_error("unknown HDR color accepted");
      hdr.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020,E_FAIL);
-     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,false,true)!=realism::PresentationResult::Bypass)
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,true)!=realism::PresentationResult::Bypass)
        throw std::runtime_error("failed HDR color accepted");
      hdr.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020,color);
      if(hdr.Present(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Bypass||
         hdr.Present(sc.Get(),queue.Get(),0,true,true,true)!=realism::PresentationResult::Bypass||
         hdr.Present(sc.Get(),queue.Get(),0,true,true,true,true)!=realism::PresentationResult::Bypass||
-        hdr.Present(sc.Get(),queue.Get(),0,false,true,false,false,true)!=realism::PresentationResult::Bypass||
+        hdr.Present(sc.Get(),queue.Get(),0,false,true,false,true)!=realism::PresentationResult::Bypass||
         hdr.Present(sc.Get(),queue.Get(),0,true,false,false,true)!=realism::PresentationResult::Bypass)
        throw std::runtime_error("HDR authorization missing");
      // Initialize buffer deterministically on original direct queue.
@@ -284,18 +284,18 @@ int main(){try{
      const float clear[]={.49f,.53f,.60f,1.f};list->ClearRenderTargetView(handle,clear,0,nullptr);
      barrier(list.Get(),bb.Get(),D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PRESENT);
      OK(list->Close());ID3D12CommandList* clearLists[]={list.Get()};queue->ExecuteCommandLists(1,clearLists);wait();
-     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,false,true)!=realism::PresentationResult::Submitted)
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,true)!=realism::PresentationResult::Submitted)
        throw std::runtime_error("authorized PQ submission failed");
      wait();if(!hdr.Retire())throw std::runtime_error("HDR retirement");
      OK(sc->Present(0,0));wait();
      // A real successful color switch is required to arm another mode.
      // Injecting a failure notification must not unlock SDR or PQ.
      hdr.Color(sc.Get(),DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709,E_FAIL);
-     if(hdr.Present(sc.Get(),queue.Get(),DXGI_PRESENT_TEST,true,true,false,false,true)!=realism::PresentationResult::Bypass)
+     if(hdr.Present(sc.Get(),queue.Get(),DXGI_PRESENT_TEST,true,true,false,true)!=realism::PresentationResult::Bypass)
        throw std::runtime_error("HDR test-present accepted");
      bb.Reset();
      if(!hdr.Transition(sc.Get())||!hdr.Stopped())throw std::runtime_error("HDR lifecycle stop");
-     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,false,true)!=realism::PresentationResult::Bypass)
+     if(hdr.Present(sc.Get(),queue.Get(),0,true,true,false,true)!=realism::PresentationResult::Bypass)
        throw std::runtime_error("HDR transition accepted");
      std::cout<<"native_pq_dxgi_verified=1\n";
    }else std::cout<<"native_pq_dxgi_skipped=unsupported_color_space\n";
