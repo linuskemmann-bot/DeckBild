@@ -1,0 +1,86 @@
+name: Realism frozen fine path plus efficient residual context
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-nr-residual.yml'
+      - 'experiments/realism-lite/teacher/nr-residual-student.py'
+      - 'experiments/realism-lite/teacher/render-nr-residual.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pillow==11.3.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/$1.zip"; echo "$3  /tmp/$1.zip" | sha256sum -c; }
+          fetch base 15541442312 9d81b054da7257a5c2b2107a27e009ebd77dfcb9fb81bfd5689a847c3ce9e7bc
+          fetch alcove 15539814589 07aac933aecd2a7b566279957ae911029da9f9fc0995bd13318e034c227f47ce
+          fetch environment 15542635233 5bebac21fa0af81ec052593e18ff7ac0f1c193a5315a7a18d9e28fb83f5db6c3
+          fetch forge 15542972620 68d0aefcd59b0e0091c89f8b06f459152b44f22c449cb5cc4947c16f4e916dca
+          fetch market 15544932140 d81b3ff1e6f9548b8dea83e591377b88a2eccbd7c014da7dd862c6716610c0ca
+          fetch pond 15542710932 f2f3bb854fae1076bd979d45a84fec164a738561dbbc97b3eb996bba680a9992
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python nr-residual-student.py train /tmp/base.zip frozen /tmp/alcove.zip /tmp/environment.zip /tmp/forge.zip /tmp/market.zip /tmp/pond.zip --steps 3500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nr-residual-frozen
+          path: experiments/realism-lite/teacher/frozen/
+          if-no-files-found: error
+  test:
+    needs: train
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: nr-residual-frozen
+          path: frozen
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15541442312/zip" > /tmp/base.zip
+          echo '9d81b054da7257a5c2b2107a27e009ebd77dfcb9fb81bfd5689a847c3ce9e7bc  /tmp/base.zip' | sha256sum -c
+      - run: |
+          python render-nr-residual.py unseen test
+          for p in unseen/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python nr-residual-student.py test /tmp/base.zip "$GITHUB_WORKSPACE/frozen" unseen evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nr-residual-independent-holdout
+          path: |
+            experiments/realism-lite/teacher/evidence/
+            experiments/realism-lite/teacher/unseen/**/pair.npz
+            experiments/realism-lite/teacher/unseen/**/manifest.json
+          if-no-files-found: error
