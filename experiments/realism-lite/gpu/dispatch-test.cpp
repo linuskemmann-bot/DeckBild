@@ -27,7 +27,25 @@ struct Context {
   if(!found)throw std::runtime_error(requireAMD?"No compatible physical AMD Vulkan GPU; refusing software fallback":"No compatible compute device");
   VkPhysicalDeviceProperties props{};vkGetPhysicalDeviceProperties(gpu,&props);std::cout<<"device="<<props.deviceName<<" type="<<props.deviceType<<"\n";
   float priority=1;VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};qi.queueFamilyIndex=family;qi.queueCount=1;qi.pQueuePriorities=&priority;
-  VkPhysicalDeviceFeatures f{};f.shaderStorageImageExtendedFormats=VK_TRUE;VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;di.pEnabledFeatures=&f;VK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);
+  VkPhysicalDeviceFeatures f{};f.shaderStorageImageExtendedFormats=VK_TRUE;
+  VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;di.pEnabledFeatures=&f;
+  // Explicit opt-in; Vulkan 1.1 application uses the KHR device extension.
+  VkPhysicalDeviceShaderIntegerDotProductFeaturesKHR dot{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES_KHR};
+  const char* dotExtension=VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME;
+  if(std::getenv("DECKBILD_DOT4_INFER")){
+    uint32_t count=0;VK(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,nullptr));
+    std::vector<VkExtensionProperties> exts(count);VK(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&count,exts.data()));
+    bool supported=false;for(auto& ext:exts)if(!std::strcmp(ext.extensionName,dotExtension))supported=true;
+    if(!supported)throw std::runtime_error("DOT4 extension unavailable");
+    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};features.pNext=&dot;vkGetPhysicalDeviceFeatures2(gpu,&features);
+    if(!dot.shaderIntegerDotProduct)throw std::runtime_error("DOT4 feature unavailable");
+    VkPhysicalDeviceShaderIntegerDotProductPropertiesKHR propsDot{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_PROPERTIES_KHR};
+    VkPhysicalDeviceProperties2 props2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};props2.pNext=&propsDot;vkGetPhysicalDeviceProperties2(gpu,&props2);
+    std::cout<<"dot4_signed_packed_accelerated="<<propsDot.integerDotProduct4x8BitPackedSignedAccelerated<<"\n";
+    if(requireAMD&&!propsDot.integerDotProduct4x8BitPackedSignedAccelerated)throw std::runtime_error("hardware DOT4 acceleration not reported");
+    di.enabledExtensionCount=1;di.ppEnabledExtensionNames=&dotExtension;di.pNext=&dot;
+  }
+  VK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);
   VkCommandPoolCreateInfo pc{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};pc.queueFamilyIndex=family;VK(vkCreateCommandPool(dev,&pc,nullptr,&pool));VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ca.commandPool=pool;ca.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;ca.commandBufferCount=1;VK(vkAllocateCommandBuffers(dev,&ca,&cmd));
   VkDescriptorPoolSize ps[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,24},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,8},{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,8}};VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};dp.maxSets=8;dp.poolSizeCount=3;dp.pPoolSizes=ps;VK(vkCreateDescriptorPool(dev,&dp,nullptr,&descriptors));
   VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};si.magFilter=si.minFilter=VK_FILTER_NEAREST;si.mipmapMode=VK_SAMPLER_MIPMAP_MODE_NEAREST;si.addressModeU=si.addressModeV=si.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;si.maxLod=0;VK(vkCreateSampler(dev,&si,nullptr,&sampler));

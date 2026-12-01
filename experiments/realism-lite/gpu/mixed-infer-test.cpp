@@ -46,7 +46,7 @@ int main(int argc,char** argv){try{
     for(int k=0;k<2;k++){
       outputs[k]=c.image(W,H,VK_FORMAT_R16G16B16A16_SFLOAT,VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
       result[k]=c.buffer(size_t(W)*H*8,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-      auto pipe=c.pipeline(build+(k?"/local-infer-mixed.spv":"/local-infer.spv"),{S,B,I},8);
+      auto pipe=c.pipeline(build+(k?(std::getenv("DECKBILD_DOT4_INFER")?"/local-infer-dot4.spv":"/local-infer-mixed.spv"):"/local-infer.spv"),{S,B,I},8);
       c.bindImage(pipe,0,input);c.bindBuffer(pipe,1,k?mixed:wb);c.bindImage(pipe,2,outputs[k],true);
       c.barrier(outputs[k],VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,0,VK_ACCESS_SHADER_WRITE_BIT,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
       c.dispatch(pipe,settings,8,outputs[k]);
