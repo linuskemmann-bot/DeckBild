@@ -121,7 +121,13 @@ def test_fp16_limit():
         out=direct(a,params,np.arange(4),cap)
         assert np.all(np.abs(out-a['src'])<=np.abs(a['src'])*(cap+1e-6)+1e-7)
         np.testing.assert_array_equal(out[2],a['src'][2])
-        np.testing.assert_allclose(out,a['src']*(1+sign*cap*a['gate'][:,None]),atol=1e-6,rtol=0)
+        # A half value may round inward as well as outward. The expected
+        # saturated value is the smaller magnitude of the exact cap and
+        # its stored representation, not necessarily the exact cap.
+        stored=float(np.float16(sign*cap))
+        bounded=max(-cap,min(cap,stored))
+        np.testing.assert_allclose(out,a['src']*(1+bounded*a['gate'][:,None]),atol=1e-6,rtol=0)
+        assert np.all(np.abs(out-a['src'])<=np.abs(a['src'])*(cap+1e-6)+1e-7)
     print('direct_gain_fp16_cap_and_exact_bypass=passed')
 def main():
     test_fp16_limit()
