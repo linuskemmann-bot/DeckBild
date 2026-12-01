@@ -106,7 +106,7 @@ int main(){try{
   // Separate test allocator: never reset upload allocator while GPU may use it.
   ComPtr<ID3D12CommandAllocator> readAlloc;OK(dev->CreateCommandAllocator(qd.Type,IID_PPV_ARGS(&readAlloc)));
   ComPtr<ID3D12GraphicsCommandList> readList;OK(dev->CreateCommandList(0,qd.Type,readAlloc.Get(),nullptr,IID_PPV_ARGS(&readList)));
-  if(!preview)preview=std::make_unique<realism::PresentationQueue>(queue.Get(),d);
+  if(!preview)preview=std::make_unique<realism::PresentationQueue>(queue.Get(),d,false,false,true);
   realism::PresentationPermit permit{mode!=0,true,true,true,true,true,true,mode==1?0.f:1.f};
   // Every missing permission must leave the image unmodified.
   bool realism::PresentationPermit::*gates[]={&realism::PresentationPermit::enabled,&realism::PresentationPermit::outputAuthorized,
@@ -145,7 +145,8 @@ int main(){try{
   } else result=preview->Submit(bb.Get(),permit);
   bool busyOK=true;
   if(gate){
-    busyOK=preview->Pending()&&!preview->Retire()&&
+    UINT64 pendingSerial=0;double pendingMs=0;
+    busyOK=!preview->LastGpuTime(pendingSerial,pendingMs)&&preview->Pending()&&!preview->Retire()&&
       preview->Submit(bb.Get(),permit)==realism::PresentationResult::Busy;
     OK(gate->Signal(1));
   }
@@ -157,6 +158,14 @@ int main(){try{
   barrier(readList.Get(),bb.Get(),D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);
   OK(readList->Close());ID3D12CommandList* readLists[]={readList.Get()};queue->ExecuteCommandLists(1,readLists);wait();
   if(!preview->Retire()||preview->Pending()||preview->Failed()||!native.Retire())throw std::runtime_error("preview retirement failed");
+  if(gate){
+    UINT64 sampleSerial=0;double sampleMs=0;
+    if(preview->TimingAvailable()){
+      if(!preview->LastGpuTime(sampleSerial,sampleMs)||sampleSerial!=1||!std::isfinite(sampleMs)||sampleMs<0)
+        throw std::runtime_error("invalid GPU timestamp sample");
+      std::cout<<"presentation_gpu_timestamp_ms="<<sampleMs<<" software_warp=1\n";
+    }else std::cout<<"presentation_gpu_timestamp_skipped=unsupported\n";
+  }
   Image actual(original.size());D3D12_RANGE range{0,SIZE_T(bytes)};OK(readback->Map(0,&range,&ptr));
   for(UINT y=0;y<H;y++)std::memcpy(actual.data()+y*W*4,static_cast<char*>(ptr)+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,W*4);
   readback->Unmap(0,&none);
