@@ -1,0 +1,76 @@
+"""New procedural training and holdout material families, CC0.
+Fixed geometry per render pair; only the trusted existing teacher changes transport.
+"""
+import random,math,runpy,sys
+from pathlib import Path
+import bpy
+from mathutils import Vector
+BASE=Path(__file__).resolve().parent
+R=runpy.run_path(str(BASE/'render-loss-holdout.py'))
+def mat(name,color,rough,metal,noise,bump,kind):
+    m=R['material'](name,color,rough,metal,pattern=noise)
+    nodes=m.node_tree.nodes;links=m.node_tree.links;p=nodes.get('Principled BSDF')
+    coords=nodes.new('ShaderNodeTexCoord');tex=nodes.new('ShaderNodeTexNoise')
+    tex.inputs['Scale'].default_value=noise;tex.inputs['Detail'].default_value=3
+    links.new(coords.outputs['Generated'],tex.inputs['Vector'])
+    if kind=='woven':
+        wave=nodes.new('ShaderNodeTexWave');wave.wave_type='BANDS';wave.bands_direction='X';wave.inputs['Scale'].default_value=noise
+        links.new(coords.outputs['Generated'],wave.inputs['Vector']);source=wave.outputs['Color']
+    else:source=tex.outputs['Fac']
+    b=nodes.new('ShaderNodeBump');b.inputs['Strength'].default_value=bump;b.inputs['Distance'].default_value=.035
+    links.new(source,b.inputs['Height']);links.new(b.outputs['Normal'],p.inputs['Normal'])
+    return m
+def cube(loc,scale,material,index):
+    bpy.ops.mesh.primitive_cube_add(size=2,location=loc);o=bpy.context.object;o.scale=scale
+    bpy.ops.object.transform_apply(location=False,rotation=False,scale=True)
+    bevel=o.modifiers.new('Edges','BEVEL');bevel.width=.08;bevel.segments=4;o.modifiers.new('Normals','WEIGHTED_NORMAL')
+    o.data.materials.append(material);o.pass_index=index;return o
+def make(root,seed,split,family):
+    rng=random.Random(seed);bpy.ops.wm.read_factory_settings(use_empty=True)
+    s=bpy.context.scene;s.view_layers[0].name='ViewLayer'
+    s.world=bpy.data.worlds.new('World');s.world.use_nodes=True
+    s.world.node_tree.nodes['Background'].inputs['Strength'].default_value=rng.uniform(.035,.18)
+    colors=[(.46,.22,.12),(.08,.27,.12),(.27,.12,.055),(.45,.49,.53),(.17,.20,.22)]
+    colors=[tuple(min(.95,max(.015,v*rng.uniform(.70,1.30))) for v in c) for c in colors]
+    mats=[mat('Skin tone proxy',colors[0],.46,0,22,.12,'noise'),
+          mat('Woven cloth',colors[1],.86,0,56,.48,'woven'),
+          mat('Leather grain',colors[2],.59,0,34,.40,'noise'),
+          mat('Brushed metal',colors[3],.24,.92,48,.20,'woven'),
+          mat('Stone floor',colors[4],.77,0,18,.38,'noise')]
+    cube((0,0,-.12),(4.5,3.8,.12),mats[4],5)
+    if family=='alcove':
+        cube((0,2.5,1.5),(4.4,.15,1.5),mats[4],5)
+        cube((-3.4,.5,1.4),(.16,2,1.4),mats[4],5)
+        cube((2.1,1.1,.24),(.72,.65,.24),mats[4],5)
+    else:
+        # Distinct geometry arrangement: steps and two offset columns.
+        cube((-2.0,1.2,.22),(1.2,1.0,.22),mats[4],5)
+        cube((2.6,1.9,.6),(.4,.45,.6),mats[4],5)
+        cube((-2.9,2.1,.9),(.33,.4,.9),mats[4],5)
+    poses=[(-1.75,-.30,.64),(-.58,.35,.55),(.6,-.30,.59),(1.85,.40,.65)]
+    if family=='courtyard':poses=[(-1.8,.7,1.02),(-.75,-.65,.55),(.5,.4,.61),(1.65,-.25,.67)]
+    for i,loc in enumerate(poses):
+        if i==0:
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=48,ring_count=32,radius=.55,location=loc);o=bpy.context.object;o.scale=(.82,.9,1.12)
+            for f in o.data.polygons:f.use_smooth=True
+        elif i==1:
+            bpy.ops.mesh.primitive_torus_add(major_radius=.36,minor_radius=.17,major_segments=48,minor_segments=20,location=loc);o=bpy.context.object;o.rotation_euler.x=1.0
+            for f in o.data.polygons:f.use_smooth=True
+        elif i==2:
+            cube(loc,(.43,.42,.53),mats[i],i+1);continue
+        else:
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=48,ring_count=24,radius=.53,location=loc);o=bpy.context.object;o.scale=(.95,.72,1.15)
+            for f in o.data.polygons:f.use_smooth=True
+        o.data.materials.append(mats[i]);o.pass_index=i+1
+    bpy.ops.object.camera_add(location=(rng.uniform(-1.5,1.5),-7.5,rng.uniform(2.0,3.5)))
+    cam=bpy.context.object;R['look'](cam,(0,.15,.65));cam.data.type='PERSP';cam.data.lens=48;s.camera=cam
+    for loc,power,size,col in [((-3,-2,4.0),rng.uniform(500,950),2.3,(1.,.79,.58)),((2.7,.8,3.2),rng.uniform(90,310),1.2,(.65,.82,1.))]:
+        bpy.ops.object.light_add(type='AREA',location=loc);o=bpy.context.object;R['look'](o,(0,0,.7));o.data.energy=power;o.data.size=size;o.data.color=col
+    name=f'{family}-{seed}';root.mkdir(parents=True,exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(root/(name+'.blend')))
+    sys.argv=['renderer','--',str(root/name),name,split,'--source-url','https://github.com/linuskemmann-bot/DeckBild','--license','CC0-1.0','--credit','DeckBild procedural material and textured lighting fixture','--width','256','--height','160','--samples','64','--appearance-teacher']
+    runpy.run_path(str(BASE/'render-blender-pair.py'),run_name='__main__')
+if __name__=='__main__':
+    root=Path(sys.argv[1]).resolve();mode=sys.argv[2]
+    cases=[(3011,'train','alcove'),(3012,'train','alcove'),(3111,'validation','alcove')] if mode=='development' else [(4011,'test','courtyard'),(4012,'test','courtyard')]
+    for seed,split,family in cases:make(root/split if mode=='development' else root,seed,split,family)

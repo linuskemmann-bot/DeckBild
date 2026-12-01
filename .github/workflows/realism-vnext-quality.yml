@@ -1,0 +1,86 @@
+name: Realism vNext material context and detail learning
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-vnext-quality.yml'
+      - 'experiments/realism-lite/teacher/vnext-material-student.py'
+      - 'experiments/realism-lite/teacher/render-vnext-materials.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python ../architecture/restore-pinned-artifact.py 15494866960 "$RUNNER_TEMP/sdr-scenes.zip"
+      - name: Render distinct textured training and validation scenes
+        run: |
+          python render-vnext-materials.py scenes development
+          for p in scenes/*/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - name: Fit four independently bounded architectures
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python vnext-material-student.py train "$RUNNER_TEMP/sdr-scenes.zip" scenes frozen --steps 3000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vnext-material-models-frozen
+          path: experiments/realism-lite/teacher/frozen/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vnext-material-development-tensors
+          path: |
+            experiments/realism-lite/teacher/scenes/**/pair.npz
+            experiments/realism-lite/teacher/scenes/**/manifest.json
+          if-no-files-found: error
+  holdout:
+    needs: train
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: vnext-material-models-frozen
+          path: frozen
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - name: Render unseen scene family after model freeze
+        run: |
+          python render-vnext-materials.py holdout test
+          for p in holdout/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python vnext-material-student.py holdout "$GITHUB_WORKSPACE/frozen" holdout evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vnext-material-independent-holdout
+          path: |
+            experiments/realism-lite/teacher/evidence/
+            experiments/realism-lite/teacher/holdout/**/pair.npz
+            experiments/realism-lite/teacher/holdout/**/manifest.json
+          if-no-files-found: error
