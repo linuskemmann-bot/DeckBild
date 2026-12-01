@@ -6,6 +6,7 @@ on:
       - '.github/workflows/realism-vnext-frozen-gpu.yml'
       - 'experiments/realism-lite/gpu/vnext-local-detail.comp'
       - 'experiments/realism-lite/gpu/vnext-frozen-check.py'
+      - 'experiments/realism-lite/gpu/vnext-fixture.cpp'
   workflow_dispatch:
 permissions:
   contents: read

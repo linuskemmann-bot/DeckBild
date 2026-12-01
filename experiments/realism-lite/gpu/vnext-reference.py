@@ -6,7 +6,7 @@ M=runpy.run_path(str(Path(__file__).parent.parent/'teacher/vnext-material-studen
 W,H=64,48
 def data(mask=True):
     y,x=np.indices((H,W),dtype='f4');u=x/(W-1);v=y/(H-1)
-    color=np.stack([.3+.3*u+.07*np.sin(35*v),.2+.5*v+.035*np.sin(22*u),.4+.12*np.cos(23*u+v)],-1).astype('f4')
+    color=np.stack([.3+.3*u+.07*np.sin(35*v),.2+.5*v+.035*np.sin(22*u),.4+.12*np.cos(23*u+v)],-1).astype('f2').astype('f4')
     valid=((u-.5)**2+(v-.5)**2<.2) if mask else np.ones((H,W),bool)
     return dict(x=color.reshape(-1,3),y=color.reshape(-1,3).copy(),mask=valid.ravel(),idx=np.ones(H*W,'i4'),meta={'source':{'height':H,'width':W}})
 def weights():

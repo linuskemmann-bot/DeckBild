@@ -21,14 +21,18 @@ def check(frozen,holdout,build,out):
     assert pkg['sha256']==training['variants']['half_detail']['sha256']
     assert (pkg['factor'],pkg['local_width'],pkg['coarse_width'],pkg['outputs'],pkg['parameters'])==(2,12,0,4,388)
     p=M['unpack'](pkg);flat=np.asarray(pkg['weights'],dtype='<f4')
-    report={'model_sha256':pkg['sha256'],'parameters':388,'nominal_mac_per_low_pixel':372,'scenes':{},'runtime_approved':False}
+    report={'model_sha256':pkg['sha256'],'parameters':388,'nominal_mac_per_low_pixel':372,'source_storage':'fp16_representable','scenes':{},'runtime_approved':False}
     with zipfile.ZipFile(holdout) as z:
         held=json.loads(unique(z,'holdout-report.json'))
         assert held['gates']['half_detail'] is True
         for scene in sorted(held['scenes']):
             root=out/scene;root.mkdir()
             pair=root/'pair.npz';pair.write_bytes(unique(z,scene+'/pair.npz'))
-            d=M['load'](pair,scene);h,w=M['shape'](d);a=M['prepare'](d,2)
+            d=M['load'](pair,scene)
+            # Input is representable in the destination FP16 texture. A bypass
+            # must be bit-exact; avoid conflating imageStore rounding with edits.
+            d={**d,'x':d['x'].astype('f2').astype('f4')}
+            h,w=M['shape'](d);a=M['prepare'](d,2)
             assert d['meta']['source']['scene_sha256'] not in training['scene_sha256']
             rgba(d['x'].reshape(h,w,3),.75).tofile(root/'full.f32');rgba(a['low']).tofile(root/'low.f32')
             bad=a['low'].copy();bad[0,0,0]=np.nan;bad[-1,-1,1]=1.25;rgba(bad).tofile(root/'low-invalid.f32')

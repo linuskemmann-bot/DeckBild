@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/realism-vnext-gpu.yml'
       - 'experiments/realism-lite/gpu/vnext-*'
+      - 'experiments/realism-lite/teacher/vnext-material-student.py'
   workflow_dispatch:
 permissions:
   contents: read
