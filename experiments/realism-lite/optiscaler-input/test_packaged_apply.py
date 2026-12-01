@@ -15,6 +15,7 @@ from deckyscaler.domain import library
 from deckyscaler.application.patcher import Patcher
 from realism_profile_policy import FLAGS
 NATIVE_TEST="--native" in sys.argv[3:]
+AUTO_TEST="--auto-color" in sys.argv[3:]
 import shutil
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def check(condition,msg):
@@ -49,6 +50,7 @@ def fixture(tmp):
     class Harness:
         _apply=main.Plugin._apply
         realism_apply=main.Plugin.realism_apply
+        if AUTO_TEST:realism_auto_apply=main.Plugin.realism_auto_apply
         apply=main.Plugin.apply
         _reset=main.Plugin._reset
         reset=main.Plugin.reset
@@ -105,6 +107,19 @@ def fixture(tmp):
             native=await h.realism_apply("292030","stock","off",off["launch"],True,True,True,True)
             check(native.get("files_ready") is True and native.get("native_realism") is True,repr(native))
             native["phase"]="done";state_file.write_text(json.dumps(native))
+            if AUTO_TEST:
+                from realism_profile_policy import NATIVE_AUTO_FLAGS
+                for kwargs in ({},{"confirmed":True,"auto_color":True,"external_fg_off":False,"hud_accepted":True}):
+                    denied=await h.realism_auto_apply("292030","stock","off",native["launch"],**kwargs)
+                    check("error" in denied,"unconfirmed auto color accepted")
+                auto=await h.realism_auto_apply("292030","stock","off",native["launch"],True,True,True,True)
+                check(auto.get("files_ready") is True and auto.get("realism_auto_color") is True,repr(auto))
+                check(auto["original"]==original and auto["opti_version"]==ID,"auto profile state")
+                check(NATIVE_AUTO_FLAGS[0]+"=1" in auto["launch"] and NATIVE_FLAGS[1]+"=" not in auto["launch"],"auto launch exclusivity")
+                check(sha((target/"dxgi.dll").resolve())==DLL_SHA,"auto proxy hash")
+                auto["phase"]="done";state_file.write_text(json.dumps(auto))
+                native=auto
+                print("actual_native_auto_color_apply=passed")
             restored=await h.reset("292030",native["launch"])
             check("error" not in restored and restored.get("files_ready") is True,repr(restored))
             check(restored.get("restore_to",restored.get("launch"))==original,"native reset lost original options: "+repr(restored))

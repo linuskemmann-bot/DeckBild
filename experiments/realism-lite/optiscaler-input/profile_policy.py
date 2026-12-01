@@ -4,17 +4,20 @@ ID=re.compile(r"realism-0\.9\.5-[0-9a-f]{12}\Z")
 FLAGS=("DECKBILD_REALISM_INSPECT","DECKBILD_REALISM_PREVIEW_SDR","DECKBILD_REALISM_SHADOW_SDR","DECKBILD_REALISM_KERNEL_CHECK")
 NATIVE_FLAGS=("DECKBILD_REALISM_NATIVE_PROBE","DECKBILD_REALISM_NATIVE_PREVIEW_SDR")
 NATIVE_AUTO_FLAGS=("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR",)
-def select(entries,app_id,fg,requested=None,*,confirmed=False,sdr=False,external_fg_off=False,hud_accepted=False,approved_id=None):
+def _select(entries,app_id,fg,requested=None,*,confirmed=False,color_permitted=False,external_fg_off=False,hud_accepted=False,approved_id=None):
     if requested is None:
         normal=[e for e in entries if not str(e.id).startswith(("realism-","telemetry-"))]
         if not normal:raise ValueError("Stable OptiScaler missing")
         return normal[0]
     if not (isinstance(requested,str) and ID.fullmatch(requested) and requested==approved_id and str(app_id)=="292030" and fg=="off"
-            and confirmed is True and sdr is True and external_fg_off is True and hud_accepted is True):
+            and confirmed is True and color_permitted is True and external_fg_off is True and hud_accepted is True):
         raise ValueError("Realism test profile not approved")
     matches=[e for e in entries if e.id==requested and e.family=="0.9" and e.channel=="realism"]
     if len(matches)!=1:raise ValueError("Candidate missing or ambiguous")
     return matches[0]
+def select(entries,app_id,fg,requested=None,*,confirmed=False,sdr=False,external_fg_off=False,hud_accepted=False,approved_id=None):
+    return _select(entries,app_id,fg,requested,confirmed=confirmed,color_permitted=sdr is True,
+                   external_fg_off=external_fg_off,hud_accepted=hud_accepted,approved_id=approved_id)
 def environment(base,*,preview=False):
     """Call preview=True only after explicit selection and approval."""
     out=dict(base)
@@ -26,8 +29,9 @@ def environment(base,*,preview=False):
 
 def native_profile(entries,base,app_id,scale,fg,requested,*,dll_name,renderer,
                    native_host_verified=False,confirmed=False,sdr=False,
-                   external_fg_off=False,hud_accepted=False,approved_id=None):
-    """Plan an isolated stock SDR preview; no DLL or launch-option writes.
+                   external_fg_off=False,hud_accepted=False,approved_id=None,
+                   auto_color=False,auto_host_verified=False):
+    """Plan an isolated stock preview; no DLL or launch-option writes.
 
     approved_id must be pinned to a verified native-capable CI artifact by
     the future package builder, not inferred from a version string or UI.
@@ -36,9 +40,18 @@ def native_profile(entries,base,app_id,scale,fg,requested,*,dll_name,renderer,
     if not (scale=="stock" and dll_name=="dxgi.dll" and renderer=="dx12"
             and native_host_verified is True and requested is not None):
         raise ValueError("Native Realism route not approved")
-    entry=select(entries,app_id,fg,requested,confirmed=confirmed,sdr=sdr,
-                 external_fg_off=external_fg_off,hud_accepted=hud_accepted,
-                 approved_id=approved_id)
+    if auto_color is True:
+        if sdr is not False or auto_host_verified is not True:
+            raise ValueError("Automatic color route not approved")
+    elif auto_color is not False or sdr is not True:
+        raise ValueError("Explicit SDR or automatic color consent required")
+    entry=_select(entries,app_id,fg,requested,confirmed=confirmed,color_permitted=True,
+                  external_fg_off=external_fg_off,hud_accepted=hud_accepted,
+                  approved_id=approved_id)
     out=environment(base)
-    out.update(dict.fromkeys(NATIVE_FLAGS,"1"))
+    if auto_color:
+        out[NATIVE_FLAGS[0]]="1"
+        out[NATIVE_AUTO_FLAGS[0]]="1"
+    else:
+        out.update(dict.fromkeys(NATIVE_FLAGS,"1"))
     return entry,out

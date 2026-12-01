@@ -52,6 +52,17 @@ class ProfileTests(unittest.TestCase):
         _,env=self.native(base=base)
         self.assertEqual(env,{"OTHER":"keep",**dict.fromkeys(NATIVE_FLAGS,"1")})
         self.assertTrue(all(k not in environment(base,preview=True) for k in NATIVE_AUTO_FLAGS))
+    def test_auto_color_native_requires_separate_verified_host(self):
+        args=dict(auto_color=True,auto_host_verified=True,sdr=False)
+        entry,env=self.native(**args)
+        self.assertIs(entry,self.exp)
+        self.assertEqual(env,{"PROTON_LOG":"1",NATIVE_FLAGS[0]:"1",NATIVE_AUTO_FLAGS[0]:"1"})
+        self.assertEqual(environment(env),{"PROTON_LOG":"1"})
+        for changes in (dict(auto_host_verified=False),dict(auto_host_verified="true"),dict(sdr=True),
+                        dict(auto_color="true"),dict(fg="xe"),dict(confirmed=False),dict(hud_accepted=False),
+                        dict(external_fg_off=False),dict(scale="fsr4"),dict(approved_id="old")):
+            with self.subTest(changes=changes),self.assertRaises(ValueError):
+                self.native(**{**args,**changes})
     def test_native_planning_does_not_mutate_input(self):
         base={"OTHER":"keep",NATIVE_FLAGS[0]:"old"}
         self.native(base=base)

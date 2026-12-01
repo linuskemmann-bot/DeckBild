@@ -88,9 +88,9 @@ jobs:
           path: candidate
       - name: Fetch exact published libraries and DeckBild source
         run: |
-          curl -fL --retry 2 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.57/DeckBild-0.3.57.zip
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.57/DeckBild-0.3.57.zip
           echo 'de22b05403bf81600079cb4db6693d0906c0bb23fee6a9feed3e01540672dc79  /tmp/base.zip' | sha256sum -c
-          curl -fL --retry 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
           echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
           7z x /tmp/upstream.7z -o/tmp/stable
       - name: Validate isolated actual LibraryStore and Patcher roundtrip
@@ -104,7 +104,7 @@ jobs:
           python3 experiments/realism-lite/optiscaler-input/stage_library.py /tmp/base.zip /tmp/upstream.7z "$(dirname "${libs[0]}")" candidate /tmp/realism-fixture "$MANIFEST_SHA" "$EXPERIMENT_COMMIT" "$RUN_ID"
       - name: Inspect exact current DeckBild source anchors (read only)
         run: |
-          curl -fL --retry 2 -o /tmp/current.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
+          curl -fL --retry 4 --retry-all-errors --retry-delay 2 -o /tmp/current.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
           echo '9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f  /tmp/current.zip' | sha256sum -c
           python3 experiments/realism-lite/optiscaler-input/inspect_current.py /tmp/current.zip
           python3 experiments/realism-lite/optiscaler-input/check_current.py /tmp/current.zip
@@ -129,6 +129,7 @@ jobs:
           from pathlib import Path
           import build_preview_package as b
           from instrument_native_profile import instrument_native
+          from instrument_auto_color import instrument_auto
           candidate=Path("candidate")
           b.MANIFEST_SHA=os.environ["MANIFEST_SHA"]
           b.HOST_COMMIT=os.environ["EXPERIMENT_COMMIT"]
@@ -137,7 +138,10 @@ jobs:
           out=Path("/tmp/native-preview")
           b.build(Path("/tmp/current.zip"),candidate,Path("/tmp/realism-current"),out)
           main=out/"DeckBild/main.py"
-          main.write_text(instrument_native(main.read_text(encoding="utf-8")),encoding="utf-8")
+          main.write_text(instrument_auto(instrument_native(main.read_text(encoding="utf-8"))),encoding="utf-8")
+          # This candidate exists only in the temporary CI directory, never in the release archive.
+          pin=out/"DeckBild/py_modules/realism_pin.py"
+          pin.write_text(pin.read_text(encoding="utf-8")+"AUTO_COLOR_CI=True\n",encoding="utf-8")
           import zipfile
           from native_menu import frontend, fixture
           with zipfile.ZipFile("/tmp/current.zip") as original:
@@ -149,4 +153,4 @@ jobs:
           node experiments/realism-lite/optiscaler-input/test_native_menu.cjs /tmp/native-preview/native-menu.cjs
           mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
           test "${#libs[@]}" = 1
-          python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/native-preview/DeckBild "$(dirname "${libs[0]}")" --native
+          python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/native-preview/DeckBild "$(dirname "${libs[0]}")" --native --auto-color
