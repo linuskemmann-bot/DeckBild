@@ -467,6 +467,7 @@ struct Test{
    };
    realism::FfxPresentBridge bridge(dev.Get(),output->GetDesc(),realism::OutputEncoding::SDR,1);
    realism::FfxPresentEvidence ev{1,3,true,true,true,true,true};
+   realism::FfxPresentBridge::Result previous{};
    for(unsigned i=0;i<6;i++){
      OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
      ffxCallbackDescFrameGenerationPresent p{};
@@ -484,13 +485,65 @@ struct Test{
      transition(output,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,rb,false);
      transition(output,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
      if(result.slot>=0){
-       if(!bridge.MarkSubmitted(result.slot,fence.Get(),signal)||bridge.MarkSubmitted(result.slot,fence.Get(),signal)||!bridge.Retire())
+       if((previous.ticket&&bridge.MarkSubmitted(previous,cmd.Get(),fence.Get(),signal))||
+          bridge.MarkSubmitted(result,nullptr,fence.Get(),signal)||
+          !bridge.MarkSubmitted(result,cmd.Get(),fence.Get(),signal)||
+          bridge.MarkSubmitted(result,cmd.Get(),fence.Get(),signal)||!bridge.Retire())
          throw std::runtime_error("FFX callback completion");
      }
+     if(result.ticket)previous=result;
      save(rb,dir+"/ffx-present-"+std::to_string(i)+".rgba8");
    }
    if(originalCalls!=6||!bridge.Stopped())throw std::runtime_error("FFX original composition or fail closed");
+   if(!bridge.Close())throw std::runtime_error("FFX close after retirement");
+   // Two actual outstanding command lists and distinct output buffers.
+   // Hold queue execution with a test-only fence to prove no early reuse.
+   auto output2=tex(w,h,DXGI_FORMAT_R8G8B8A8_UNORM,D3D12_RESOURCE_STATE_PRESENT,false);
+   ComPtr<ID3D12CommandAllocator> al[2];ComPtr<ID3D12GraphicsCommandList> ls[2];
+   for(unsigned i=0;i<2;i++){
+      OK(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&al[i])));
+      OK(dev->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,al[i].Get(),nullptr,IID_PPV_ARGS(&ls[i])));
+   }
+   realism::FfxPresentBridge async(dev.Get(),output->GetDesc(),realism::OutputEncoding::SDR,1);
+   realism::FfxPresentBridge::Result tickets[2];
+   unsigned asyncCalls=0;
+   for(unsigned i=0;i<2;i++){
+      ffxCallbackDescFrameGenerationPresent p{};
+      p.header.type=FFX_API_CALLBACK_DESC_TYPE_FRAMEGENERATION_PRESENT;p.device=dev.Get();p.commandList=ls[i].Get();
+      p.currentBackBuffer.resource=input.Get();p.currentBackBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;
+      p.outputSwapChainBuffer.resource=i?output2.Get():output.Get();p.outputSwapChainBuffer.state=FFX_API_RESOURCE_STATE_PRESENT;
+      p.frameID=7;p.isGeneratedFrame=i==0;
+      tickets[i]=async.Invoke(&p,original,&asyncCalls,ev);
+      if(tickets[i].slot<0||!tickets[i].ticket)throw std::runtime_error("FFX async admission");
+      OK(ls[i]->Close());
+   }
+   if(tickets[0].slot==tickets[1].slot||tickets[0].ticket==tickets[1].ticket||async.Retire())
+       throw std::runtime_error("FFX async slots collided");
+   ComPtr<ID3D12Fence> gate;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));
+   OK(queue->Wait(gate.Get(),1));
+   bool correct=true;
+   for(unsigned i=0;i<2;i++){
+      ID3D12CommandList* lists[]={ls[i].Get()};queue->ExecuteCommandLists(1,lists);
+      const auto v=++signal;auto hr=queue->Signal(fence.Get(),v);
+      correct=correct&&SUCCEEDED(hr)&&!async.MarkSubmitted(tickets[i],ls[1-i].Get(),fence.Get(),v)&&
+          async.MarkSubmitted(tickets[i],ls[i].Get(),fence.Get(),v);
+   }
+   correct=correct&&!async.Retire()&&!async.Close();
+   OK(gate->Signal(1));
+   HANDLE event=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!event)throw std::runtime_error("event");
+   auto hr=fence->SetEventOnCompletion(signal,event);
+   if(FAILED(hr)){CloseHandle(event);check(hr,"async fence");}
+   auto wait=WaitForSingleObject(event,30000);CloseHandle(event);
+   if(wait!=WAIT_OBJECT_0||!correct||!async.Close()||asyncCalls!=2)throw std::runtime_error("FFX async retirement");
+   for(unsigned i=0;i<2;i++){
+      auto src=i?output2:output;
+      OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+      transition(src,D3D12_RESOURCE_STATE_PRESENT,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(src,rb,false);
+      transition(src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_PRESENT);finish();
+      save(rb,dir+"/ffx-present-async-"+std::to_string(i)+".rgba8");
+   }
    std::cout<<"ffx_present_callback_fixture=6 native_and_generated=1 original_preserved=1 actual_sdk_types=1 not_live_hook=1\n";
+   std::cout<<"ffx_async_slots_verified=2 exact_ticket_list_and_fence=1 preallocated=1\n";
  }
 #endif
  void runPQ10Queue(const std::string& dir,bool hdrFixture=false,bool hdrDirect=false){
