@@ -1,0 +1,38 @@
+name: Realism HDR-specific presentation training
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - .github/workflows/realism-hdr-training.yml
+      - experiments/realism-lite/teacher/train-hdr-presentation.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install 'numpy<2' 'OpenEXR>=3.3,<4' pillow
+      - name: Fetch exact original linear renders
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15495720578/zip" > /tmp/hdr.zip
+          echo "95b62d98d70f0e91aea39d1e1cbf05cd3272de6def042ceb2c9621380de1e91d  /tmp/hdr.zip" | sha256sum -c
+      - name: Fit HDR models and compare with existing independent shader approximation
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: python experiments/realism-lite/teacher/train-hdr-presentation.py /tmp/hdr.zip quality
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-hdr-specific-development
+          path: quality/
+          if-no-files-found: error
