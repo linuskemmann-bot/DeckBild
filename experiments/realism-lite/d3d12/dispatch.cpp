@@ -54,7 +54,7 @@ struct Test{
  }
  ComPtr<ID3D12PipelineState> pipeline(const wchar_t* path,bool referenceArea=false){
   ComPtr<ID3DBlob> shader,err;
-  D3D_SHADER_MACRO reference[]={{"REALISM_DISABLE_AREA_FAST","1"},{nullptr,nullptr}};
+  D3D_SHADER_MACRO reference[]={{"REALISM_DISABLE_AREA_FAST","1"},{"REALISM_DISABLE_INFER_CACHE","1"},{nullptr,nullptr}};
   HRESULT hr=D3DCompileFromFile(path,referenceArea?reference:nullptr,D3D_COMPILE_STANDARD_FILE_INCLUDE,"main","cs_5_1",D3DCOMPILE_ENABLE_STRICTNESS|D3DCOMPILE_IEEE_STRICTNESS|((GetEnvironmentVariableW(L"DECKBILD_D3D12_DEBUG_SHADER",nullptr,0)>0)?D3DCOMPILE_SKIP_OPTIMIZATION:D3DCOMPILE_OPTIMIZATION_LEVEL3),0,&shader,&err);
   if(err)std::cerr.write((char*)err->GetBufferPointer(),err->GetBufferSize());check(hr,"D3DCompileFromFile");
   D3D12_COMPUTE_PIPELINE_STATE_DESC p{};p.pRootSignature=root.Get();p.CS={shader->GetBufferPointer(),shader->GetBufferSize()};
@@ -487,6 +487,58 @@ struct Test{
   }
   std::cout<<"pq10_queue_copyback_cases=5\n";
  }
+ void runInferParity(const std::vector<float>& weights){
+  auto reference=pipeline(L"infer.hlsl",true);
+  unsigned tested=0;
+  // Partial tiles, a full workgroup, and multi-workgroup dispatch.
+  const UINT dims[][2]={{1,1},{8,8},{17,13},{64,48}};
+  for(auto& d:dims)for(unsigned mode=0;mode<5;mode++){
+    const UINT w=d[0],h=d[1];
+    auto src=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+    auto a=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto b=tex(w,h,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto up=transfer(src,true),ra=transfer(a,false),rb=transfer(b,false);
+    auto wb=buffer(1500,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+    void* ptr=nullptr;D3D12_RANGE none{0,0};OK(wb->Map(0,&none,&ptr));
+    memcpy(ptr,weights.data(),1500);wb->Unmap(0,nullptr);
+    OK(up.buf->Map(0,&none,&ptr));
+    for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+      float q[4]={float((x*13+y*7)%97)/96.f,float((x+y)%11)/10.f,.4f,1.f};
+      if(mode==1&&x==w/2&&y==h/2)q[0]=std::numeric_limits<float>::quiet_NaN();
+      if(mode==1&&x==0&&y==0)q[1]=-1;
+      std::memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch+x*16,q,16);
+    }
+    up.buf->Unmap(0,nullptr);
+    for(UINT i=0;i<4;i++){srv(src,i);srv(src,i+5);}
+    weightsSrv(wb,1);weightsSrv(wb,6);
+    if(mode==4){
+      D3D12_SHADER_RESOURCE_VIEW_DESC view{};view.Format=DXGI_FORMAT_UNKNOWN;
+      view.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;view.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+      view.Buffer.NumElements=374;view.Buffer.StructureByteStride=4;
+      dev->CreateShaderResourceView(wb.Get(),&view,cpu(1));
+      dev->CreateShaderResourceView(wb.Get(),&view,cpu(6));
+    }
+    uav(a,4);uav(b,9);
+    OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+    copy(src,up,true);transition(src,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+    dispatch(infer.Get(),0,w,h,mode!=2,mode!=3);
+    dispatch(reference.Get(),5,w,h,mode!=2,mode!=3);
+    transition(a,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    transition(b,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    copy(a,ra,false);copy(b,rb,false);finish();
+    void* pa=nullptr;void* pb=nullptr;D3D12_RANGE r1{0,SIZE_T(ra.bytes)},r2{0,SIZE_T(rb.bytes)};
+    OK(ra.buf->Map(0,&r1,&pa));OK(rb.buf->Map(0,&r2,&pb));
+    bool identical=true;
+    for(UINT y=0;y<h&&identical;y++)identical=std::memcmp(
+      static_cast<char*>(pa)+ra.fp.Offset+UINT64(y)*ra.fp.Footprint.RowPitch,
+      static_cast<char*>(pb)+rb.fp.Offset+UINT64(y)*rb.fp.Footprint.RowPitch,w*8)==0;
+    ra.buf->Unmap(0,&none);rb.buf->Unmap(0,&none);
+    if(!identical)throw std::runtime_error("infer cache differs: "+std::to_string(w)+"x"+std::to_string(h)+" mode="+std::to_string(mode));
+    ++tested;
+  }
+  std::cout<<"infer_cache_reference_byte_exact="<<tested<<"\n";
+ }
  void runAreaParity(){
   const wchar_t* shaders[]={L"area.hlsl",L"hdr-area.hlsl",L"pq-model-area.hlsl"};
   unsigned tested=0;
@@ -608,6 +660,7 @@ int main(int argc,char** argv){try{
  for(int i=0;i<5;i++)t.run(sc,weights,SW,SH,SW/4,SH/4,i!=1,i!=2,i==3?0.f:i==4?.35f:1.f,
    std::string(argv[2])+"/scrgb"+std::to_string(i),true,1.f,true);
  t.runAreaParity();
+ t.runInferParity(weights);
  t.runScRGBQueue(argv[2]);
  t.runPQ(argv[2]);
  t.runPQ10Queue(argv[2]);
