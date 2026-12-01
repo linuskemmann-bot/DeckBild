@@ -1,0 +1,63 @@
+#version 450
+// Research-only composition; preserve original alpha and source on any
+// unsupported or invalid route. No claimed material detection or HUD mask.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D fullColor;
+layout(set=0,binding=1) uniform sampler2D lowColor;
+layout(set=0,binding=2) uniform sampler2D residual;
+layout(set=0,binding=3) uniform sampler2D validity;
+layout(rgba16f,set=0,binding=4) uniform writeonly image2D outputColor;
+layout(push_constant) uniform Settings { uint enabled;uint sdrConfirmed;uint maskMode;float strength; } settings;
+shared vec4 sourceTile[100];
+bool finite4(vec4 x){return !any(isnan(x))&&!any(isinf(x));}
+bool rgbOK(vec3 x){return !any(isnan(x))&&!any(isinf(x))&&all(greaterThanEqual(x,vec3(0)))&&all(lessThanEqual(x,vec3(1)));}
+bool validAt(ivec2 p,ivec2 s){return texelFetch(validity,clamp(p,ivec2(0),s-1),0).r>=.5;}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=imageSize(outputColor),full=textureSize(fullColor,0),low=textureSize(lowColor,0);
+    // Every invocation cooperates before any extent/eligibility return.
+    // 10x10 source tile for the 8x8 workgroup including a one-pixel halo.
+    ivec2 origin=ivec2(gl_WorkGroupID.xy)*8-1;
+    for(uint i=gl_LocalInvocationIndex;i<100u;i+=64u){
+        ivec2 q=origin+ivec2(int(i%10u),int(i/10u));
+        sourceTile[i]=texelFetch(fullColor,clamp(q,ivec2(0),full-1),0);
+    }
+    barrier();
+    if(any(greaterThanEqual(p,s)))return;
+    if(any(greaterThanEqual(p,full))){imageStore(outputColor,p,vec4(0));return;}
+    ivec2 center=ivec2(gl_LocalInvocationID.xy)+1;
+    vec4 src=sourceTile[center.y*10+center.x];
+    if(settings.enabled!=1u||settings.sdrConfirmed!=1u||(settings.maskMode!=2u&&settings.maskMode!=3u)||any(notEqual(s,full))||any(notEqual(low*2,full))||any(notEqual(textureSize(residual,0),low))||any(notEqual(textureSize(validity,0),full))||!rgbOK(src.rgb)||isnan(settings.strength)||isinf(settings.strength)||(settings.maskMode==2u&&!validAt(p,full))){imageStore(outputColor,p,src);return;}
+    int n=9;
+    float gate=1.;
+    if(settings.maskMode==2u){
+        n=0;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++)if(validAt(p+ivec2(x,y),full))n++;
+        gate=clamp((float(n)-4.)/5.,0.,1.);
+    }else{
+        // RGB-only confidence, no reads of the supplied geometry mask.
+        float local=0.;
+        for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+            vec3 c=sourceTile[(center.y+y)*10+center.x+x].rgb;
+            if(!rgbOK(c)){imageStore(outputColor,p,src);return;}
+            vec3 d=abs(c-src.rgb);local=max(local,max(d.r,max(d.g,d.b)));
+        }
+        gate=clamp((local-.004)/.024,0.,1.)*clamp((.38-local)/.18,0.,1.);
+    }
+    if(gate==0.){imageStore(outputColor,p,src);return;}
+    vec2 uv=(vec2(p)+.5)*.5-.5;ivec2 base=ivec2(floor(uv));vec2 f=fract(uv);
+    vec3 bilColor=vec3(0);vec4 bil=vec4(0),guided=vec4(0);float total=0;
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec2 q=clamp(base+ivec2(x,y),ivec2(0),low-1);vec3 c=texelFetch(lowColor,q,0).rgb;
+        vec4 r=texelFetch(residual,q,0);
+        // All four contributors must be valid; do not blend a sentinel.
+        if(!rgbOK(c)||!finite4(r)||abs(r.a)>.25||any(greaterThan(abs(r.rgb),vec3(.101)))){imageStore(outputColor,p,src);return;}
+        float k=(x==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
+        vec3 diff=src.rgb-c;float w=k*exp(-dot(diff,diff)/.0128);
+        bilColor+=k*c;bil+=k*r;guided+=w*r;total+=w;
+    }
+    vec3 diff=src.rgb-bilColor;float dist=dot(diff,diff);
+    vec4 mix=n==9&&dist<=.0025?bil:guided/max(total,1e-8)*clamp(total/.25,0.,1.);
+    vec3 high=clamp(diff,vec3(-.12),vec3(.12))*clamp(1.-dist/.06,0.,1.);
+    vec3 delta=(mix.rgb+mix.a*high)*gate*clamp(settings.strength,0.,1.);
+    vec3 result=clamp(src.rgb+delta,0.,1.);
+    imageStore(outputColor,p,vec4(result,src.a));
+}

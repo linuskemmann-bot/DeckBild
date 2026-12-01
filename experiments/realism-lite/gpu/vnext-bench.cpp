@@ -4,7 +4,9 @@
 #include "dispatch-test.cpp"
 #undef main
 int main(int argc,char** argv){try{
- if(argc!=3)throw std::runtime_error("usage: vnext-bench build weights.f32");
+ if(argc!=3&&argc!=4)throw std::runtime_error("usage: vnext-bench build weights.f32 [tiled]");
+ const bool tiled=argc==4&&std::string(argv[3])=="tiled";
+ if(argc==4&&!tiled)throw std::runtime_error("bad benchmark variant");
  std::string build=argv[1];Context c;
  constexpr uint32_t W=1280,H=800,LW=640,LH=400,warm=5,samples=20,frames=warm+samples,Q=4;
  std::vector<float> color(size_t(W)*H*4),mask(color.size(),1.f);
@@ -19,11 +21,12 @@ int main(int argc,char** argv){try{
  auto low=stage(LW,LH),raw=stage(LW,LH),out=stage(W,H);
  auto readback=c.buffer(size_t(W)*H*8,VK_BUFFER_USAGE_TRANSFER_DST_BIT);
  auto S=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,I=VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,B=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
- auto down=c.pipeline(build+"/downsample-fixed.spv",{S,I},12),comp=c.pipeline(build+"/vnext-composite.spv",{S,S,S,S,I},16);
+ auto down=c.pipeline(build+"/downsample-fixed.spv",{S,I},12);
+ std::array<Pipe,2> comp{c.pipeline(build+"/vnext-composite.spv",{S,S,S,S,I},16),c.pipeline(build+(tiled?"/vnext-composite-rgb-tiled.spv":"/vnext-composite.spv"),{S,S,S,S,I},16)};
  std::array<Pipe,2> infer{c.pipeline(build+"/vnext-local-detail.spv",{S,B,I},8),c.pipeline(build+"/vnext-local-detail-vector4.spv",{S,B,I},8)};
  c.bindImage(down,0,full);c.bindImage(down,1,low,true);
  for(auto p:infer){c.bindImage(p,0,low);c.bindBuffer(p,1,wb);c.bindImage(p,2,raw,true);}
- c.bindImage(comp,0,full);c.bindImage(comp,1,low);c.bindImage(comp,2,raw);c.bindImage(comp,3,valid);c.bindImage(comp,4,out,true);
+ for(auto p:comp){c.bindImage(p,0,full);c.bindImage(p,1,low);c.bindImage(p,2,raw);c.bindImage(p,3,valid);c.bindImage(p,4,out,true);}
  uint32_t count=0;vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&count,nullptr);std::vector<VkQueueFamilyProperties> families(count);vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&count,families.data());
  uint32_t bits=families[c.family].timestampValidBits;if(!bits)throw std::runtime_error("timestamps unavailable");
  VkPhysicalDeviceProperties props{};vkGetPhysicalDeviceProperties(c.gpu,&props);
@@ -49,8 +52,8 @@ int main(int argc,char** argv){try{
       mark(i,0);
       if(rep||i){rewrite(low);rewrite(raw);writeBarrier();}
       c.dispatch(down,ds,12,low);sampled(low);mark(i,1);
-      c.dispatch(infer[mode],is,8,raw);sampled(raw);mark(i,2);
-      c.dispatch(comp,&cs,16,out);mark(i,3);
+      c.dispatch(infer[tiled?0:mode],is,8,raw);sampled(raw);mark(i,2);
+      c.dispatch(comp[tiled?mode:0],&cs,16,out);mark(i,3);
    }
    c.barrier(out,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT);
    c.copyout(out,readback);
@@ -59,13 +62,13 @@ int main(int argc,char** argv){try{
    void* ptr;VK(vkMapMemory(c.dev,readback.m,0,readback.n,0,&ptr));auto px=static_cast<uint16_t*>(ptr);std::vector<uint16_t> values(px,px+size_t(W)*H*4);vkUnmapMemory(c.dev,readback.m);
    double maxError=0;for(size_t i=0;i<values.size();i++){if((values[i]&0x7c00)==0x7c00)throw std::runtime_error("nonfinite output");if(i%4==3&&values[i]!=0x3a00)throw std::runtime_error("alpha changed");if(rep)maxError=std::max(maxError,double(std::abs(decode(values[i])-decode(reference[i]))));}
    if(!rep)reference=values;
-   if(maxError>.001)throw std::runtime_error("vector output regression");
+   if(maxError>(tiled?0.:.001))throw std::runtime_error("optimized output regression");
    std::vector<uint64_t> ts(Q*frames);VK(vkGetQueryPoolResults(c.dev,qp,0,Q*frames,ts.size()*sizeof(uint64_t),ts.data(),sizeof(uint64_t),VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT));
    uint64_t bitmask=bits>=64?~uint64_t(0):(uint64_t(1)<<bits)-1;
    auto ms=[&](uint64_t a,uint64_t b){return double((b-a)&bitmask)*props.limits.timestampPeriod/1e6;};
    std::array<std::vector<double>,4> t;
    for(unsigned i=warm;i<frames;i++){for(unsigned j=0;j<3;j++)t[j].push_back(ms(ts[Q*i+j],ts[Q*i+j+1]));t[3].push_back(ms(ts[Q*i],ts[Q*i+3]));}
-   std::cout<<"vnext_bench_json={\"mode\":\""<<(mode?"vector4":"scalar")<<"\",\"run\":"<<rep<<",\"device_type\":"<<props.deviceType<<",\"samples\":"<<samples<<",\"max_output_error\":"<<maxError;
+   std::cout<<"vnext_bench_json={\"mode\":\""<<(mode?(tiled?"tiled_rgb":"vector4"):"scalar")<<"\",\"run\":"<<rep<<",\"device_type\":"<<props.deviceType<<",\"samples\":"<<samples<<",\"max_output_error\":"<<maxError;
    const char* names[]={"downsample","inference","composite","total"};
    for(unsigned j=0;j<4;j++){auto& v=t[j];std::sort(v.begin(),v.end());std::cout<<",\""<<names[j]<<"\":{\"median_ms\":"<<(v[9]+v[10])/2<<",\"p95_ms\":"<<v[18]<<"}";}
    std::cout<<"}\n";
