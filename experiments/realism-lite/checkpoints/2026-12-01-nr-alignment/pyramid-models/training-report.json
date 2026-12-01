@@ -1,0 +1,1219 @@
+{
+  "train": [
+    "alcove-3011",
+    "alcove-3012",
+    "bridge-5201",
+    "bridge-5202",
+    "view-0",
+    "view-1",
+    "view-2",
+    "forge-9101",
+    "forge-9102"
+  ],
+  "validation": [
+    "alcove-3111",
+    "bridge-5301",
+    "view-3",
+    "pond-6101",
+    "pond-6102",
+    "forge-9201"
+  ],
+  "seen_hashes": [
+    "ade9c0ca2fca09f67392fd4556e2db0e8fac5004169622f32be65cd596058f65",
+    "c24339a6135b3c7450133e918f6236394f41f2dfe2322b52990f41c67bbcec08",
+    "5d81720f2f2f473eac7bac0e0696e64f41ce8b9d785f07651f6a1c1d4051bce5",
+    "502a3bc1f69e6888157a42882a41a21268b3509539602037ddbc0ec0255d7e0b",
+    "f8f8c548708387e76a55aa979bc9c3ddf2372b13a5d08d452cca07f804d435b2",
+    "a07ac72bcfd8fc37428a02929d647db3840c358c3b7574bddce0cd8b43282f2b",
+    "1ea8e6f8ea6bde76bf9e76daed39dfdfde22dc9a6d30c3de96165e92c128d5a0",
+    "cdc6d351b2ca2d7ea3aede4865d970d3e28566f23895a72b9502b84b30ec4251",
+    "acd145bd48713dda3bc1b3067485698c57d8aaf1d867516fdd57b4a47fcbc058",
+    "eb07ea1a7598b49ffd303f14022c1e2cc131e83fab48bb13fff7360848ca6b43",
+    "8005ae2904328af97c10f77156517081c276a776f4a715ae26f9d145f02b09c7",
+    "9655e2680bc8ad2d1282b796e8a2b809c465826fad81ac52fae29a94c5a1f879",
+    "8e1124cea3ed14da53e0f9e7e326f2b3c01413e1b7a61176bf43c1fb7fb2c9c7",
+    "0bb80ebfb1ceba942c0809a089a5c079615edd9d41455b7655f76292af49ebcb",
+    "9b520d5552b554f1991af56b08998fc89fa6d42afed055d3a00f8d933e1be102"
+  ],
+  "models": {
+    "compact": {
+      "score": 0.9431553831573911,
+      "sha256": "213c2b3b86eb6d05be5dad39af15282b941e7c299d3c2a50282ef8c8a66332d1",
+      "parameters": 3220,
+      "nominal_mac_per_low_pixel": 817.5,
+      "validation": [
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 1667,
+              "identity_mae": 0.058961957693099976,
+              "model_mae": 0.04038473591208458,
+              "edit_rms": 0.04053841903805733,
+              "identity_detail_mae": 0.007969860918819904,
+              "model_detail_mae": 0.007824447937309742
+            },
+            "fabric": {
+              "pixels": 1233,
+              "identity_mae": 0.03511980175971985,
+              "model_mae": 0.02480076625943184,
+              "edit_rms": 0.021116090938448906,
+              "identity_detail_mae": 0.009849079884588718,
+              "model_detail_mae": 0.008892540819942951
+            },
+            "leather": {
+              "pixels": 2239,
+              "identity_mae": 0.026414992287755013,
+              "model_mae": 0.015020286664366722,
+              "edit_rms": 0.021594302728772163,
+              "identity_detail_mae": 0.007022214587777853,
+              "model_detail_mae": 0.006420502904802561
+            },
+            "metal": {
+              "pixels": 1763,
+              "identity_mae": 0.035704270005226135,
+              "model_mae": 0.02758045867085457,
+              "edit_rms": 0.018153691664338112,
+              "identity_detail_mae": 0.015711050480604172,
+              "model_detail_mae": 0.015766873955726624
+            },
+            "stone": {
+              "pixels": 33959,
+              "identity_mae": 0.022889232262969017,
+              "model_mae": 0.02128857746720314,
+              "edit_rms": 0.006465099286288023,
+              "identity_detail_mae": 0.003412174293771386,
+              "model_detail_mae": 0.0034101177006959915
+            },
+            "foreground": {
+              "pixels": 40861,
+              "identity_mae": 0.025476066395640373,
+              "model_mae": 0.022101618349552155,
+              "edit_rms": 0.012450194917619228,
+              "identity_detail_mae": 0.004739876836538315,
+              "model_detail_mae": 0.004647450055927038
+            },
+            "background": {
+              "pixels": 99,
+              "identity_mae": 0.04513229429721832,
+              "model_mae": 0.030827660113573074,
+              "edit_rms": 0.022991204634308815,
+              "identity_detail_mae": 0.011865170672535896,
+              "model_detail_mae": 0.011947453022003174
+            }
+          },
+          "phase": {
+            "mean": 0.0008912890451028943,
+            "worst_p99": 0.019044548571109782
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 725,
+              "identity_mae": 0.03165756165981293,
+              "model_mae": 0.020938418805599213,
+              "edit_rms": 0.02341783419251442,
+              "identity_detail_mae": 0.0038953693583607674,
+              "model_detail_mae": 0.004409373737871647
+            },
+            "metal": {
+              "pixels": 1201,
+              "identity_mae": 0.016534052789211273,
+              "model_mae": 0.014960188418626785,
+              "edit_rms": 0.006435687188059092,
+              "identity_detail_mae": 0.005304732825607061,
+              "model_detail_mae": 0.005316510796546936
+            },
+            "stone": {
+              "pixels": 14466,
+              "identity_mae": 0.011085809208452702,
+              "model_mae": 0.011073208414018154,
+              "edit_rms": 0.0026583755388855934,
+              "identity_detail_mae": 0.001952893566340208,
+              "model_detail_mae": 0.0019337950507178903
+            },
+            "wood": {
+              "pixels": 1502,
+              "identity_mae": 0.017661655321717262,
+              "model_mae": 0.014259709045290947,
+              "edit_rms": 0.010174701921641827,
+              "identity_detail_mae": 0.00786337349563837,
+              "model_detail_mae": 0.007810020819306374
+            },
+            "foliage": {
+              "pixels": 2590,
+              "identity_mae": 0.014555278234183788,
+              "model_mae": 0.01108219102025032,
+              "edit_rms": 0.00877345073968172,
+              "identity_detail_mae": 0.005830524023622274,
+              "model_detail_mae": 0.005427648313343525
+            },
+            "water_proxy": {
+              "pixels": 3222,
+              "identity_mae": 0.019095340743660927,
+              "model_mae": 0.019159944728016853,
+              "edit_rms": 0.013205571100115776,
+              "identity_detail_mae": 0.009127658791840076,
+              "model_detail_mae": 0.009178617037832737
+            },
+            "foreground": {
+              "pixels": 23706,
+              "identity_mae": 0.013875288888812065,
+              "model_mae": 0.012873824685811996,
+              "edit_rms": 0.007864676415920258,
+              "identity_detail_mae": 0.004124007653445005,
+              "model_detail_mae": 0.004068122711032629
+            },
+            "background": {
+              "pixels": 17254,
+              "identity_mae": 0.000329568370943889,
+              "model_mae": 0.0003683704126160592,
+              "edit_rms": 0.0015221554785966873,
+              "identity_detail_mae": 0.00013345778279472142,
+              "model_detail_mae": 0.00016245004371739924
+            }
+          },
+          "phase": {
+            "mean": 0.0006991885922616348,
+            "worst_p99": 0.016566556692123473
+          }
+        },
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 10132,
+              "identity_mae": 0.022064462304115295,
+              "model_mae": 0.015026720240712166,
+              "edit_rms": 0.017622683197259903,
+              "identity_detail_mae": 0.005855223163962364,
+              "model_detail_mae": 0.00643515307456255
+            },
+            "foreground": {
+              "pixels": 10132,
+              "identity_mae": 0.022064462304115295,
+              "model_mae": 0.015026720240712166,
+              "edit_rms": 0.017622683197259903,
+              "identity_detail_mae": 0.005855223163962364,
+              "model_detail_mae": 0.00643515307456255
+            },
+            "background": {
+              "pixels": 30828,
+              "identity_mae": 0.0002602933091111481,
+              "model_mae": 0.00035504286643117666,
+              "edit_rms": 0.0017910562455654144,
+              "identity_detail_mae": 0.00025383662432432175,
+              "model_detail_mae": 0.000364321400411427
+            }
+          },
+          "phase": {
+            "mean": 0.0003015209134900942,
+            "worst_p99": 0.007524334788322505
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 715,
+              "identity_mae": 0.030897807329893112,
+              "model_mae": 0.01994006335735321,
+              "edit_rms": 0.02538217045366764,
+              "identity_detail_mae": 0.003960490692406893,
+              "model_detail_mae": 0.0046324338763952255
+            },
+            "metal": {
+              "pixels": 1184,
+              "identity_mae": 0.012556095607578754,
+              "model_mae": 0.01581464149057865,
+              "edit_rms": 0.02690420113503933,
+              "identity_detail_mae": 0.004795020911842585,
+              "model_detail_mae": 0.0061255269683897495
+            },
+            "stone": {
+              "pixels": 14122,
+              "identity_mae": 0.012846357189118862,
+              "model_mae": 0.01279950886964798,
+              "edit_rms": 0.004679589997977018,
+              "identity_detail_mae": 0.002778455847874284,
+              "model_detail_mae": 0.002772353822365403
+            },
+            "wood": {
+              "pixels": 2091,
+              "identity_mae": 0.03512829542160034,
+              "model_mae": 0.025857048109173775,
+              "edit_rms": 0.024046283215284348,
+              "identity_detail_mae": 0.004762019030749798,
+              "model_detail_mae": 0.005421938840299845
+            },
+            "foliage": {
+              "pixels": 2940,
+              "identity_mae": 0.02119254693388939,
+              "model_mae": 0.016549978405237198,
+              "edit_rms": 0.00927824154496193,
+              "identity_detail_mae": 0.007022733800113201,
+              "model_detail_mae": 0.0065170475281775
+            },
+            "water_proxy": {
+              "pixels": 3128,
+              "identity_mae": 0.012151076458394527,
+              "model_mae": 0.011342155747115612,
+              "edit_rms": 0.00672520138323307,
+              "identity_detail_mae": 0.0047401608899235725,
+              "model_detail_mae": 0.004774058703333139
+            },
+            "foreground": {
+              "pixels": 24180,
+              "identity_mae": 0.016217639669775963,
+              "model_mae": 0.014554949477314949,
+              "edit_rms": 0.01155872456729412,
+              "identity_detail_mae": 0.004047233611345291,
+              "model_detail_mae": 0.004108813125640154
+            },
+            "background": {
+              "pixels": 16780,
+              "identity_mae": 0.00037034208071418107,
+              "model_mae": 0.00044490525033324957,
+              "edit_rms": 0.002067362191155553,
+              "identity_detail_mae": 0.00013661838602274656,
+              "model_detail_mae": 0.0001702540903352201
+            }
+          },
+          "phase": {
+            "mean": 0.0006250621692743153,
+            "worst_p99": 0.01593096852302553
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 782,
+              "identity_mae": 0.027485540136694908,
+              "model_mae": 0.018801944330334663,
+              "edit_rms": 0.023354606702923775,
+              "identity_detail_mae": 0.002744400640949607,
+              "model_detail_mae": 0.0032271062955260277
+            },
+            "metal": {
+              "pixels": 1274,
+              "identity_mae": 0.01668059267103672,
+              "model_mae": 0.015363638289272785,
+              "edit_rms": 0.014313831925392151,
+              "identity_detail_mae": 0.005937720183283091,
+              "model_detail_mae": 0.006100781261920929
+            },
+            "stone": {
+              "pixels": 13748,
+              "identity_mae": 0.008346145041286945,
+              "model_mae": 0.00859194528311491,
+              "edit_rms": 0.0026089234743267298,
+              "identity_detail_mae": 0.0016905278898775578,
+              "model_detail_mae": 0.001686216564849019
+            },
+            "wood": {
+              "pixels": 1615,
+              "identity_mae": 0.031270891427993774,
+              "model_mae": 0.02203274890780449,
+              "edit_rms": 0.020977333188056946,
+              "identity_detail_mae": 0.0033998156432062387,
+              "model_detail_mae": 0.00442951126024127
+            },
+            "foliage": {
+              "pixels": 2603,
+              "identity_mae": 0.013009306974709034,
+              "model_mae": 0.008904985152184963,
+              "edit_rms": 0.0075635709799826145,
+              "identity_detail_mae": 0.0053673554211854935,
+              "model_detail_mae": 0.004917740821838379
+            },
+            "water_proxy": {
+              "pixels": 2461,
+              "identity_mae": 0.010864725336432457,
+              "model_mae": 0.009769630618393421,
+              "edit_rms": 0.005194527097046375,
+              "identity_detail_mae": 0.004577165469527245,
+              "model_detail_mae": 0.00452667148783803
+            },
+            "foreground": {
+              "pixels": 22483,
+              "identity_mae": 0.011946420185267925,
+              "model_mae": 0.010461418889462948,
+              "edit_rms": 0.008713766001164913,
+              "identity_detail_mae": 0.0029558567330241203,
+              "model_detail_mae": 0.0029661692678928375
+            },
+            "background": {
+              "pixels": 18477,
+              "identity_mae": 0.00025943233049474657,
+              "model_mae": 0.0003582815988920629,
+              "edit_rms": 0.0017562609864398837,
+              "identity_detail_mae": 0.00010786140046548098,
+              "model_detail_mae": 0.00016119712381623685
+            }
+          },
+          "phase": {
+            "mean": 0.00044865792733617127,
+            "worst_p99": 0.009717664569616353
+          }
+        },
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 949,
+              "identity_mae": 0.04334297776222229,
+              "model_mae": 0.02806766703724861,
+              "edit_rms": 0.03957943245768547,
+              "identity_detail_mae": 0.013284086249768734,
+              "model_detail_mae": 0.01456217747181654
+            },
+            "fabric": {
+              "pixels": 1887,
+              "identity_mae": 0.03919527679681778,
+              "model_mae": 0.026766346767544746,
+              "edit_rms": 0.023892736062407494,
+              "identity_detail_mae": 0.004773066379129887,
+              "model_detail_mae": 0.005168692674487829
+            },
+            "leather": {
+              "pixels": 3037,
+              "identity_mae": 0.05383846163749695,
+              "model_mae": 0.043573737144470215,
+              "edit_rms": 0.020569413900375366,
+              "identity_detail_mae": 0.00687040202319622,
+              "model_detail_mae": 0.007424250245094299
+            },
+            "metal": {
+              "pixels": 724,
+              "identity_mae": 0.029946234077215195,
+              "model_mae": 0.0305633544921875,
+              "edit_rms": 0.007355761248618364,
+              "identity_detail_mae": 0.026577947661280632,
+              "model_detail_mae": 0.026744067668914795
+            },
+            "stone": {
+              "pixels": 30572,
+              "identity_mae": 0.015533842146396637,
+              "model_mae": 0.014415320008993149,
+              "edit_rms": 0.004352441988885403,
+              "identity_detail_mae": 0.0022945734672248363,
+              "model_detail_mae": 0.0023843273520469666
+            },
+            "wood": {
+              "pixels": 2979,
+              "identity_mae": 0.023099176585674286,
+              "model_mae": 0.01621384359896183,
+              "edit_rms": 0.010281579568982124,
+              "identity_detail_mae": 0.002596654463559389,
+              "model_detail_mae": 0.003514181124046445
+            },
+            "foreground": {
+              "pixels": 40148,
+              "identity_mae": 0.02102210558950901,
+              "model_mae": 0.017948884516954422,
+              "edit_rms": 0.01091377530246973,
+              "identity_detail_mae": 0.003592393361032009,
+              "model_detail_mae": 0.003810657188296318
+            },
+            "background": {
+              "pixels": 812,
+              "identity_mae": 0.009142894297838211,
+              "model_mae": 0.01376846432685852,
+              "edit_rms": 0.01834629848599434,
+              "identity_detail_mae": 0.0027323614340275526,
+              "model_detail_mae": 0.0029767556115984917
+            }
+          },
+          "phase": {
+            "mean": 0.0006591239362023771,
+            "worst_p99": 0.011963448897004188
+          }
+        }
+      ]
+    },
+    "balanced": {
+      "score": 0.9188566203071827,
+      "sha256": "ead34359f2f79de5674caf49405449c33ac81671c2e014ca197a7208ac7effe2",
+      "parameters": 5616,
+      "nominal_mac_per_low_pixel": 1446.0,
+      "validation": [
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 1667,
+              "identity_mae": 0.058961957693099976,
+              "model_mae": 0.04222170263528824,
+              "edit_rms": 0.033035941421985626,
+              "identity_detail_mae": 0.007969860918819904,
+              "model_detail_mae": 0.007278789766132832
+            },
+            "fabric": {
+              "pixels": 1233,
+              "identity_mae": 0.03511980175971985,
+              "model_mae": 0.02311154268682003,
+              "edit_rms": 0.02383328415453434,
+              "identity_detail_mae": 0.009849079884588718,
+              "model_detail_mae": 0.008940833620727062
+            },
+            "leather": {
+              "pixels": 2239,
+              "identity_mae": 0.026414992287755013,
+              "model_mae": 0.017004767432808876,
+              "edit_rms": 0.02146402932703495,
+              "identity_detail_mae": 0.007022214587777853,
+              "model_detail_mae": 0.006561091635376215
+            },
+            "metal": {
+              "pixels": 1763,
+              "identity_mae": 0.035704270005226135,
+              "model_mae": 0.02690090797841549,
+              "edit_rms": 0.018363654613494873,
+              "identity_detail_mae": 0.015711050480604172,
+              "model_detail_mae": 0.0155404731631279
+            },
+            "stone": {
+              "pixels": 33959,
+              "identity_mae": 0.022889232262969017,
+              "model_mae": 0.02188664674758911,
+              "edit_rms": 0.005468487273901701,
+              "identity_detail_mae": 0.003412174293771386,
+              "model_detail_mae": 0.0034198681823909283
+            },
+            "foreground": {
+              "pixels": 40861,
+              "identity_mae": 0.025476066395640373,
+              "model_mae": 0.022702055051922798,
+              "edit_rms": 0.011238888837397099,
+              "identity_detail_mae": 0.004739876836538315,
+              "model_detail_mae": 0.004634795244783163
+            },
+            "background": {
+              "pixels": 99,
+              "identity_mae": 0.04513229429721832,
+              "model_mae": 0.032638270407915115,
+              "edit_rms": 0.02225002832710743,
+              "identity_detail_mae": 0.011865170672535896,
+              "model_detail_mae": 0.012081190012395382
+            }
+          },
+          "phase": {
+            "mean": 0.0009326637722551822,
+            "worst_p99": 0.02044736832380299
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 725,
+              "identity_mae": 0.03165756165981293,
+              "model_mae": 0.020922953262925148,
+              "edit_rms": 0.022643065080046654,
+              "identity_detail_mae": 0.0038953693583607674,
+              "model_detail_mae": 0.0043636504560709
+            },
+            "metal": {
+              "pixels": 1201,
+              "identity_mae": 0.016534052789211273,
+              "model_mae": 0.015186353586614132,
+              "edit_rms": 0.005253435578197241,
+              "identity_detail_mae": 0.005304732825607061,
+              "model_detail_mae": 0.005284811835736036
+            },
+            "stone": {
+              "pixels": 14466,
+              "identity_mae": 0.011085809208452702,
+              "model_mae": 0.011069055646657944,
+              "edit_rms": 0.0020830302964895964,
+              "identity_detail_mae": 0.001952893566340208,
+              "model_detail_mae": 0.001924788928590715
+            },
+            "wood": {
+              "pixels": 1502,
+              "identity_mae": 0.017661655321717262,
+              "model_mae": 0.015132871456444263,
+              "edit_rms": 0.010423822328448296,
+              "identity_detail_mae": 0.00786337349563837,
+              "model_detail_mae": 0.007860010489821434
+            },
+            "foliage": {
+              "pixels": 2590,
+              "identity_mae": 0.014555278234183788,
+              "model_mae": 0.010941737331449986,
+              "edit_rms": 0.009949197061359882,
+              "identity_detail_mae": 0.005830524023622274,
+              "model_detail_mae": 0.0054440684616565704
+            },
+            "water_proxy": {
+              "pixels": 3222,
+              "identity_mae": 0.019095340743660927,
+              "model_mae": 0.01777559518814087,
+              "edit_rms": 0.009014052338898182,
+              "identity_detail_mae": 0.009127658791840076,
+              "model_detail_mae": 0.009076840244233608
+            },
+            "foreground": {
+              "pixels": 23706,
+              "identity_mae": 0.013875288888812065,
+              "model_mae": 0.01273409929126501,
+              "edit_rms": 0.00696195475757122,
+              "identity_detail_mae": 0.004124007653445005,
+              "model_detail_mae": 0.004043926019221544
+            },
+            "background": {
+              "pixels": 17254,
+              "identity_mae": 0.000329568370943889,
+              "model_mae": 0.000348108122125268,
+              "edit_rms": 0.0010772320674732327,
+              "identity_detail_mae": 0.00013345778279472142,
+              "model_detail_mae": 0.00014924233255442232
+            }
+          },
+          "phase": {
+            "mean": 0.0005912830296438187,
+            "worst_p99": 0.014080125391483348
+          }
+        },
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 10132,
+              "identity_mae": 0.022064462304115295,
+              "model_mae": 0.015163065865635872,
+              "edit_rms": 0.018260406330227852,
+              "identity_detail_mae": 0.005855223163962364,
+              "model_detail_mae": 0.006233560387045145
+            },
+            "foreground": {
+              "pixels": 10132,
+              "identity_mae": 0.022064462304115295,
+              "model_mae": 0.015163065865635872,
+              "edit_rms": 0.018260406330227852,
+              "identity_detail_mae": 0.005855223163962364,
+              "model_detail_mae": 0.006233560387045145
+            },
+            "background": {
+              "pixels": 30828,
+              "identity_mae": 0.0002602933091111481,
+              "model_mae": 0.0003275602066423744,
+              "edit_rms": 0.0015407309401780367,
+              "identity_detail_mae": 0.00025383662432432175,
+              "model_detail_mae": 0.0003163196670357138
+            }
+          },
+          "phase": {
+            "mean": 0.00028590346337296066,
+            "worst_p99": 0.0065286779403686546
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 715,
+              "identity_mae": 0.030897807329893112,
+              "model_mae": 0.020206645131111145,
+              "edit_rms": 0.026661664247512817,
+              "identity_detail_mae": 0.003960490692406893,
+              "model_detail_mae": 0.004678369499742985
+            },
+            "metal": {
+              "pixels": 1184,
+              "identity_mae": 0.012556095607578754,
+              "model_mae": 0.015894705429673195,
+              "edit_rms": 0.02647573873400688,
+              "identity_detail_mae": 0.004795020911842585,
+              "model_detail_mae": 0.006465655751526356
+            },
+            "stone": {
+              "pixels": 14122,
+              "identity_mae": 0.012846357189118862,
+              "model_mae": 0.012624628841876984,
+              "edit_rms": 0.0036057441029697657,
+              "identity_detail_mae": 0.002778455847874284,
+              "model_detail_mae": 0.0027448520995676517
+            },
+            "wood": {
+              "pixels": 2091,
+              "identity_mae": 0.03512829542160034,
+              "model_mae": 0.026203347370028496,
+              "edit_rms": 0.024549733847379684,
+              "identity_detail_mae": 0.004762019030749798,
+              "model_detail_mae": 0.005480082705616951
+            },
+            "foliage": {
+              "pixels": 2940,
+              "identity_mae": 0.02119254693388939,
+              "model_mae": 0.01610538922250271,
+              "edit_rms": 0.011019258759915829,
+              "identity_detail_mae": 0.007022733800113201,
+              "model_detail_mae": 0.006525733508169651
+            },
+            "water_proxy": {
+              "pixels": 3128,
+              "identity_mae": 0.012151076458394527,
+              "model_mae": 0.011320242658257484,
+              "edit_rms": 0.007600565440952778,
+              "identity_detail_mae": 0.0047401608899235725,
+              "model_detail_mae": 0.0047313738614320755
+            },
+            "foreground": {
+              "pixels": 24180,
+              "identity_mae": 0.016217639669775963,
+              "model_mae": 0.014437668025493622,
+              "edit_rms": 0.011717150919139385,
+              "identity_detail_mae": 0.004047233611345291,
+              "model_detail_mae": 0.004107003100216389
+            },
+            "background": {
+              "pixels": 16780,
+              "identity_mae": 0.00037034208071418107,
+              "model_mae": 0.0004090844595339149,
+              "edit_rms": 0.0019269572803750634,
+              "identity_detail_mae": 0.00013661838602274656,
+              "model_detail_mae": 0.00015739761875011027
+            }
+          },
+          "phase": {
+            "mean": 0.0006203176453709602,
+            "worst_p99": 0.015677731633186386
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 782,
+              "identity_mae": 0.027485540136694908,
+              "model_mae": 0.019374987110495567,
+              "edit_rms": 0.022612981498241425,
+              "identity_detail_mae": 0.002744400640949607,
+              "model_detail_mae": 0.0032164258882403374
+            },
+            "metal": {
+              "pixels": 1274,
+              "identity_mae": 0.01668059267103672,
+              "model_mae": 0.014974615536630154,
+              "edit_rms": 0.010686062276363373,
+              "identity_detail_mae": 0.005937720183283091,
+              "model_detail_mae": 0.005944099742919207
+            },
+            "stone": {
+              "pixels": 13748,
+              "identity_mae": 0.008346145041286945,
+              "model_mae": 0.008409291505813599,
+              "edit_rms": 0.0021266411058604717,
+              "identity_detail_mae": 0.0016905278898775578,
+              "model_detail_mae": 0.001675529987551272
+            },
+            "wood": {
+              "pixels": 1615,
+              "identity_mae": 0.031270891427993774,
+              "model_mae": 0.022467223927378654,
+              "edit_rms": 0.018859989941120148,
+              "identity_detail_mae": 0.0033998156432062387,
+              "model_detail_mae": 0.004319486673921347
+            },
+            "foliage": {
+              "pixels": 2603,
+              "identity_mae": 0.013009306974709034,
+              "model_mae": 0.009333403781056404,
+              "edit_rms": 0.00873962789773941,
+              "identity_detail_mae": 0.0053673554211854935,
+              "model_detail_mae": 0.0050040483474731445
+            },
+            "water_proxy": {
+              "pixels": 2461,
+              "identity_mae": 0.010864725336432457,
+              "model_mae": 0.010138731449842453,
+              "edit_rms": 0.004959997721016407,
+              "identity_detail_mae": 0.004577165469527245,
+              "model_detail_mae": 0.004555311519652605
+            },
+            "foreground": {
+              "pixels": 22483,
+              "identity_mae": 0.011946420185267925,
+              "model_mae": 0.010468829423189163,
+              "edit_rms": 0.00800677202641964,
+              "identity_detail_mae": 0.0029558567330241203,
+              "model_detail_mae": 0.002956391777843237
+            },
+            "background": {
+              "pixels": 18477,
+              "identity_mae": 0.00025943233049474657,
+              "model_mae": 0.0003152265271637589,
+              "edit_rms": 0.0014290448743849993,
+              "identity_detail_mae": 0.00010786140046548098,
+              "model_detail_mae": 0.00013762772141490132
+            }
+          },
+          "phase": {
+            "mean": 0.0005005342740332708,
+            "worst_p99": 0.011810685619711953
+          }
+        },
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 949,
+              "identity_mae": 0.04334297776222229,
+              "model_mae": 0.028518768027424812,
+              "edit_rms": 0.03798437863588333,
+              "identity_detail_mae": 0.013284086249768734,
+              "model_detail_mae": 0.014292128384113312
+            },
+            "fabric": {
+              "pixels": 1887,
+              "identity_mae": 0.03919527679681778,
+              "model_mae": 0.028138047084212303,
+              "edit_rms": 0.019474860280752182,
+              "identity_detail_mae": 0.004773066379129887,
+              "model_detail_mae": 0.004941733554005623
+            },
+            "leather": {
+              "pixels": 3037,
+              "identity_mae": 0.05383846163749695,
+              "model_mae": 0.04423188418149948,
+              "edit_rms": 0.01941509172320366,
+              "identity_detail_mae": 0.00687040202319622,
+              "model_detail_mae": 0.007497600745409727
+            },
+            "metal": {
+              "pixels": 724,
+              "identity_mae": 0.029946234077215195,
+              "model_mae": 0.030281685292720795,
+              "edit_rms": 0.005654814187437296,
+              "identity_detail_mae": 0.026577947661280632,
+              "model_detail_mae": 0.026652900502085686
+            },
+            "stone": {
+              "pixels": 30572,
+              "identity_mae": 0.015533842146396637,
+              "model_mae": 0.014736825600266457,
+              "edit_rms": 0.0033093192614614964,
+              "identity_detail_mae": 0.0022945734672248363,
+              "model_detail_mae": 0.002364351414144039
+            },
+            "wood": {
+              "pixels": 2979,
+              "identity_mae": 0.023099176585674286,
+              "model_mae": 0.016723325476050377,
+              "edit_rms": 0.010763989761471748,
+              "identity_detail_mae": 0.002596654463559389,
+              "model_detail_mae": 0.0036266976967453957
+            },
+            "foreground": {
+              "pixels": 40148,
+              "identity_mae": 0.02102210558950901,
+              "model_mae": 0.018351349979639053,
+              "edit_rms": 0.00989737268537283,
+              "identity_detail_mae": 0.003592393361032009,
+              "model_detail_mae": 0.0037900221068412066
+            },
+            "background": {
+              "pixels": 812,
+              "identity_mae": 0.009142894297838211,
+              "model_mae": 0.01147430669516325,
+              "edit_rms": 0.012745021842420101,
+              "identity_detail_mae": 0.0027323614340275526,
+              "model_detail_mae": 0.0028830545488744974
+            }
+          },
+          "phase": {
+            "mean": 0.0006508404767373577,
+            "worst_p99": 0.013982763737440214
+          }
+        }
+      ]
+    },
+    "geometry_guided": {
+      "score": 0.8566621724181299,
+      "sha256": "88659f2586edf5374c30b5e073a3e0bc0c176136ea2a49b54d6f84f0c4534514",
+      "parameters": 5200,
+      "nominal_mac_per_low_pixel": 1380.0,
+      "validation": [
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 1667,
+              "identity_mae": 0.058961957693099976,
+              "model_mae": 0.035890743136405945,
+              "edit_rms": 0.044864315539598465,
+              "identity_detail_mae": 0.007969860918819904,
+              "model_detail_mae": 0.008570713922381401
+            },
+            "fabric": {
+              "pixels": 1233,
+              "identity_mae": 0.03511980175971985,
+              "model_mae": 0.024539023637771606,
+              "edit_rms": 0.019973888993263245,
+              "identity_detail_mae": 0.009849079884588718,
+              "model_detail_mae": 0.00893977377563715
+            },
+            "leather": {
+              "pixels": 2239,
+              "identity_mae": 0.026414992287755013,
+              "model_mae": 0.014901594258844852,
+              "edit_rms": 0.018054412677884102,
+              "identity_detail_mae": 0.007022214587777853,
+              "model_detail_mae": 0.005942326970398426
+            },
+            "metal": {
+              "pixels": 1763,
+              "identity_mae": 0.035704270005226135,
+              "model_mae": 0.025127800181508064,
+              "edit_rms": 0.027730204164981842,
+              "identity_detail_mae": 0.015711050480604172,
+              "model_detail_mae": 0.015858547762036324
+            },
+            "stone": {
+              "pixels": 33959,
+              "identity_mae": 0.022889232262969017,
+              "model_mae": 0.0192266833037138,
+              "edit_rms": 0.017475290223956108,
+              "identity_detail_mae": 0.003412174293771386,
+              "model_detail_mae": 0.004051744472235441
+            },
+            "foreground": {
+              "pixels": 40861,
+              "identity_mae": 0.025476066395640373,
+              "model_mae": 0.0200844407081604,
+              "edit_rms": 0.019974883645772934,
+              "identity_detail_mae": 0.004739876836538315,
+              "model_detail_mae": 0.005184672772884369
+            },
+            "background": {
+              "pixels": 99,
+              "identity_mae": 0.04513229429721832,
+              "model_mae": 0.035149719566106796,
+              "edit_rms": 0.01789446733891964,
+              "identity_detail_mae": 0.011865170672535896,
+              "model_detail_mae": 0.011553163640201092
+            }
+          },
+          "phase": {
+            "mean": 0.0006208586331922561,
+            "worst_p99": 0.01171057254076011
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 725,
+              "identity_mae": 0.03165756165981293,
+              "model_mae": 0.0185716450214386,
+              "edit_rms": 0.02330864407122135,
+              "identity_detail_mae": 0.0038953693583607674,
+              "model_detail_mae": 0.00502536166459322
+            },
+            "metal": {
+              "pixels": 1201,
+              "identity_mae": 0.016534052789211273,
+              "model_mae": 0.014303109608590603,
+              "edit_rms": 0.00763005530461669,
+              "identity_detail_mae": 0.005304732825607061,
+              "model_detail_mae": 0.005324177443981171
+            },
+            "stone": {
+              "pixels": 14466,
+              "identity_mae": 0.011085809208452702,
+              "model_mae": 0.010833190754055977,
+              "edit_rms": 0.0021032984368503094,
+              "identity_detail_mae": 0.001952893566340208,
+              "model_detail_mae": 0.0018997290171682835
+            },
+            "wood": {
+              "pixels": 1502,
+              "identity_mae": 0.017661655321717262,
+              "model_mae": 0.01320822536945343,
+              "edit_rms": 0.011523163877427578,
+              "identity_detail_mae": 0.00786337349563837,
+              "model_detail_mae": 0.008136480115354061
+            },
+            "foliage": {
+              "pixels": 2590,
+              "identity_mae": 0.014555278234183788,
+              "model_mae": 0.01061183214187622,
+              "edit_rms": 0.01239064522087574,
+              "identity_detail_mae": 0.005830524023622274,
+              "model_detail_mae": 0.0055167716927826405
+            },
+            "water_proxy": {
+              "pixels": 3222,
+              "identity_mae": 0.019095340743660927,
+              "model_mae": 0.018147701397538185,
+              "edit_rms": 0.006978108547627926,
+              "identity_detail_mae": 0.009127658791840076,
+              "model_detail_mae": 0.00896452460438013
+            },
+            "foreground": {
+              "pixels": 23706,
+              "identity_mae": 0.013875288888812065,
+              "model_mae": 0.0123660983517766,
+              "edit_rms": 0.007353200111538172,
+              "identity_detail_mae": 0.004124007653445005,
+              "model_detail_mae": 0.004058506339788437
+            },
+            "background": {
+              "pixels": 17254,
+              "identity_mae": 0.000329568370943889,
+              "model_mae": 0.0003836835385300219,
+              "edit_rms": 0.0007532782037742436,
+              "identity_detail_mae": 0.00013345778279472142,
+              "model_detail_mae": 0.0001616043591639027
+            }
+          },
+          "phase": {
+            "mean": 0.0004730135085992515,
+            "worst_p99": 0.008148246631026309
+          }
+        },
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 10132,
+              "identity_mae": 0.022064462304115295,
+              "model_mae": 0.015660665929317474,
+              "edit_rms": 0.016107724979519844,
+              "identity_detail_mae": 0.005855223163962364,
+              "model_detail_mae": 0.006436431314796209
+            },
+            "foreground": {
+              "pixels": 10132,
+              "identity_mae": 0.022064462304115295,
+              "model_mae": 0.015660665929317474,
+              "edit_rms": 0.016107724979519844,
+              "identity_detail_mae": 0.005855223163962364,
+              "model_detail_mae": 0.006436431314796209
+            },
+            "background": {
+              "pixels": 30828,
+              "identity_mae": 0.0002602933091111481,
+              "model_mae": 0.0003101499460171908,
+              "edit_rms": 0.0007569286972284317,
+              "identity_detail_mae": 0.00025383662432432175,
+              "model_detail_mae": 0.00031069049146026373
+            }
+          },
+          "phase": {
+            "mean": 0.00026372040156275034,
+            "worst_p99": 0.0063347500562668455
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 715,
+              "identity_mae": 0.030897807329893112,
+              "model_mae": 0.016669603064656258,
+              "edit_rms": 0.025689007714390755,
+              "identity_detail_mae": 0.003960490692406893,
+              "model_detail_mae": 0.005042468663305044
+            },
+            "metal": {
+              "pixels": 1184,
+              "identity_mae": 0.012556095607578754,
+              "model_mae": 0.01051416341215372,
+              "edit_rms": 0.015785105526447296,
+              "identity_detail_mae": 0.004795020911842585,
+              "model_detail_mae": 0.004709488246589899
+            },
+            "stone": {
+              "pixels": 14122,
+              "identity_mae": 0.012846357189118862,
+              "model_mae": 0.012467369437217712,
+              "edit_rms": 0.0028118768241256475,
+              "identity_detail_mae": 0.002778455847874284,
+              "model_detail_mae": 0.0027177119627594948
+            },
+            "wood": {
+              "pixels": 2091,
+              "identity_mae": 0.03512829542160034,
+              "model_mae": 0.022779524326324463,
+              "edit_rms": 0.02196214161813259,
+              "identity_detail_mae": 0.004762019030749798,
+              "model_detail_mae": 0.005200748797506094
+            },
+            "foliage": {
+              "pixels": 2940,
+              "identity_mae": 0.02119254693388939,
+              "model_mae": 0.015248934738337994,
+              "edit_rms": 0.013879254460334778,
+              "identity_detail_mae": 0.007022733800113201,
+              "model_detail_mae": 0.006852210499346256
+            },
+            "water_proxy": {
+              "pixels": 3128,
+              "identity_mae": 0.012151076458394527,
+              "model_mae": 0.011042483150959015,
+              "edit_rms": 0.004791943356394768,
+              "identity_detail_mae": 0.0047401608899235725,
+              "model_detail_mae": 0.0047132340259850025
+            },
+            "foreground": {
+              "pixels": 24180,
+              "identity_mae": 0.016217639669775963,
+              "model_mae": 0.013541624881327152,
+              "edit_rms": 0.01021937932819128,
+              "identity_detail_mae": 0.004047233611345291,
+              "model_detail_mae": 0.004023342858999968
+            },
+            "background": {
+              "pixels": 16780,
+              "identity_mae": 0.00037034208071418107,
+              "model_mae": 0.000429564795922488,
+              "edit_rms": 0.0015669261338189244,
+              "identity_detail_mae": 0.00013661838602274656,
+              "model_detail_mae": 0.00017273594858124852
+            }
+          },
+          "phase": {
+            "mean": 0.0004894360026810318,
+            "worst_p99": 0.009754591882228863
+          }
+        },
+        {
+          "regions": {
+            "fabric": {
+              "pixels": 782,
+              "identity_mae": 0.027485540136694908,
+              "model_mae": 0.014801912009716034,
+              "edit_rms": 0.024048669263720512,
+              "identity_detail_mae": 0.002744400640949607,
+              "model_detail_mae": 0.0038563506677746773
+            },
+            "metal": {
+              "pixels": 1274,
+              "identity_mae": 0.01668059267103672,
+              "model_mae": 0.014870368875563145,
+              "edit_rms": 0.01375748123973608,
+              "identity_detail_mae": 0.005937720183283091,
+              "model_detail_mae": 0.0061139254830777645
+            },
+            "stone": {
+              "pixels": 13748,
+              "identity_mae": 0.008346145041286945,
+              "model_mae": 0.007822372950613499,
+              "edit_rms": 0.002227005548775196,
+              "identity_detail_mae": 0.0016905278898775578,
+              "model_detail_mae": 0.0016575619811192155
+            },
+            "wood": {
+              "pixels": 1615,
+              "identity_mae": 0.031270891427993774,
+              "model_mae": 0.020494826138019562,
+              "edit_rms": 0.019088992848992348,
+              "identity_detail_mae": 0.0033998156432062387,
+              "model_detail_mae": 0.004002122674137354
+            },
+            "foliage": {
+              "pixels": 2603,
+              "identity_mae": 0.013009306974709034,
+              "model_mae": 0.008584488183259964,
+              "edit_rms": 0.013647440820932388,
+              "identity_detail_mae": 0.0053673554211854935,
+              "model_detail_mae": 0.00525489030405879
+            },
+            "water_proxy": {
+              "pixels": 2461,
+              "identity_mae": 0.010864725336432457,
+              "model_mae": 0.009565457701683044,
+              "edit_rms": 0.0061747306026518345,
+              "identity_detail_mae": 0.004577165469527245,
+              "model_detail_mae": 0.004520331043750048
+            },
+            "foreground": {
+              "pixels": 22483,
+              "identity_mae": 0.011946420185267925,
+              "model_mae": 0.009653829969465733,
+              "edit_rms": 0.009262030012905598,
+              "identity_detail_mae": 0.0029558567330241203,
+              "model_detail_mae": 0.002977339318022132
+            },
+            "background": {
+              "pixels": 18477,
+              "identity_mae": 0.00025943233049474657,
+              "model_mae": 0.00033469757181592286,
+              "edit_rms": 0.0013319830177351832,
+              "identity_detail_mae": 0.00010786140046548098,
+              "model_detail_mae": 0.00016152513853739947
+            }
+          },
+          "phase": {
+            "mean": 0.0004175409150775522,
+            "worst_p99": 0.007821213752031342
+          }
+        },
+        {
+          "regions": {
+            "skin_proxy": {
+              "pixels": 949,
+              "identity_mae": 0.04334297776222229,
+              "model_mae": 0.02488250844180584,
+              "edit_rms": 0.034800466150045395,
+              "identity_detail_mae": 0.013284086249768734,
+              "model_detail_mae": 0.013289707712829113
+            },
+            "fabric": {
+              "pixels": 1887,
+              "identity_mae": 0.03919527679681778,
+              "model_mae": 0.02402074635028839,
+              "edit_rms": 0.029552331194281578,
+              "identity_detail_mae": 0.004773066379129887,
+              "model_detail_mae": 0.005971747916191816
+            },
+            "leather": {
+              "pixels": 3037,
+              "identity_mae": 0.05383846163749695,
+              "model_mae": 0.04275532439351082,
+              "edit_rms": 0.021139483898878098,
+              "identity_detail_mae": 0.00687040202319622,
+              "model_detail_mae": 0.007378588430583477
+            },
+            "metal": {
+              "pixels": 724,
+              "identity_mae": 0.029946234077215195,
+              "model_mae": 0.029740462079644203,
+              "edit_rms": 0.0051591964438557625,
+              "identity_detail_mae": 0.026577947661280632,
+              "model_detail_mae": 0.026611270383000374
+            },
+            "stone": {
+              "pixels": 30572,
+              "identity_mae": 0.015533842146396637,
+              "model_mae": 0.014030384831130505,
+              "edit_rms": 0.0043165492825210094,
+              "identity_detail_mae": 0.0022945734672248363,
+              "model_detail_mae": 0.0024263577070087194
+            },
+            "wood": {
+              "pixels": 2979,
+              "identity_mae": 0.023099176585674286,
+              "model_mae": 0.016385553404688835,
+              "edit_rms": 0.012961277738213539,
+              "identity_detail_mae": 0.002596654463559389,
+              "model_detail_mae": 0.003297743620350957
+            },
+            "foreground": {
+              "pixels": 40148,
+              "identity_mae": 0.02102210558950901,
+              "model_mae": 0.017387421801686287,
+              "edit_rms": 0.011428584344685078,
+              "identity_detail_mae": 0.003592393361032009,
+              "model_detail_mae": 0.0038260698784142733
+            },
+            "background": {
+              "pixels": 812,
+              "identity_mae": 0.009142894297838211,
+              "model_mae": 0.011936483904719353,
+              "edit_rms": 0.008873910643160343,
+              "identity_detail_mae": 0.0027323614340275526,
+              "model_detail_mae": 0.0028180552180856466
+            }
+          },
+          "phase": {
+            "mean": 0.0005225494969636202,
+            "worst_p99": 0.010760491192340866
+          }
+        }
+      ]
+    }
+  },
+  "runtime_approved": false,
+  "target": "Blender light transport, not NVIDIA output",
+  "selected_rgb": "balanced"
+}

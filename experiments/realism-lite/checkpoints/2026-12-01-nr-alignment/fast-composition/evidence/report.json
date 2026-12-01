@@ -1,0 +1,84 @@
+{
+  "sha256": "639ca9b26261cfb9b8f6e24f9f4154f39490c93ef364b81ace1df2ac5088e5ca",
+  "runtime_approved": false,
+  "scenes": {
+    "pond-6101": {
+      "gpu_cpu_max_error": 0.000503242015838623,
+      "external_mask_bit_exact": true,
+      "regions": {
+        "fabric": {
+          "identity": 0.030895458534359932,
+          "model": 0.022093329578638077
+        },
+        "metal": {
+          "identity": 0.012556854635477066,
+          "model": 0.010649885050952435
+        },
+        "stone": {
+          "identity": 0.012847792357206345,
+          "model": 0.012936818413436413
+        },
+        "wood": {
+          "identity": 0.035129208117723465,
+          "model": 0.024513643234968185
+        },
+        "foliage": {
+          "identity": 0.021192044019699097,
+          "model": 0.013679543510079384
+        },
+        "water_proxy": {
+          "identity": 0.012150492519140244,
+          "model": 0.011775979772210121
+        },
+        "foreground": {
+          "identity": 0.016218390315771103,
+          "model": 0.014036852866411209
+        },
+        "background": {
+          "identity": 0.00040028616786003113,
+          "model": 0.00040121853817254305
+        }
+      }
+    },
+    "pond-6102": {
+      "gpu_cpu_max_error": 0.0005009174346923828,
+      "external_mask_bit_exact": true,
+      "regions": {
+        "fabric": {
+          "identity": 0.027485450729727745,
+          "model": 0.024279946461319923
+        },
+        "metal": {
+          "identity": 0.0166795514523983,
+          "model": 0.015250295400619507
+        },
+        "stone": {
+          "identity": 0.008346508257091045,
+          "model": 0.008535444736480713
+        },
+        "wood": {
+          "identity": 0.031272318214178085,
+          "model": 0.022510269656777382
+        },
+        "foliage": {
+          "identity": 0.01300979033112526,
+          "model": 0.007825243286788464
+        },
+        "water_proxy": {
+          "identity": 0.01086422149091959,
+          "model": 0.010607877746224403
+        },
+        "foreground": {
+          "identity": 0.011946682818233967,
+          "model": 0.010612030513584614
+        },
+        "background": {
+          "identity": 0.00031945708906278014,
+          "model": 0.0003790174378082156
+        }
+      }
+    }
+  },
+  "rgb_only": true,
+  "quality_gate": true
+}

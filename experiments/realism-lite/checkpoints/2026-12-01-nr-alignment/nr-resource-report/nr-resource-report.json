@@ -1,0 +1,42 @@
+{
+  "dll_sha256": "2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f",
+  "resource_count": 3,
+  "resources": [
+    {
+      "type": 10,
+      "name": "WEIGHTS_CC_SMALL_FP8",
+      "language": 1033,
+      "bytes": 113893343,
+      "sha256": "f743e8eb320f42bc9bdc992ee2bf51f7bb7c8688ced4ecf5ce6807ec4eef7962"
+    },
+    {
+      "type": 10,
+      "name": "WEIGHTS_HT",
+      "language": 1033,
+      "bytes": 147695410,
+      "sha256": "836f445d06ecd2e59bb9f17b84b91c143396fd76ccda1c9dc7fe81d5edd548f4"
+    },
+    {
+      "type": 16,
+      "name": 1,
+      "language": 1033,
+      "bytes": 1188,
+      "sha256": "b89fb80211edcc1a21acead8d07c54897d9318f70300ee81a56d11189bd302f6"
+    }
+  ],
+  "model_resource_identities": {
+    "WEIGHTS_HT": {
+      "bytes": 147695410,
+      "sha256": "836f445d06ecd2e59bb9f17b84b91c143396fd76ccda1c9dc7fe81d5edd548f4"
+    },
+    "WEIGHTS_CC_SMALL_FP8": {
+      "bytes": 113893343,
+      "sha256": "f743e8eb320f42bc9bdc992ee2bf51f7bb7c8688ced4ecf5ce6807ec4eef7962"
+    }
+  },
+  "resource_reference": "https://github.com/shakhbazian/OptiScaler-RDNA2NR/blob/6f12bd873f684c97d3a799c79148de16e40326f2/tools/model_converter/model_profiles.py",
+  "executed": false,
+  "payloads_exported": false,
+  "model_conversion_performed": false,
+  "runtime_approved": false
+}

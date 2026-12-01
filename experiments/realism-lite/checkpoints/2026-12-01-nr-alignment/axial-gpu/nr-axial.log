@@ -1,0 +1,82 @@
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=0 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=1 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=2 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=3 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=4 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=5 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=6 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=7 width=6
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=0 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=1 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=2 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=3 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=4 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=5 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=6 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=7 width=8
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=0 width=12
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=1 width=12
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=2 width=12
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=3 width=12
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=4 width=12
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=5 width=12
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=6 width=12
+device=llvmpipe (LLVM 20.1.2, 256 bits) type=4
+device_identity=65541:0:104865800:4211006
+nr_axial_dispatched=7 width=12
+nr_axial_parity 6 0 0.0004882216453552246
+nr_axial_parity 6 4 0.0004882216453552246
+nr_axial_parity 6 5 0.00048744678497314453
+nr_axial_parity 8 0 0.0004882216453552246
+nr_axial_parity 8 4 0.00048792362213134766
+nr_axial_parity 8 5 0.00048738718032836914
+nr_axial_parity 12 0 0.0004881620407104492
+nr_axial_parity 12 4 0.0004882216453552246
+nr_axial_parity 12 5 0.00048786401748657227
+nr_axial_gpu_cases=24 all_off_exact=1 flat_exact=1 independent_tone_structure=1

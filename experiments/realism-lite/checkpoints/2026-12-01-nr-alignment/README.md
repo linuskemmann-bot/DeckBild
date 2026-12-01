@@ -1,0 +1,2 @@
+# Independent NR alignment research
+Original vendor resource identity metadata only; no DLL or vendor weights. Three independent pyramid, three residual and three axial models; all failed the complete holdout quality gate. Axial integer-shift consistency is exact in tested interiors and 24 guarded GPU fixture cases passed. No device approval. Full frozen 800p benchmark not included in this checkpoint.
