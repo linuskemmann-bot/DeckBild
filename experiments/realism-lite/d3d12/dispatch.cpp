@@ -28,7 +28,7 @@ using Res=ComPtr<ID3D12Resource>;
 struct Test{
  ComPtr<ID3D12Device> dev;ComPtr<ID3D12CommandQueue> queue;ComPtr<ID3D12CommandAllocator> alloc;
  ComPtr<ID3D12GraphicsCommandList> cmd;ComPtr<ID3D12Fence> fence;ComPtr<ID3D12RootSignature> root;
- ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite,consumer;ComPtr<ID3D12DescriptorHeap> heap;
+ ComPtr<ID3D12PipelineState> area,infer,composite,hdrArea,hdrComposite,consumer,scrgbPresentation;ComPtr<ID3D12DescriptorHeap> heap;
  UINT step=0;UINT64 signal=0;
  Test(){
   ComPtr<IDXGIFactory4> factory;OK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
@@ -46,7 +46,7 @@ struct Test{
   params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;params[2].Constants.Num32BitValues=8;params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
   D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=params;
   ComPtr<ID3DBlob> sig,err;OK(D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));OK(dev->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&root)));
-  area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");composite=pipeline(L"composite.hlsl");hdrArea=pipeline(L"hdr-area.hlsl");hdrComposite=pipeline(L"hdr-composite.hlsl");consumer=pipeline(L"handoff-consumer.hlsl");
+  area=pipeline(L"area.hlsl");infer=pipeline(L"infer.hlsl");composite=pipeline(L"composite.hlsl");hdrArea=pipeline(L"hdr-area.hlsl");hdrComposite=pipeline(L"hdr-composite.hlsl");consumer=pipeline(L"handoff-consumer.hlsl");scrgbPresentation=pipeline(L"scrgb-presentation.hlsl");
   D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=20;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   OK(dev->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=dev->GetDescriptorHandleIncrementSize(hd.Type);
  }
@@ -102,7 +102,7 @@ struct Test{
   for(UINT y=0;y<t.rows;y++)out.write((char*)ptr+t.fp.Offset+UINT64(y)*t.fp.Footprint.RowPitch,t.rowBytes);
   D3D12_RANGE written{0,0};t.buf->Unmap(0,&written);if(!out)throw std::runtime_error("write readback");
  }
- void run(const std::vector<float>& pixels,const std::vector<float>& weights,UINT w,UINT h,UINT lw,UINT lh,UINT on,UINT sdr,float strength,const std::string& prefix,bool hdr=false,float exposure=1){
+ void run(const std::vector<float>& pixels,const std::vector<float>& weights,UINT w,UINT h,UINT lw,UINT lh,UINT on,UINT sdr,float strength,const std::string& prefix,bool hdr=false,float exposure=1,bool scrgb=false){
   auto src=tex(w,h,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
   auto low=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
   auto raw=tex(lw,lh,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
@@ -113,7 +113,7 @@ struct Test{
   realism::InputContract contract{hdr?realism::Encoding::SceneLinear709PreExposed:realism::Encoding::SdrCode,on==1,true,true,true,true,exposure,strength,true,true,true,true,true,true};
   contract.encodingVerified=sdr==1;
   std::unique_ptr<realism::FrameSlot> slot;
-  if(realism::Eligible(contract)&&w<=lw*4&&h<=lh*4){
+  if(!scrgb&&realism::Eligible(contract)&&w<=lw*4&&h<=lh*4){
     auto ps=realism::CreateEmbeddedPipelines(dev.Get());
     if(std::memcmp(weights.data(),realism::embedded::model,1500)!=0)throw std::runtime_error("embedded model mismatch");
     slot=std::make_unique<realism::FrameSlot>(dev.Get(),ps,src.Get(),mask.Get(),w,h,lw,lh);
@@ -155,7 +155,7 @@ struct Test{
   transition(low,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   dispatch(infer.Get(),5,lw,lh,on,sdr);
   transition(raw,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-  dispatch(hdr?hdrComposite.Get():composite.Get(),10,w,h,on,sdr,2,strength,exposure);
+  dispatch(scrgb?scrgbPresentation.Get():(hdr?hdrComposite.Get():composite.Get()),10,w,h,on,sdr,scrgb?3:2,strength,exposure);
     transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(output,orb,false);
   }
   transition(low,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(low,lrb,false);
@@ -297,5 +297,18 @@ int main(int argc,char** argv){try{
     if(h.bad){data[(5*W+5)*4]=std::numeric_limits<float>::quiet_NaN();data[(10*W+14)*4+1]=-1;}
     t.run(data,weights,W,H,5,4,h.on,h.confirmed,h.strength,std::string(argv[2])+"/hdr"+std::to_string(i),true,h.exposure);
  }
- std::cout<<"d3d12_hdr_cases_dispatched=8\n";return 0;
+ std::cout<<"d3d12_hdr_cases_dispatched=8\n";
+ // Independent presentation scRGB cases. No runtime host or HDR display claim.
+ constexpr UINT SW=64,SH=48;std::vector<float> sc(SW*SH*4);
+ for(UINT y=0;y<SH;y++)for(UINT x=0;x<SW;x++){
+   auto* q=&sc[(y*SW+x)*4];
+   if(x<32){q[0]=.375f;q[1]=.625f;q[2]=1.25f;}else{q[0]=2;q[1]=3;q[2]=4;}
+   if(y>=36)q[0]=q[1]=q[2]=16;
+   if(y>=44&&x<8){q[0]=-.25f;q[1]=1;q[2]=2;}
+   if(y>=44&&x>=8&&x<16)q[0]=q[1]=q[2]=0;
+   q[3]=.5f;
+ }
+ for(int i=0;i<5;i++)t.run(sc,weights,SW,SH,SW/4,SH/4,i!=1,i!=2,i==3?0.f:i==4?.35f:1.f,
+   std::string(argv[2])+"/scrgb"+std::to_string(i),true,1.f,true);
+ std::cout<<"scrgb_presentation_cases_dispatched=5\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
