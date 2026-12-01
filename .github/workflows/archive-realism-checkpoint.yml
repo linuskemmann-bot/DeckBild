@@ -1,0 +1,80 @@
+name: Archive verified Realism research checkpoint (non-installable)
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/archive-realism-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify and preserve exact CI archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir archive
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46690122890" | jq -e '.head_sha=="04cc51a45ad8790f12d992e94db6b76f8b9fab08" and .conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46690122890/artifacts" | jq -e '.artifacts[] | select(.id==15509703937 and .expired==false and .digest=="sha256:f05c0e771b21569c16410d733088696a19c0b92dd0529a2b9fc271a9dc0ee90a")'
+          cat > archive/PINNED-ARTIFACTS.tsv <<'EOF'
+          15509703937 f05c0e771b21569c16410d733088696a19c0b92dd0529a2b9fc271a9dc0ee90a verified-proxy-candidate
+          15495050844 af91755cfb786c70ba5a6e5d7df4c02eee434c292e13300c5c9cba4043905306 sdr-candidate
+          15494866960 0cb81c94479c5e71a239814783aded292a5465fa5f00bb05577d845c1e6a64c3 sdr-scenes
+          15500130470 40e34abd6ed9cd66ab24261a18d9031c54b8c20dc487a87a6483898fd2821bd3 hdr-candidate
+          15501196551 4a9dab33c4203c8f1165973c0080c3737ce615972ae1d4cced1534e8b96463f5 hdr-scrgb-quality
+          15500661762 4218f8a90bfbdab1253b17c46f7f6d4dd46830cbbcf4780115bf8ab7fa7bb7f7 hdr-pq-quality
+          EOF
+          while read -r id sha name; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" | jq -e --arg sha "sha256:$sha" '.expired==false and .digest==$sha and .size_in_bytes<2000000000'
+            file="archive/research-$name-$id.zip"
+            curl --fail --location --retry 5 --retry-all-errors --retry-delay 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" -o "$file"
+            echo "$sha  $file" | sha256sum -c
+            python -m zipfile -t "$file"
+          done < archive/PINNED-ARTIFACTS.tsv
+          python - <<'PY'
+          import zipfile,json,pathlib
+          p=next(pathlib.Path("archive").glob("research-verified-proxy-candidate-*.zip"))
+          with zipfile.ZipFile(p) as z:
+              m=[n for n in z.namelist() if n=="candidate.json" or n.endswith("/candidate.json")]
+              assert len(m)==1
+              d=json.loads(z.read(m[0]))
+              assert d["lab_metadata_candidate"]["runtime_approved"] is False
+              assert d["dual_model_candidate"]["default_enabled"] is False
+              assert d["dual_model_candidate"]["hdr_model_sha256"]=="fd70aa9af297b8ed9016585f40f2b74d02aa4698350327a9a21a74740f41782f"
+              pathlib.Path("archive/REVIEW-MANIFEST.json").write_bytes(z.read(m[0]))
+          PY
+          (cd archive && sha256sum *.zip PINNED-ARTIFACTS.tsv REVIEW-MANIFEST.json > SHA256SUMS)
+      - name: Archive as research prerelease only, never updater latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=archive-realism-2026-12-01
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "Archive already exists; refuse overwrite"; exit 1; }
+          before=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          gh release create "$tag" archive/* --repo "$GITHUB_REPOSITORY" --target 06f45d28358664b31051a0b64afe63a1b74bfdff --prerelease --latest=false --title "Research archive: Realism checkpoint 2026-12-01 (NOT INSTALLABLE)" --notes "Exact CI artifact and pinned original synthetic training/quality inputs. WARP-only validation. NOT a Decky plugin, NOT a runtime approval, NOT for installation. No game data or proprietary NVIDIA weights. Preserves source and evidence; no stable update."
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > release.json
+          python - <<'PY'
+          import json,hashlib,pathlib
+          r=json.load(open("release.json"))
+          assert r["prerelease"] is True and not r["draft"]
+          files={p.name:p for p in pathlib.Path("archive").iterdir()}
+          assets={a["name"]:a for a in r["assets"]}
+          assert set(files)==set(assets)
+          for name,p in files.items():
+              h=hashlib.sha256()
+              with p.open("rb") as f:
+                  for block in iter(lambda:f.read(1024*1024),b""):h.update(block)
+              a=assets[name]
+              assert a["state"]=="uploaded" and a["size"]==p.stat().st_size and a["digest"]=="sha256:"+h.hexdigest(), name
+          print("durable_archive_verified=1 exact_assets=",len(files))
+          PY
+          after=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          test "$before" = "$after"
+          echo "latest_unchanged=$after"
