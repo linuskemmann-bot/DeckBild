@@ -4,7 +4,7 @@ ID=re.compile(r"realism-0\.9\.5-[0-9a-f]{12}\Z")
 FLAGS=("DECKBILD_REALISM_INSPECT","DECKBILD_REALISM_PREVIEW_SDR","DECKBILD_REALISM_SHADOW_SDR","DECKBILD_REALISM_KERNEL_CHECK")
 NATIVE_FLAGS=("DECKBILD_REALISM_NATIVE_PROBE","DECKBILD_REALISM_NATIVE_PREVIEW_SDR")
 NATIVE_AUTO_FLAGS=("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR",)
-FG_DIAGNOSTIC_FLAGS=("DECKBILD_REALISM_FG_INSPECT",)
+FG_DIAGNOSTIC_FLAGS=("DECKBILD_REALISM_FG_INSPECT","DECKBILD_REALISM_GPU_TIMING")
 def _select(entries,app_id,fg,requested=None,*,confirmed=False,color_permitted=False,external_fg_off=False,hud_accepted=False,approved_id=None):
     if requested is None:
         normal=[e for e in entries if not str(e.id).startswith(("realism-","telemetry-"))]

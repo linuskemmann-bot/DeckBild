@@ -49,6 +49,14 @@ static void write(const char* path,const Image& img){
  std::ofstream out(path,std::ios::binary);out.write(reinterpret_cast<const char*>(img.data()),img.size());if(!out)throw std::runtime_error("write");
 }
 int main(){try{
+ realism::GpuTimingStats stats;
+ if(!stats.Add(1,1.0)||stats.Add(1,9.0)||!stats.Add(2,3.0)||
+    stats.count!=2||stats.mean!=2.0||stats.minimum!=1.0||stats.maximum!=3.0||stats.Add(3,-1.0))
+     throw std::runtime_error("GPU timing statistics");
+ stats.ClearWindow();
+ if(stats.count||stats.Add(2,1.0)||!stats.Add(3,4.0)||stats.mean!=4.0)
+     throw std::runtime_error("GPU timing window");
+ std::cout<<"gpu_timing_statistics_verified=1\n";
  HINSTANCE module=GetModuleHandleW(nullptr);WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=module;wc.lpszClassName=L"RealismNativeTest";
  if(!RegisterClassW(&wc))throw std::runtime_error("RegisterClassW");
  HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"DeckBild native preview test",WS_OVERLAPPEDWINDOW,0,0,320,240,nullptr,nullptr,module,nullptr);
@@ -83,7 +91,7 @@ int main(){try{
  auto original=fixture();write("build/native-swapchain-original.rgba8",original);
  std::unique_ptr<realism::PresentationQueue> preview;
  Image previousOn;
- realism::NativeOutput native;
+ realism::NativeOutput native(true);
  unsigned corrected=0;
  const UINT modes[]={0,1,2,0,2,1};
  for(UINT mode:modes){
@@ -180,6 +188,12 @@ int main(){try{
     UINT x=UINT(p/4)%W,y=UINT(p/4)/W;
     if((x==59||x==60||x==67||x==68||y>=84)&&std::memcmp(actual.data()+p,original.data()+p,4)!=0)
       throw std::runtime_error("high contrast edge changed");
+  }
+  if(stockMode){
+    UINT64 nativeSerial=0;double nativeMs=0;
+    if(preview->TimingAvailable()&&(!native.LastGpuTime(nativeSerial,nativeMs)||nativeSerial!=1||
+       !std::isfinite(nativeMs)||nativeMs<0))throw std::runtime_error("native GPU timestamp missing");
+    if(native.LastGpuTime(nativeSerial,nativeMs))std::cout<<"native_gpu_timestamp_ms="<<nativeMs<<" software_warp=1\n";
   }
   if(stockMode)std::cout<<"stock_native_output_matches_shared_controller=1\n";
   if(mode==2){

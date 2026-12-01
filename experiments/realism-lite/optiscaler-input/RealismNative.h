@@ -10,6 +10,7 @@
 #include <atomic>
 #include <new>
 #include <mutex>
+#include <cstdio>
 #include "realism-kernel/native-output.h"
 namespace RealismNative {
 inline bool active=false;
@@ -37,7 +38,8 @@ inline bool OutputRequested() noexcept {
                      ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR"));
 }
 inline std::recursive_mutex& Gate(){static auto* lock=new std::recursive_mutex;return *lock;}
-inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput;return *output;}
+inline bool MeasureGpu() noexcept {static const bool enabled=ExactFlag("DECKBILD_REALISM_GPU_TIMING");return enabled;}
+inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu());return *output;}
 inline bool BeforeTransition(IDXGISwapChain* sc) noexcept {
     return !OutputRequested()||Output().Transition(sc);
 }
@@ -49,6 +51,21 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
     static bool logged=false;
     const auto result=AutoColorRequested()?Output().PresentAuto(sc,queue.Get(),flags,true,originalOwner):
         Output().Present(sc,queue.Get(),flags,true,originalOwner);
+    if(MeasureGpu()){
+        static realism::GpuTimingStats stats;
+        static ULONGLONG lastReport=0;
+        UINT64 serial=0;double ms=0;
+        if(Output().LastGpuTime(serial,ms)&&stats.Add(serial,ms)){
+            const auto now=GetTickCount64();
+            if(now-lastReport>=5000){
+                char msg[256]{};
+                snprintf(msg,sizeof(msg),"native_gpu_timing samples=%llu mean_ms=%.4f min_ms=%.4f max_ms=%.4f correction_only=1",
+                    static_cast<unsigned long long>(stats.count),stats.mean,stats.minimum,stats.maximum);
+                try{log(msg);}catch(...){}
+                stats.ClearWindow();lastReport=now;
+            }
+        }
+    }
     if(!logged&&result!=realism::PresentationResult::Bypass){
         logged=true;
         try{log(result==realism::PresentationResult::Submitted?"native_preview=submitted color_only=1":"native_preview=stopped");}catch(...){}

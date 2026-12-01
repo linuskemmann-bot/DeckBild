@@ -11,7 +11,14 @@ class NativeOutput {
     ID3D12CommandQueue* queue_=nullptr;
     bool sdr_=false,scrgb_=false,pq_=false,stopped_=false;
     std::unique_ptr<PresentationQueue> output_;
+    bool measureGpu_=false;
+    UINT64 timingSerial_=0;
+    double timingMs_=0;
 public:
+    explicit NativeOutput(bool measureGpu=false):measureGpu_(measureGpu){}
+    bool LastGpuTime(UINT64& serial,double& ms)const noexcept {
+        if(!timingSerial_)return false;serial=timingSerial_;ms=timingMs_;return true;
+    }
     void Color(IDXGISwapChain* sc,DXGI_COLOR_SPACE_TYPE color,HRESULT hr) noexcept {
         if(!sc||FAILED(hr))return;
         if(owner_&&owner_!=sc)return;
@@ -25,6 +32,7 @@ public:
     bool Retire() noexcept {
         if(!output_)return true;
         if(!output_->Retire())return false;
+        output_->LastGpuTime(timingSerial_,timingMs_);
         if(stopped_)output_.reset();
         return true;
     }
@@ -76,7 +84,7 @@ public:
         if(!sameDevice)return PresentationResult::Bypass;
         try {
             if(!output_){
-                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized);
+                output_=std::make_unique<PresentationQueue>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_);
                 owner_=sc;queue_=queue;
             }
             // Native host has no FG hooks. The caller separately attests

@@ -7,6 +7,7 @@
 #include "realism-kernel/shadow-job.h"
 #include "realism-kernel/presentation-queue.h"
 #include <mutex>
+#include <cstdio>
 #include <NVNGX_Parameter.h>
 #include <d3d11.h>
 #include <dxgi1_4.h>
@@ -28,7 +29,7 @@ void CheckKernel(ID3D12Device* device,Log log) noexcept {
     if(kernelAttempted.exchange(true))return;
     try {
         auto prepared=realism::CreateEmbeddedPipelines(device);
-        log("kernel=initialized shaders=6 weights=375 status=diagnostic_only");
+        log("kernel=initialized shaders=9 weights=375 status=diagnostic_only");
     } catch(...) {
         try{log("kernel=initialization_failed status=bypass");}catch(...){}
     }
@@ -40,6 +41,10 @@ inline bool PreviewOptIn() noexcept {
     char f[8]={};
     return RealismInput::Enabled()&&GetEnvironmentVariableA("DECKBILD_REALISM_PREVIEW_SDR",f,8)==1&&f[0]=='1';
 }
+inline bool MeasureGpu() noexcept {
+    static const bool enabled=[](){char f[8]{};return GetEnvironmentVariableA("DECKBILD_REALISM_GPU_TIMING",f,8)==1&&f[0]=='1';}();
+    return enabled;
+}
 struct PreviewState {
     std::mutex lock;
     bool stopped=false;
@@ -48,6 +53,8 @@ struct PreviewState {
     IDXGISwapChain* colorOwner=nullptr;
     bool sdrConfirmed=false;
     unsigned submitted=0,busy=0;
+    realism::GpuTimingStats timing;
+    ULONGLONG lastTimingReport=0;
     std::unique_ptr<PreviewOutputController> output;
 };
 inline PreviewState& Preview(){static auto* state=new PreviewState;return *state;}
@@ -98,7 +105,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
     if(!realism::ShadowRecord::Supported(buffer->GetDesc()))return;
     try{
         if(!p.output){
-            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc());
+            p.output=std::make_unique<PreviewOutputController>(queue,buffer->GetDesc(),false,false,MeasureGpu());
             p.owner=sc;p.queue=queue;
         }
         // DXGI requires PRESENT at this actual ordinary Present boundary.
@@ -107,6 +114,19 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
         // to color-only HUD changes and no external FG. No scene claims.
         realism::PresentationPermit permit{true,true,true,true,true,true,true,1.f};
         auto result=p.output->Submit(buffer.Get(),permit);
+        if(MeasureGpu()){
+            UINT64 serial=0;double ms=0;
+            if(p.output->LastGpuTime(serial,ms)&&p.timing.Add(serial,ms)){
+                const auto now=GetTickCount64();
+                if(now-p.lastTimingReport>=5000){
+                    char msg[256]{};
+                    snprintf(msg,sizeof(msg),"preview_gpu_timing samples=%llu mean_ms=%.4f min_ms=%.4f max_ms=%.4f correction_only=1",
+                        static_cast<unsigned long long>(p.timing.count),p.timing.mean,p.timing.minimum,p.timing.maximum);
+                    try{log(msg);}catch(...){}
+                    p.timing.ClearWindow();p.lastTimingReport=now;
+                }
+            }
+        }
         if(result==realism::PresentationResult::Submitted){
             ++p.submitted;
             if(p.submitted==1)log("preview=submitted color_only=1 strength=1 SDR=1");

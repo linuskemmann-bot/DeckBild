@@ -14,6 +14,21 @@ struct PresentationPermit {
     float strength=0;
     bool scrgbCodeVerified=false,pqCodeVerified=false;
 };
+// Accumulate completed, unique timestamp samples. A reporting window contains
+// only observed correction work, never fabricated frame pacing or FPS.
+struct GpuTimingStats {
+    UINT64 lastSerial=0,count=0;
+    double mean=0,minimum=0,maximum=0;
+    bool Add(UINT64 serial,double ms) noexcept {
+        if(!serial||serial<=lastSerial||!std::isfinite(ms)||ms<0)return false;
+        lastSerial=serial;++count;
+        if(count==1)minimum=maximum=ms;
+        else {if(ms<minimum)minimum=ms;if(ms>maximum)maximum=ms;}
+        mean+=(ms-mean)/double(count);
+        return true;
+    }
+    void ClearWindow() noexcept {count=0;mean=minimum=maximum=0;}
+};
 class PresentationQueue {
     ComPtr<ID3D12Device> device_;
     ComPtr<ID3D12CommandQueue> queue_;
