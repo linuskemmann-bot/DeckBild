@@ -4,6 +4,7 @@ on:
     branches: [experimental/realism-lite]
     paths:
       - .github/workflows/realism-axial-candidate.yml
+      - experiments/realism-lite/d3d12/candidate-verify.py
   workflow_dispatch:
 permissions:
   contents: read
