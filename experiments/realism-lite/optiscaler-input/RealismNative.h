@@ -12,6 +12,7 @@
 #include <mutex>
 #include <cstdio>
 #include "realism-kernel/native-output.h"
+#include "realism-kernel/startup-guard.h"
 namespace RealismNative {
 inline bool active=false;
 inline bool nativeQueueChanged=false;
@@ -31,7 +32,7 @@ inline Stage RequestedStage() noexcept {
     const DWORD len=GetModuleFileNameW(nullptr,exe,32768);
     if(!len||len>=32768)return Stage::Proxy;
     const wchar_t* name=exe;
-    for(DWORD j=0;j<len;j++)if(exe[j]==L'\\\\'||exe[j]==L'/')name=exe+j+1;
+    for(DWORD j=0;j<len;j++)if(exe[j]==L'\\'||exe[j]==L'/')name=exe+j+1;
     if(lstrcmpiW(name,L"witcher3.exe")!=0)return Stage::Proxy;
     char stage[16]{};
     const DWORD size=GetEnvironmentVariableA("DECKBILD_REALISM_NATIVE_STAGE",stage,16);
@@ -70,12 +71,20 @@ inline bool OutputRequested() noexcept {
                      ExactFlag("DECKBILD_REALISM_NATIVE_PREVIEW_AUTO_COLOR"));
 }
 inline std::recursive_mutex& Gate(){static auto* lock=new std::recursive_mutex;return *lock;}
-inline bool MeasureGpu() noexcept {static const bool enabled=ExactFlag("DECKBILD_REALISM_GPU_TIMING");return enabled;}
-inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu(),AxialRequested(),DualRequested());return *output;}
+inline bool MeasureGpu() noexcept {static const bool enabled=ExactFlag("DECKBILD_REALISM_GPU_TIMING")||NativeStage()==Stage::Effect;return enabled;}
+inline realism::NativeOutput& Output(){static auto* output=new realism::NativeOutput(MeasureGpu(),AxialRequested(),DualRequested(),true);return *output;}
+inline realism::StartupGuard& Warmup(){static auto* state=new realism::StartupGuard;return *state;}
+inline void AfterPresent(IDXGISwapChain* sc,IUnknown* queue,UINT flags,HRESULT hr) noexcept {
+    if(!OutputRequested()||(flags&~DXGI_PRESENT_ALLOW_TEARING)!=0)return;
+    Warmup().Presented(sc,queue,hr==S_OK,true);
+    if(FAILED(hr)){Warmup().Stop();Output().Transition(sc,0);}
+}
 inline bool BeforeTransition(IDXGISwapChain* sc) noexcept {
+    if(OutputRequested())Warmup().Reset(sc);
     return !OutputRequested()||Output().Transition(sc);
 }
 inline bool BeforeResize(IDXGISwapChain* sc,bool sameQueue) noexcept {
+    if(OutputRequested())Warmup().Reset(sc);
     return !OutputRequested()||Output().BeginResize(sc,sameQueue&&!nativeQueueChanged);
 }
 inline void AfterResize(IDXGISwapChain* sc,HRESULT result) noexcept {
@@ -84,6 +93,16 @@ inline void AfterResize(IDXGISwapChain* sc,HRESULT result) noexcept {
 template<class Log>
 void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT flags,Log log) noexcept {
     if(!OutputRequested()||nativeQueueChanged||!originalOwner||!creationQueue)return;
+    Output().Retire();
+    UINT64 completed=0;double correctionMs=0;
+    if(Output().LastGpuTime(completed,correctionMs)){
+        const bool wasStopped=Warmup().Stopped();Warmup().Sample(completed,correctionMs);
+        if(!wasStopped&&Warmup().Stopped()){
+            Output().Transition(sc,0);
+            try{log("native_preview=stopped reason=gpu_budget");}catch(...){}
+        }
+    }
+    if(!Warmup().Ready(sc,creationQueue))return;
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
     if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue))))return;
     static bool logged=false;

@@ -195,6 +195,7 @@ public:
     PresentationRing(const PresentationRing&)=delete;
     PresentationRing& operator=(const PresentationRing&)=delete;
     unsigned SlotCount()const noexcept{return count_;}
+    bool TimingAvailable()const noexcept{for(unsigned i=0;i<count_;i++)if(!slots_[i].output->TimingAvailable())return false;return true;}
     bool Retire() noexcept{
         bool idle=true;
         for(unsigned i=0;i<count_;i++){

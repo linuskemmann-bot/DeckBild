@@ -11,13 +11,13 @@ class NativeOutput {
     ID3D12CommandQueue* queue_=nullptr;
     bool sdr_=false,scrgb_=false,pq_=false,stopped_=false;
     std::unique_ptr<PresentationRing> output_;
-    bool measureGpu_=false,axialCandidate_=false,dualCandidate_=false;
+    bool measureGpu_=false,axialCandidate_=false,dualCandidate_=false,requireTiming_=false;
     IDXGISwapChain* resizeOwner_=nullptr;
     bool outputFault_=false;
     UINT64 timingSerial_=0,timingBase_=0;
     double timingMs_=0;
 public:
-    explicit NativeOutput(bool measureGpu=false,bool axialCandidate=false,bool dualCandidate=false):measureGpu_(measureGpu),axialCandidate_(axialCandidate),dualCandidate_(dualCandidate){}
+    explicit NativeOutput(bool measureGpu=false,bool axialCandidate=false,bool dualCandidate=false,bool requireTiming=false):measureGpu_(measureGpu),axialCandidate_(axialCandidate),dualCandidate_(dualCandidate),requireTiming_(requireTiming){}
     bool LastGpuTime(UINT64& serial,double& ms)const noexcept {
         if(!timingSerial_)return false;serial=timingSerial_;ms=timingMs_;return true;
     }
@@ -114,6 +114,7 @@ public:
         try {
             if(!output_){
                 output_=std::make_unique<PresentationRing>(queue,bb->GetDesc(),hdrScRGBAuthorized,hdrPQAuthorized,measureGpu_,axialCandidate_||model==OutputModel::AxialSDR,false,model==OutputModel::DirectHDR,dualCandidate_);
+                if(requireTiming_&&!output_->TimingAvailable()){output_.reset();stopped_=true;return PresentationResult::Bypass;}
                 owner_=sc;queue_=queue;
             }
             // Native host has no FG hooks. The caller separately attests

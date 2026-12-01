@@ -200,7 +200,9 @@ def instrument_native_present(src):
         RealismNative::Observe(_real, _device, Flags, [](UINT64 w, UINT h, UINT fmt) {
             LOG_INFO("DeckBild Realism native probe: verified direct queue; buffer={}x{} format={} metadata_only=1", w, h, fmt);
         });
-        return _real ? _real->Present(SyncInterval, Flags) : DXGI_ERROR_DEVICE_REMOVED;
+        auto hr=_real ? _real->Present(SyncInterval, Flags) : DXGI_ERROR_DEVICE_REMOVED;
+        RealismNative::AfterPresent(_real,_device,Flags,hr);
+        return hr;
     }'''),
       ('WrappedIDXGISwapChain4::Present1(', '''    if (RealismNative::Active()) {
         std::scoped_lock lock(RealismNative::Gate());
@@ -341,7 +343,7 @@ if __name__=='__main__':
     kernel=src.parent/'realism-kernel'
     if kernel.exists():raise SystemExit('kernel already exists')
     source=pathlib.Path(__file__).resolve().parent.parent/'d3d12'
-    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h','native-output.h','model-route.h')}
+    kernel_files={name:(source/name).read_bytes() for name in ('scene-contract.h','frame-runtime.h','pipeline-factory.h','shadow-record.h','shadow-job.h','presentation-queue.h','native-output.h','model-route.h','startup-guard.h')}
     kernel_files['embedded-kernel.h']=(source/'build/embedded-kernel.h').read_bytes()
     axial=source/'build/embedded-axial-candidate.h'
     if axial.is_file():kernel_files[axial.name]=axial.read_bytes()
