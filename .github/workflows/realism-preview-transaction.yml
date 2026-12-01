@@ -1,0 +1,36 @@
+name: Realism preview transaction validation
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-preview-transaction.yml','experiments/realism-lite/optiscaler-input/test_packaged_apply.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: deckbild-realism-preview-ci
+          run-id: 46614813830
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify exact candidate archive and upstream support files
+        run: |
+          echo 'c8e7d4347dbbe6d442708f975c04d2d2cb8f68d6e239937c73e3f82da95374c2  candidate/DeckBild-0.3.62-realism-preview-CI.zip' | sha256sum -c
+          (cd candidate && sha256sum -c SHA256SUMS)
+          unzip -q candidate/DeckBild-0.3.62-realism-preview-CI.zip -d /tmp/preview
+          curl -fL --retry 2 -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
+          7z x /tmp/upstream.7z -o/tmp/stable
+      - name: Exercise packaged backend and real patcher on disposable game
+        run: |
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/preview/DeckBild "$(dirname "${libs[0]}")"
