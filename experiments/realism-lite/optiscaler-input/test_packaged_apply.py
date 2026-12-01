@@ -16,6 +16,9 @@ from deckyscaler.application.patcher import Patcher
 from realism_profile_policy import FLAGS
 NATIVE_TEST="--native" in sys.argv[3:]
 AUTO_TEST="--auto-color" in sys.argv[3:]
+AXIAL_TEST="--axial" in sys.argv[3:]
+AXIAL_FLAG="DECKBILD_REALISM_AXIAL_SDR="
+assert not (AXIAL_TEST and AUTO_TEST)
 import shutil
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def check(condition,msg):
@@ -73,14 +76,21 @@ def fixture(tmp):
         for kwargs in ({},{"confirmed":True,"sdr":True,"external_fg_off":False,"hud_accepted":True}):
             denied=await h.realism_apply("292030","auto","off",original,**kwargs)
             check("error" in denied and not state_file.exists(),"unconfirmed apply allowed")
+        if AXIAL_TEST:
+            check(not hasattr(main.Plugin,"realism_auto_apply"),"unexpected HDR RPC")
+            denied=await h.realism_apply("292030","auto","off",AXIAL_FLAG+"1 "+original,True,True,True,True)
+            check("error" in denied and not state_file.exists(),"conflicting axial launch accepted")
+            denied=await h.realism_apply("292030","auto","off",original,True,False,True,True)
+            check("error" in denied and not state_file.exists(),"unconfirmed SDR accepted")
         normal=await h.apply("292030","auto","off",original)
         check(normal.get("files_ready") is True and normal["opti_version"]==stable.id,repr(normal))
-        check(not any(k+"=" in normal["launch"] for k in FLAGS),"normal leaked flags")
+        check(not any(k+"=" in normal["launch"] for k in FLAGS) and AXIAL_FLAG not in normal["launch"],"normal leaked flags")
         normal["phase"]="done";state_file.write_text(json.dumps(normal))
         on=await h.realism_apply("292030","auto","off",normal["launch"],True,True,True,True)
         check(on.get("files_ready") is True and on["opti_version"]==ID,repr(on))
         check(on["original"]==original and on["launch"].count("DECKBILD_REALISM_PREVIEW_SDR=1")==1,"launch contract")
         check(sha((target/"dxgi.dll").resolve())==DLL_SHA,"wrong test proxy")
+        if AXIAL_TEST:check(on["launch"].count(AXIAL_FLAG+"1")==1,"managed axial flag")
         on["phase"]="done";state_file.write_text(json.dumps(on))
         off=await h.apply("292030","auto","off",on["launch"])
         check(off.get("files_ready") is True and off["opti_version"]==stable.id,repr(off))
@@ -96,6 +106,7 @@ def fixture(tmp):
             check(native["opti_version"]==ID and sha((target/"dxgi.dll").resolve())==DLL_SHA,"native proxy pin")
             check(all(native["launch"].count(k+"=1")==1 for k in NATIVE_FLAGS),"native flags")
             check(not any(k+"=" in native["launch"] for k in FLAGS),"mixed route")
+            if AXIAL_TEST:check(native["launch"].count(AXIAL_FLAG+"1")==1,"native axial flag")
             check("SteamDeck=" not in native["launch"] and "PROTON_FSR4_UPGRADE" not in native["launch"],"stock spoof")
             native["phase"]="done";state_file.write_text(json.dumps(native))
             off=await h.apply("292030","auto","off",native["launch"])
@@ -126,6 +137,7 @@ def fixture(tmp):
             check({p.name:p.read_bytes() for p in target.iterdir() if p.is_file()}==original_files,"native reset left game files")
             check(set(p.name for p in target.iterdir())==set(original_files),"native reset left paths")
             print("actual_native_stock_reset=passed")
+            if AXIAL_TEST:print("actual_axial_managed_native_rollback=passed SDR_only=1")
             return
         result=patcher.unpatch_directory(target)
         check(result.get("status")=="success",repr(result))

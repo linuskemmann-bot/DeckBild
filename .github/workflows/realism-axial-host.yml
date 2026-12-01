@@ -158,7 +158,7 @@ jobs:
           from pathlib import Path
           import build_preview_package as b
           from instrument_native_profile import instrument_native
-          from instrument_auto_color import instrument_auto
+          from instrument_axial_profile import instrument_axial
           candidate=Path("candidate")
           b.MANIFEST_SHA=os.environ["MANIFEST_SHA"]
           b.HOST_COMMIT=os.environ["EXPERIMENT_COMMIT"]
@@ -167,10 +167,10 @@ jobs:
           out=Path("/tmp/native-preview")
           b.build(Path("/tmp/current.zip"),candidate,Path("/tmp/realism-current"),out)
           main=out/"DeckBild/main.py"
-          main.write_text(instrument_auto(instrument_native(main.read_text(encoding="utf-8"))),encoding="utf-8")
+          main.write_text(instrument_axial(instrument_native(main.read_text(encoding="utf-8"))),encoding="utf-8")
           # This candidate exists only in the temporary CI directory, never in the release archive.
           pin=out/"DeckBild/py_modules/realism_pin.py"
-          pin.write_text(pin.read_text(encoding="utf-8")+"AUTO_COLOR_CI=True\n",encoding="utf-8")
+          pin.write_text(pin.read_text(encoding="utf-8")+"AXIAL_SDR_CI=True\n",encoding="utf-8")
           import zipfile
           from native_menu import frontend, fixture
           with zipfile.ZipFile("/tmp/current.zip") as original:
@@ -182,4 +182,4 @@ jobs:
           node experiments/realism-lite/optiscaler-input/test_native_menu.cjs /tmp/native-preview/native-menu.cjs
           mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
           test "${#libs[@]}" = 1
-          python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/native-preview/DeckBild "$(dirname "${libs[0]}")" --native --auto-color
+          python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/native-preview/DeckBild "$(dirname "${libs[0]}")" --native --axial
