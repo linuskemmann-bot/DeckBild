@@ -1,0 +1,37 @@
+name: Realism two-resolution student development
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - 'experiments/realism-lite/teacher/multiscale-context-student.py'
+      - '.github/workflows/realism-multiscale-student.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pillow==11.3.0
+      - name: Restore persistent pinned development scenes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python experiments/realism-lite/architecture/restore-pinned-artifact.py 15494866960 "$RUNNER_TEMP/sdr-scenes.zip"
+      - name: Train and compare local and two-resolution candidates
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python experiments/realism-lite/teacher/multiscale-context-student.py "$RUNNER_TEMP/sdr-scenes.zip" multiscale-results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: realism-two-resolution-development
+          path: multiscale-results/
+          if-no-files-found: error
+          retention-days: 30
