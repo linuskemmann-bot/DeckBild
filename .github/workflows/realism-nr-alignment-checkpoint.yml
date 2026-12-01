@@ -1,0 +1,61 @@
+name: Realism NR alignment research checkpoint
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-nr-alignment-checkpoint.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/evidence
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/evidence/$1.zip"; echo "$3  /tmp/evidence/$1.zip" | sha256sum -c; }
+          fetch nr-resource-report 15544910983 a018882d54754d8bfe7ccfd3698ca6e460514a0003c909a2a067a2dae0b5f82e
+          fetch pyramid-models 15542897602 b07339b70be4680ada69d167bd41bc9a701ae32bdb61941788287f3512fb4e06
+          fetch pyramid-holdout 15544932140 d81b3ff1e6f9548b8dea83e591377b88a2eccbd7c014da7dd862c6716610c0ca
+          fetch residual-models 15543558156 3020a55f3c43638951d701e007cff253a95e713cabd2a19987e89d97fcff86be
+          fetch residual-holdout 15545362277 b70e1fc57dc8f02b5696e63c47df9de98c7988ebfcdbd32af9b0befce37b8207
+          fetch axial-models 15544802866 7ff43ceb3787e485f7d88c6f77a355c939eb791737a451e2c24b8f3a0530f523
+          fetch axial-holdout 15545049734 8aaa1812b02ae7608962c8195cf4a406296effa8fc9a02d71bc25448a1a58a14
+          fetch axial-gpu 15544188996 a89b6f70867f178e25bee1b836f7fb79b2b9751232ed7520eff0573f1ccb3b86
+          fetch fast-composition 15545690224 8f89e638eab24b6f2feca31785fc01624e86b5234f5cddb620cce7d3ca13d574
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-01-nr-alignment')
+          p.mkdir(parents=True,exist_ok=False)
+          records={}
+          for zpath in sorted(pathlib.Path('/tmp/evidence').glob('*.zip')):
+              folder=p/zpath.stem;folder.mkdir()
+              with zipfile.ZipFile(zpath) as z:
+                  for name in z.namelist():
+                      if not name.endswith(('.json','.png','.log','.spv')) or name.endswith('/'):continue
+                      rel=pathlib.PurePosixPath(name)
+                      assert not rel.is_absolute() and '..' not in rel.parts
+                      target=folder.joinpath(*rel.parts);target.parent.mkdir(parents=True,exist_ok=True)
+                      data=z.read(name);target.write_bytes(data)
+                      records[str(target.relative_to(p))]=hashlib.sha256(data).hexdigest()
+          (p/'SHA256SUMS.json').write_text(json.dumps(records,indent=2,sort_keys=True)+'\n')
+          (p/'README.md').write_text('# Independent NR alignment research\nOriginal vendor resource identity metadata only; no DLL or vendor weights. Three independent pyramid, three residual and three axial models; all failed the complete holdout quality gate. Axial integer-shift consistency is exact in tested interiors and 24 guarded GPU fixture cases passed. No device approval. Full frozen 800p benchmark not included in this checkpoint.\n')
+          print('verified_files',len(records))
+          PY
+      - run: |
+          set -euo pipefail
+          branch=checkpoint/realism-nr-alignment-2026-12-01
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then exit 1; fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-01-nr-alignment
+          git commit -m "Archive NR reference identities and independent model research evidence"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
