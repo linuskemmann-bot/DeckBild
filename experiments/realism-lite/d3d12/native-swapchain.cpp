@@ -17,6 +17,7 @@
 #include <cstring>
 #include "presentation-queue.h"
 #include "native-output.h"
+#include "../architecture/slot-completion-v1.h"
 using Microsoft::WRL::ComPtr;
 static void check(HRESULT hr,const char* where){
  if(FAILED(hr))throw std::runtime_error(std::string(where)+" HRESULT "+std::to_string((unsigned)hr));
@@ -93,6 +94,8 @@ int main(){try{
  Image previousOn;
  realism::NativeOutput native(true);
  unsigned corrected=0;
+ deckbild::neural::SessionGuard fixtureGuard;
+ deckbild::neural::SlotCompletion fixtureCompletion;
  const UINT modes[]={0,1,2,0,2,1};
  for(UINT mode:modes){
   ComPtr<ID3D12Resource> bb;OK(sc->GetBuffer(sc->GetCurrentBackBufferIndex(),IID_PPV_ARGS(&bb)));
@@ -129,7 +132,29 @@ int main(){try{
   // submitting overlapping work or releasing resources while still in flight.
   ComPtr<ID3D12Fence> gate;
   const bool stockMode=mode==2&&corrected++==1;
-  if(mode==2&&!stockMode){OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));OK(queue->Wait(gate.Get(),1));}
+  deckbild::neural::Ticket ticket{};
+  realism::PresentationQueue::Receipt before{};
+  if(mode==2&&!stockMode){
+    // Isolated fixture: we own the entire rendering chain and know the
+    // input/output extent, encoding, absence of FG, and queue order. Warmup,
+    // capability flags and budget below are TEST ONLY, not Deck measurements.
+    namespace n=deckbild::neural;
+    if(!fixtureGuard.Begin(1))throw std::runtime_error("fixture session start");
+    for(uint64_t i=1;i<=120;i++)fixtureGuard.Presented(1,i,true);
+    n::Frame frame{};frame.session=1;frame.frame=121;
+    frame.render=frame.output=frame.input={W,H};frame.model={(W+3)/4,(H+3)/4};
+    frame.kind=n::FrameKind::Native;frame.stage=n::Stage::Presentation;frame.encoding=n::Encoding::SdrCode;
+    frame.encodingVerified=frame.ownershipVerified=frame.queueVerified=frame.statesVerified=frame.lifetimeVerified=frame.colorReadable=true;
+    n::Capabilities caps{};caps.verifiedBackend=caps.authorizedModel=caps.hardwareMeasured=caps.sdr=caps.colorBaseline=caps.presentation=true;
+    caps.maxModel=frame.model;caps.peakBytes=64ull*1024*1024;
+    n::Policy policy{};policy.mode=n::Mode::ColorBaseline;
+    policy.explicitConsent=policy.runtimeApproved=policy.hudAccepted=policy.externalFGOff=true;
+    policy.availableBytes=128ull*1024*1024;policy.correctionBudgetMs=4;policy.measuredP95Ms=1;
+    ticket=fixtureGuard.Admit(frame,caps,policy);
+    if(!ticket||!fixtureGuard.InFlight())throw std::runtime_error("fixture ticket denied");
+    before=preview->Evidence();
+    OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));OK(queue->Wait(gate.Get(),1));
+  }
   realism::PresentationResult result;
   if(stockMode){
     if(native.Present(sc.Get(),queue.Get(),0,true,true)!=realism::PresentationResult::Bypass)
@@ -159,8 +184,10 @@ int main(){try{
     const auto evidence=preview->Evidence();
     const bool receiptOK=evidence.submitted==1&&evidence.retired==0&&evidence.timing==0&&
         evidence.pending&&evidence.signaled&&evidence.retained&&!evidence.faulted&&!evidence.deviceLost;
-    OK(gate->Signal(1));
-    if(!receiptOK)throw std::runtime_error("invalid pending fence receipt");
+    const bool bound=fixtureCompletion.Bind(fixtureGuard,ticket,before,evidence);
+    const bool stillPending=!fixtureCompletion.Poll(fixtureGuard,evidence)&&fixtureGuard.InFlight();
+    OK(gate->Signal(1)); // release the test gate before assertions can throw
+    if(!receiptOK||!bound||!stillPending)throw std::runtime_error("invalid pending fence/guard receipt");
   }
   if(!busyOK)throw std::runtime_error("busy slot reused");
   if(result!=(mode==2?realism::PresentationResult::Submitted:realism::PresentationResult::Bypass))
@@ -176,6 +203,11 @@ int main(){try{
        !evidence.signaled||evidence.faulted||evidence.deviceLost)throw std::runtime_error("invalid completed fence receipt");
     if(preview->TimingAvailable()&&evidence.timing!=evidence.retired)throw std::runtime_error("timestamp receipt mismatch");
     std::cout<<"single_slot_fence_receipt_verified=1\n";
+    if(!fixtureCompletion.Poll(fixtureGuard,evidence)||fixtureGuard.InFlight()||
+       fixtureCompletion.Poll(fixtureGuard,evidence))throw std::runtime_error("exact ticket retirement failed");
+    const bool validTiming=evidence.timing==evidence.retired&&std::isfinite(evidence.gpuMs)&&evidence.gpuMs>0;
+    if(fixtureGuard.Stopped()==validTiming)throw std::runtime_error("guard timing fail-closed mismatch");
+    std::cout<<"single_slot_session_guard_warp_verified=1 fixture_policy=1 valid_timestamp="<<validTiming<<"\n";
     UINT64 sampleSerial=0;double sampleMs=0;
     if(preview->TimingAvailable()){
       if(!preview->LastGpuTime(sampleSerial,sampleMs)||sampleSerial!=1||!std::isfinite(sampleMs)||sampleMs<0)
