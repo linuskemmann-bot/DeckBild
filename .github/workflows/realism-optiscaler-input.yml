@@ -138,7 +138,15 @@ jobs:
           b.build(Path("/tmp/current.zip"),candidate,Path("/tmp/realism-current"),out)
           main=out/"DeckBild/main.py"
           main.write_text(instrument_native(main.read_text(encoding="utf-8")),encoding="utf-8")
+          import zipfile
+          from native_menu import frontend, fixture
+          with zipfile.ZipFile("/tmp/current.zip") as original:
+              ui=original.read("DeckBild/dist/index.js").decode("utf-8-sig")
+          (out/"DeckBild/dist/index.js").write_text(frontend(ui),encoding="utf-8")
+          fixture(out/"native-menu.cjs")
           PY
+          node --check /tmp/native-preview/DeckBild/dist/index.js
+          node experiments/realism-lite/optiscaler-input/test_native_menu.cjs /tmp/native-preview/native-menu.cjs
           mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
           test "${#libs[@]}" = 1
           python3 experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/native-preview/DeckBild "$(dirname "${libs[0]}")" --native
