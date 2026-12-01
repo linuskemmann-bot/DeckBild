@@ -2,7 +2,7 @@ name: Realism NVIDIA NR provenance audit only
 on:
   push:
     branches: [experimental/realism-lite]
-    paths: ['.github/workflows/realism-nr-provenance.yml']
+    paths: ['.github/workflows/realism-nr-provenance.yml','experiments/realism-lite/architecture/inspect-nr-pe.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +11,13 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pefile==2024.8.26
       - name: Verify pinned public mirror without executing or redistributing the DLL
         shell: pwsh
         run: |
@@ -36,6 +43,8 @@ jobs:
             $v=[Diagnostics.FileVersionInfo]::GetVersionInfo($dll)
             if ($v.FileMajorPart -ne 310 -or $v.FileMinorPart -ne 9 -or $v.FileBuildPart -ne 16 -or $v.FilePrivatePart -ne 0) { throw 'File version mismatch' }
             Write-Host "nr_provenance=verified hash=$hash version=310.9.16.0 signer=$($sig.SignerCertificate.Subject) execution=0 distribution=0"
+            python experiments/realism-lite/architecture/inspect-nr-pe.py $dll
+            if ($LASTEXITCODE -ne 0) { throw 'Static PE analysis failed' }
           } finally {
             Remove-Item -LiteralPath $dll,$archive -Force -ErrorAction SilentlyContinue
           }
