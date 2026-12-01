@@ -1,0 +1,103 @@
+name: Publish tested Realism preview prerelease
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/publish-realism-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46614813830
+          name: deckbild-realism-preview-ci
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: updater
+          persist-credentials: false
+      - name: Pin passed transaction test and exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          test "$(gh api repos/$GH_REPO/actions/runs/46621820152 --jq .conclusion)" = success
+          test "$(gh api repos/$GH_REPO/actions/runs/46621820152 --jq .head_sha)" = dfaf7e18f7432ed8f168d8cb7f5ac6e3c4eecc91
+          test "$(gh api repos/$GH_REPO/actions/artifacts/15468778778 --jq .digest)" = sha256:ffecea18008ef02994f34e133a8b28b40ef467a3ea9fb2ecc50ae716b409dbd3
+          (cd candidate && sha256sum -c SHA256SUMS)
+          echo 'c8e7d4347dbbe6d442708f975c04d2d2cb8f68d6e239937c73e3f82da95374c2  candidate/DeckBild-0.3.62-realism-preview-CI.zip' | sha256sum -c
+          echo 'c1f9a21ad387db3d62283c1561ac27fdc8f0e7cd52459cd16cb3d285e1b8e7bb  candidate/OptiScaler-corresponding-source.zip' | sha256sum -c
+          curl -fL --retry 2 -o old.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.62/DeckBild-0.3.62.zip
+          echo '9bbc39113f45d908ba4c407d2493bf289603050c1f295db4ff8ddbb34cb0fe1f  old.zip' | sha256sum -c
+      - name: Set only prerelease version metadata and validate exact package
+        run: |
+          PYTHONPATH=updater python3 - <<'PY'
+          import json,zipfile,pathlib,tempfile,shutil,hashlib
+          from direct_updater.package_validation import validate_package
+          from direct_updater.security_staging import SecurityStaging
+          from direct_updater.installed_plugins import installed_plugins
+          from direct_updater.release_selection import release_option
+          from direct_updater.github_releases import compatible_releases
+          version='0.3.63-realism.1'
+          source=pathlib.Path('candidate/DeckBild-0.3.62-realism-preview-CI.zip')
+          dest=pathlib.Path('candidate/DeckBild-'+version+'.zip')
+          changed=set()
+          with zipfile.ZipFile(source) as src,zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as dst:
+              for item in src.infolist():
+                  data=src.read(item)
+                  if item.filename=='DeckBild/package.json':
+                      p=json.loads(data);assert p['version']=='0.3.62'
+                      p['version']=version;data=(json.dumps(p,indent=2)+'\n').encode();changed.add(item.filename)
+                  elif item.filename=='DeckBild/plugin.json':
+                      p=json.loads(data)
+                      if p.get('version'):
+                          assert p['version']=='0.3.62';p['version']=version
+                          data=(json.dumps(p,indent=2)+'\n').encode();changed.add(item.filename)
+                  dst.writestr(item,data)
+          with zipfile.ZipFile(source) as src,zipfile.ZipFile(dest) as dst:
+              assert dst.testzip() is None
+              assert src.namelist()==dst.namelist()
+              assert {n for n in src.namelist() if src.read(n)!=dst.read(n)}==changed
+              assert 'DeckBild/package.json' in changed
+              assert hashlib.sha256(dst.read('DeckBild/realism/OptiScaler.dll')).hexdigest()=='be34063638305b32d051d6e5f65f4e9329ac8cce3de1dc4358f1b2a64c1d86f8'
+          old=validate_package('old.zip','DeckBild','0.3.62')
+          new=validate_package(dest,'DeckBild',version,expected_root=old['root'],expected_package_name=old['package_name'])
+          with tempfile.TemporaryDirectory() as t:
+              p=pathlib.Path(t);plugins=p/'plugins';plugins.mkdir();stage=p/'staged';stage.mkdir()
+              with zipfile.ZipFile('old.zip') as z:z.extractall(plugins)
+              assert len(installed_plugins(plugins))==1
+              plugin={'name':'DeckBild','package_name':old['package_name'],'version':'0.3.62'}
+              release={'id':1,'tag_name':'v'+version,'prerelease':True,'draft':False,'assets':[{'id':2,'name':dest.name},{'id':3,'name':'OptiScaler-corresponding-source.zip'}]}
+              assert release_option(plugin,release)['installable']
+              assert not compatible_releases(plugin,[release])[0]
+              f=stage/'update-fixture.zip';shutil.copyfile(dest,f)
+              review=SecurityStaging(plugins,stage)
+              candidate=review.register({'artifact':'file://'+str(f),'name':'DeckBild','version':version,'hash':hashlib.sha256(f.read_bytes()).hexdigest(),'root':new['root'],'package_name':new['package_name'],'security_facts':new['security'],'install_type':'update'},updating=True)
+              assert review.authorize(candidate['review_token'],acknowledged=True)['security_authorized']
+              print('Direct Updater manual prerelease selection, stable exclusion, package validation and staging passed (fixture only).')
+          PY
+          cd candidate
+          sha256sum DeckBild-0.3.63-realism.1.zip OptiScaler-corresponding-source.zip OptiScaler-LICENSE.txt > SHA256SUMS
+      - name: Publish separate opt-in prerelease (never latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd candidate
+          tag=v0.3.63-realism.1
+          before="$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Preview tag already exists; refusing overwrite"
+            exit 1
+          fi
+          gh release create "$tag" DeckBild-0.3.63-realism.1.zip OptiScaler-corresponding-source.zip OptiScaler-LICENSE.txt SHA256SUMS --target b7d04db58ea2a3818f5f7adf44a63b64acc6b9e2 --prerelease --latest=false --title "DeckBild Realism – erste SDR-Testversion" --notes "EXPERIMENTELL – nur bewusst auswählen, kein reguläres Update. Witcher 3 DX12, SDR, Frame Generation intern und extern AUS, mögliche HUD-Farbänderungen. Unterstützte Profilwahl: Auto, FSR 2/3/4, XeSS. Realism-Testknopf bei geschlossenem Spiel; normales Anwenden bzw. Realism ausschalten stellt das reguläre Profil wieder her. Keine nachgewiesene Qualität oder Stabilität auf dem Steam Deck; kein HDR, keine FG-Kompatibilität, kein nativer Spielstandard in diesem Testprofil. Automatisierte Paket- und Backend-Transaktionstests bestanden, Gerätetest offen. Vor Rückkehr zum stabilen Plugin zuerst Realism ausschalten und den normalen Profilwechsel abschließen. Quellcode und Lizenz beigefügt. Direct Updater: bewusste Auswahl der Vorabversion, kein automatisches Update."
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = "$before"
+          test "$(gh api repos/$GH_REPO/releases/tags/$tag --jq .prerelease)" = true
