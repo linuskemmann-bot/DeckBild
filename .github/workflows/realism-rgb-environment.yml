@@ -1,0 +1,88 @@
+name: Realism RGB-only environment material expansion
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-rgb-environment.yml'
+      - 'experiments/realism-lite/teacher/rgb-environment-student.py'
+      - 'experiments/realism-lite/teacher/render-rgb-environment.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15539814589/zip" > /tmp/dev.zip
+          echo '07aac933aecd2a7b566279957ae911029da9f9fc0995bd13318e034c227f47ce  /tmp/dev.zip' | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15540061546/zip" > /tmp/seen.zip
+          echo 'adc58460e47034be5fb33ef5d3832858b29a76b81fe57dfb230466f168f0bcad  /tmp/seen.zip' | sha256sum -c
+      - run: |
+          python render-rgb-environment.py scenes development
+          for p in scenes/*/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python rgb-environment-student.py train /tmp/dev.zip /tmp/seen.zip scenes frozen --steps 3500
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rgb-environment-frozen
+          path: experiments/realism-lite/teacher/frozen/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rgb-environment-development
+          path: |
+            experiments/realism-lite/teacher/scenes/**/pair.npz
+            experiments/realism-lite/teacher/scenes/**/manifest.json
+          if-no-files-found: error
+  test:
+    needs: train
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rgb-environment-frozen
+          path: frozen
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - run: |
+          python render-rgb-environment.py unseen test
+          for p in unseen/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python rgb-environment-student.py test "$GITHUB_WORKSPACE/frozen" unseen evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rgb-environment-independent-holdout
+          path: |
+            experiments/realism-lite/teacher/evidence/
+            experiments/realism-lite/teacher/unseen/**/pair.npz
+            experiments/realism-lite/teacher/unseen/**/manifest.json
+          if-no-files-found: error
