@@ -34,6 +34,32 @@ ResourceInfo ReadResource(const Map& map,Key key) {
     return {true,r.resource!=nullptr,r.copy!=nullptr,r.waitingExecution,r.frameIndex,
         static_cast<unsigned>(r.validity),static_cast<unsigned>(r.state),r.left,r.top,r.height,r.width};
 }
+// Metadata-only negative evidence. Even zero metadata blockers is not
+// authorization: color encoding, ordering, GPU lifetime and mask semantics
+// remain unverified. Dimensions need not match between render and output.
+enum Blocker : unsigned {
+    MissingColor=1u<<0, MissingDepth=1u<<1, MissingMotion=1u<<2,
+    SlotMismatch=1u<<3, PendingExecution=1u<<4, UnknownRectangle=1u<<5,
+    UISeparationUnverified=1u<<6, ColorEncodingUnverified=1u<<7,
+    QueueOrderUnverified=1u<<8, LifetimeUnverified=1u<<9,
+    NativeIdentityUnverified=1u<<10, GeometryAlignmentUnverified=1u<<11
+};
+constexpr unsigned AlwaysUnverified=UISeparationUnverified|ColorEncodingUnverified|
+    QueueOrderUnverified|LifetimeUnverified|NativeIdentityUnverified|GeometryAlignmentUnverified;
+inline unsigned Blockers(const ResourceInfo (&v)[4],unsigned slot) noexcept {
+    unsigned result=AlwaysUnverified;
+    constexpr unsigned missing[]={MissingColor,MissingDepth,MissingMotion};
+    for(unsigned i=0;i<3;i++){
+        const auto& r=v[i];
+        if(!r.found||(!r.resource&&!r.copy)){result|=missing[i];continue;}
+        if(r.slot<0||static_cast<unsigned>(r.slot)!=slot)result|=SlotMismatch;
+        if(r.waiting)result|=PendingExecution;
+        if(!r.width||!r.height||r.width>16384||r.height>16384||
+           r.left>16384||r.top>16384||r.width>16384-r.left||
+           r.height>16384-r.top)result|=UnknownRectangle;
+    }
+    return result;
+}
 template<class Map,class Key,class Log>
 void Snapshot(const char* provider,unsigned long long frame,unsigned slot,
               std::shared_mutex& mutex,const Map& resources,Key color,Key depth,Key motion,Key ui,Log log) noexcept {
@@ -57,6 +83,11 @@ void Snapshot(const char* provider,unsigned long long frame,unsigned slot,
                 v.slot,v.validity,v.state,v.left,v.top,static_cast<unsigned long long>(v.width),v.height);
             if(n>0&&n<static_cast<int>(sizeof(out)))log(out);
         }
+        char summary[256]{};
+        const int n=snprintf(summary,sizeof(summary),
+            "provider=%s stage=slot_blockers frame=%llu slot=%u blocker_mask=0x%03x eligible=0 output=unchanged",
+            provider,frame,slot,Blockers(values,slot));
+        if(n>0&&n<static_cast<int>(sizeof(summary)))log(summary);
     }catch(...){}
 }
 template<class Log>
