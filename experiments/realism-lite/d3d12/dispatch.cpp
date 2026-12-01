@@ -277,6 +277,49 @@ struct Test{
     std::cout<<"shadow_dispatch_verified=1\n";
   }
  }
+ void runPQ(const std::string& dir){
+  constexpr UINT W=64,H=48;
+  auto source=tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+  auto res=tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
+  auto out=tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+  auto upload=transfer(source,true),ru=transfer(res,true),rb=transfer(out,false);
+  auto encode=[](double n){
+   const double m1=2610.0/16384,m2=2523.0/32,c1=3424.0/4096,c2=2413.0/128,c3=2392.0/128;
+   double v=std::pow(n/10000.0,m1);
+   return static_cast<float>(std::pow((c1+c2*v)/(1+c3*v),m2));
+  };
+  void* ptr=nullptr;D3D12_RANGE none{0,0};OK(upload.buf->Map(0,&none,&ptr));
+  for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
+   float q[4]={encode(80),encode(120),encode(240),.5f};
+   if(x>=32){q[0]=encode(300);q[1]=encode(400);q[2]=encode(500);}
+   if(y>=36)q[0]=q[1]=q[2]=encode(1500);
+   if(y>=44&&x<8)q[0]=q[1]=q[2]=0;
+   if(y>=44&&x>=8&&x<16)q[0]=1.25f;
+   std::memcpy(static_cast<char*>(ptr)+upload.fp.Offset+UINT64(y)*upload.fp.Footprint.RowPitch+x*16,q,16);
+  }
+  upload.buf->Unmap(0,nullptr);OK(ru.buf->Map(0,&none,&ptr));
+  for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
+   float q[4]={x<32?.04f:-.04f,0,0,1};
+   if(y<8)q[3]=0;
+   if(y>=8&&y<12)q[0]=.5f;
+   std::memcpy(static_cast<char*>(ptr)+ru.fp.Offset+UINT64(y)*ru.fp.Footprint.RowPitch+x*16,q,16);
+  }
+  ru.buf->Unmap(0,nullptr);
+  auto ps=pipeline(L"pq-presentation.hlsl");
+  for(int i=0;i<6;i++){
+   OK(alloc->Reset());OK(cmd->Reset(alloc.Get(),nullptr));
+   if(i){transition(source,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);transition(res,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);transition(out,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);}
+   copy(source,upload,true);copy(res,ru,true);
+   transition(source,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   transition(res,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   srv(source,0);srv(res,1);srv(source,2);srv(source,3);uav(out,4);
+   ID3D12DescriptorHeap* heaps[]={heap.Get()};cmd->SetDescriptorHeaps(1,heaps);cmd->SetComputeRootSignature(root.Get());
+   dispatch(ps.Get(),0,W,H,i!=1,i!=2,i==5?3:4,i==3?0.f:i==4?.35f:1.f);
+   transition(out,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);copy(out,rb,false);finish();
+   save(rb,dir+"/pq"+std::to_string(i)+"-out.f32");
+  }
+  std::cout<<"pq_presentation_cases_dispatched=6\n";
+ }
  void runScRGBQueue(const std::string& dir){
   constexpr UINT W=64,H=48;
   auto source=tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,D3D12_RESOURCE_STATE_COPY_DEST,false);
@@ -353,5 +396,6 @@ int main(int argc,char** argv){try{
  for(int i=0;i<5;i++)t.run(sc,weights,SW,SH,SW/4,SH/4,i!=1,i!=2,i==3?0.f:i==4?.35f:1.f,
    std::string(argv[2])+"/scrgb"+std::to_string(i),true,1.f,true);
  t.runScRGBQueue(argv[2]);
+ t.runPQ(argv[2]);
  std::cout<<"scrgb_presentation_cases_dispatched=5\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
