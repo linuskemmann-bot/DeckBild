@@ -6,6 +6,7 @@ on:
       - .github/workflows/realism-ffx-ui-fixture.yml
       - experiments/realism-lite/d3d12/verify-ffx-ui-fixture.py
       - experiments/realism-lite/d3d12/extract-ffx-ui-mappings.py
+      - experiments/realism-lite/d3d12/dispatch.cpp
   workflow_dispatch:
 permissions:
   contents: read

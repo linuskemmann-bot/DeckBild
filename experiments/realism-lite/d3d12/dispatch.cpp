@@ -28,6 +28,7 @@
 #include "ffx-present-bridge.h"
 #endif
 #ifdef REALISM_FFX_UI_FIXTURE
+#include <ffx_framegeneration.h>
 #include "FrameInterpolationSwapchainDX12_UiComposition.h"
 #endif
 using Microsoft::WRL::ComPtr;
