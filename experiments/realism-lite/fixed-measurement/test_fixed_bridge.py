@@ -22,10 +22,12 @@ class FixedBridgeTests(Observation):
         self.running=True
         with self.assertRaises(ValueError):self.call("prepare",before=self.original,consent=True)
         self.running=False
-        p=self.call("prepare",before=self.original,consent=True)
+        original_launch=self.apply("fsr3","off",self.original)
+        original_profile=self.plugin._read(self.appid)
+        p=self.call("prepare",before=original_launch,consent=True)
         launch=p["launch"];self.assertIn("DECKBILD_REALISM_INSPECT=1",launch)
         self.assertEqual(self.plugin._read(self.appid)["phase"],"apply")
-        self.assertEqual(self.call("prepare",before=self.original,consent=True)["launch"],launch)
+        self.assertEqual(self.call("prepare",before=original_launch,consent=True)["launch"],launch)
         with self.assertRaises(ValueError):self.call("confirm",options="wrong")
         self.call("confirm",options=launch)
         self.assertEqual(self.plugin._read(self.appid)["phase"],"done")
@@ -50,10 +52,12 @@ class FixedBridgeTests(Observation):
         with self.assertRaisesRegex(ValueError,"game_running"):self.call("restore_plan",options=launch)
         self.running=False
         with self.assertRaisesRegex(ValueError,"profile_changed"):self.call("restore_plan",options="external edit")
-        self.assertEqual(self.call("restore_plan",options=launch)["launch"],self.original)
-        self.assertEqual(self.call("restore_plan",options=self.original)["launch"],self.original)
-        self.call("restore_confirm",options=self.original)
+        self.assertEqual(self.call("restore_plan",options=launch)["launch"],original_launch)
+        self.assertEqual(self.call("restore_plan",options=original_launch)["launch"],original_launch)
+        self.call("restore_confirm",options=original_launch)
         self.assertFalse(self.bridge.active())
+        self.assertEqual(self.plugin._read(self.appid)["opti_version"],original_profile["opti_version"])
+        reset=self.plugin._reset(self.appid,original_launch);self.plugin._finish(self.appid,reset["restore_to"])
         self.assertFalse(self.profile.exists())
         self.assertEqual((self.target/"libxess.dll").read_bytes(),b"original runtime")
     def test_attach_snapshot_excludes_old_frames(self):
@@ -93,6 +97,29 @@ class FixedBridgeTests(Observation):
         self.assertEqual(self.call("release")["phase"],"released")
         self.assertEqual(self.plugin._read(self.appid),before)
         self.assertFalse(self.bridge.active())
+    def test_stock_before_launch_no_modification(self):
+        before={p.name:p.read_bytes() for p in self.target.iterdir() if p.is_file()}
+        with patch.object(self.plugin,"_apply",side_effect=AssertionError("stock must never patch")),patch.object(self.plugin,"_reset",side_effect=AssertionError("stock must never reset")):
+            p=self.call("prepare",before=self.original,consent=True)
+            self.assertTrue(p["passive"]);self.assertEqual(p["selection"]["scale"],"stock")
+            self.assertEqual(p["launch"],self.original)
+            self.call("confirm",options=self.original)
+            self.call("arm",options=self.original)
+            self.running=True;self.assertTrue(self.call("probe")["running"])
+            with self.assertRaisesRegex(ValueError,"observer_not_loaded"):self.call("snapshot")
+            self.assertEqual(self.call("release")["phase"],"released")
+        self.assertTrue(self.running)
+        self.assertFalse(self.profile.exists())
+        self.assertEqual({p.name:p.read_bytes() for p in self.target.iterdir() if p.is_file()},before)
+    def test_stock_live_attach_no_modification(self):
+        self.running=True
+        with patch.object(self.plugin,"_apply",side_effect=AssertionError("live stock must never patch")):
+            p=self.call("attach")
+            self.assertTrue(p["passive"]);self.assertEqual(p["selection"]["scale"],"stock")
+            self.assertTrue(self.call("probe")["running"])
+            with self.assertRaisesRegex(ValueError,"observer_not_loaded"):self.call("snapshot")
+            self.assertEqual(self.call("release")["phase"],"released")
+        self.assertFalse(self.profile.exists());self.assertTrue(self.running)
     def test_local_socket(self):
         async def exercise():
             self.plugin.lock=asyncio.Lock()
@@ -114,5 +141,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())
