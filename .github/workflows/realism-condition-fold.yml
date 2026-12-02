@@ -1,0 +1,20 @@
+name: Runway conditioned weight-fold contract
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-condition-fold.yml','experiments/realism-lite/architecture/conditioned-weights*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          cd experiments/realism-lite/architecture
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror conditioned-weights-test.cpp -o /tmp/fold
+          /tmp/fold
