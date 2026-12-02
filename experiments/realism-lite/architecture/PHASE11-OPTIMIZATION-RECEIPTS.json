@@ -1,0 +1,496 @@
+{
+  "runtime_approved": false,
+  "physical_gpu_measurement": false,
+  "receipts": {
+    "vulkan": {
+      "run_id": 46862419221,
+      "job_id": 143394885374,
+      "url": "https://github.com/linuskemmann-bot/DeckBild/actions/runs/46862419221",
+      "artifacts": [
+        {
+          "id": 15592314912,
+          "name": "runway-compact-vulkan-evidence",
+          "digest": "sha256:a86b7e053341eb8dfa18e5b17bc9d996ba3723678b37584bbdc766b8b827ff11",
+          "size_in_bytes": 3112
+        }
+      ],
+      "report": {
+        "runtime_approved": false,
+        "physical_gpu_measurement": false,
+        "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+        "full_feature_buffer_only": true,
+        "cases": [
+          {
+            "shape": [
+              7,
+              9
+            ],
+            "tail_lanes": 64,
+            "protected_pixels": 23,
+            "modes": {
+              "1": {
+                "cpu_max_error": 2.9802322387695312e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 11016,
+                "compose_invocations": 189,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "2": {
+                "cpu_max_error": 2.9802322387695312e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 10248,
+                "compose_invocations": 189,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "3": {
+                "cpu_max_error": 2.9802322387695312e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 10248,
+                "compose_invocations": 63,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "4": {
+                "cpu_max_error": 2.9802322387695312e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 10248,
+                "compose_invocations": 63,
+                "active_dispatches": 5,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              }
+            }
+          },
+          {
+            "shape": [
+              22,
+              30
+            ],
+            "tail_lanes": 48,
+            "protected_pixels": 80,
+            "modes": {
+              "1": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 80988,
+                "compose_invocations": 1980,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "2": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 70428,
+                "compose_invocations": 1980,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "3": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 70428,
+                "compose_invocations": 660,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "4": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 70428,
+                "compose_invocations": 660,
+                "active_dispatches": 5,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              }
+            }
+          },
+          {
+            "shape": [
+              24,
+              32
+            ],
+            "tail_lanes": 0,
+            "protected_pixels": 86,
+            "modes": {
+              "1": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 93516,
+                "compose_invocations": 2304,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "2": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 81228,
+                "compose_invocations": 2304,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "3": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 81228,
+                "compose_invocations": 768,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "4": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 81228,
+                "compose_invocations": 768,
+                "active_dispatches": 5,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              }
+            }
+          },
+          {
+            "shape": [
+              65,
+              101
+            ],
+            "tail_lanes": 0,
+            "protected_pixels": 265,
+            "modes": {
+              "1": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 758048,
+                "compose_invocations": 19695,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "2": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 655648,
+                "compose_invocations": 19695,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "3": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 655648,
+                "compose_invocations": 6565,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "4": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 655648,
+                "compose_invocations": 6565,
+                "active_dispatches": 5,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              }
+            }
+          },
+          {
+            "shape": [
+              160,
+              256
+            ],
+            "tail_lanes": 0,
+            "protected_pixels": 670,
+            "modes": {
+              "1": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 4755788,
+                "compose_invocations": 122880,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "2": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 4100428,
+                "compose_invocations": 122880,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "3": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 4100428,
+                "compose_invocations": 40960,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              },
+              "4": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 4100428,
+                "compose_invocations": 40960,
+                "active_dispatches": 5,
+                "timestamp_samples_ms": [],
+                "median_ms": null,
+                "p95_ms": null
+              }
+            }
+          },
+          {
+            "shape": [
+              800,
+              1280
+            ],
+            "tail_lanes": 0,
+            "protected_pixels": 3358,
+            "modes": {
+              "1": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 118788428,
+                "compose_invocations": 3072000,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [
+                  393.158,
+                  394.25,
+                  394.352,
+                  393.842,
+                  394.265,
+                  393.094,
+                  394.072,
+                  394.646,
+                  432.502,
+                  394.027,
+                  392.903,
+                  404.788,
+                  400.156,
+                  403.481,
+                  406.656,
+                  395.719,
+                  394.486,
+                  393.197,
+                  392.63,
+                  392.06
+                ],
+                "median_ms": 394.2575,
+                "p95_ms": 432.502
+              },
+              "2": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 102404428,
+                "compose_invocations": 3072000,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [
+                  393.746,
+                  391.739,
+                  391.226,
+                  395.877,
+                  392.493,
+                  396.147,
+                  397.135,
+                  391.602,
+                  394.94,
+                  392.696,
+                  426.953,
+                  436.972,
+                  431.938,
+                  418.877,
+                  415.642,
+                  412.557,
+                  394.213,
+                  395.296,
+                  392.369,
+                  391.172
+                ],
+                "median_ms": 395.118,
+                "p95_ms": 436.972
+              },
+              "3": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 102404428,
+                "compose_invocations": 1024000,
+                "active_dispatches": 7,
+                "timestamp_samples_ms": [
+                  380.441,
+                  380.886,
+                  377.72,
+                  380.925,
+                  377.804,
+                  378.119,
+                  379.7,
+                  377.081,
+                  376.693,
+                  380.217,
+                  378.28,
+                  379.611,
+                  377.569,
+                  376.957,
+                  380.361,
+                  379.068,
+                  377.275,
+                  380.349,
+                  379.869,
+                  381.665
+                ],
+                "median_ms": 379.3395,
+                "p95_ms": 381.665
+              },
+              "4": {
+                "cpu_max_error": 5.960464477539063e-8,
+                "baseline_max_error": 0,
+                "protected_exact": true,
+                "off_exact": true,
+                "logical_bytes": 102404428,
+                "compose_invocations": 1024000,
+                "active_dispatches": 5,
+                "timestamp_samples_ms": [
+                  266.157,
+                  270.044,
+                  269.423,
+                  266.746,
+                  265.988,
+                  266.417,
+                  269.427,
+                  265.87,
+                  265.916,
+                  268.917,
+                  266.19,
+                  266.163,
+                  284.79,
+                  269.096,
+                  266.284,
+                  265.769,
+                  265.832,
+                  268.846,
+                  269.779,
+                  266.792
+                ],
+                "median_ms": 266.5815,
+                "p95_ms": 284.79
+              }
+            }
+          }
+        ]
+      }
+    },
+    "d3d12": {
+      "run_id": 46863490840,
+      "job_id": 143398629738,
+      "url": "https://github.com/linuskemmann-bot/DeckBild/actions/runs/46863490840",
+      "artifacts": [
+        {
+          "id": 15594338982,
+          "name": "runway-compact-scratch-evidence",
+          "digest": "sha256:916a66e14b09ebaadd2faec25dd45145b118352c6e6b2c7210d3cf182f49bade",
+          "size_in_bytes": 326365
+        }
+      ],
+      "report": {
+        "runtime_approved": false,
+        "physical_gpu_measurement": false,
+        "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+        "exact_readbacks": [
+          "fractional-actual-pack.f32",
+          "fractional-actual-on.f32",
+          "fractional-actual-off.f32",
+          "fractional-actual-linear.f32",
+          "fractional-actual-linear-off.f32",
+          "fractional-actual-linear-invalid.f32",
+          "reset-actual-pack.f32",
+          "reset-actual-on.f32",
+          "reset-actual-off.f32",
+          "reset-actual-linear.f32",
+          "reset-actual-linear-off.f32",
+          "reset-actual-linear-invalid.f32"
+        ],
+        "logical_800p_bytes_before": 105472000,
+        "logical_800p_bytes_after": 89088000,
+        "logical_bytes_saved": 16384000,
+        "scratch_planes_before": 3,
+        "scratch_planes_after": 2
+      }
+    }
+  }
+}
