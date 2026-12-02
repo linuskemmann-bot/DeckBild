@@ -1,0 +1,82 @@
+{
+  "run": 46850888937,
+  "artifact": 15590125436,
+  "artifact_sha256": "e9a4c82d52e7072cf6c9a19307354846baa188030b5f10a9665c4afb83b53cdd",
+  "software_vulkan_only": true,
+  "runtime_approved": false,
+  "weights_sha256": "3399d4ee021b5b92f944be1c53bfca0ec3bf06de57748cd5f8e74a3573250369",
+  "cases": [
+    {
+      "dilation": [
+        1,
+        1
+      ],
+      "shape": [
+        24,
+        32
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true
+    },
+    {
+      "dilation": [
+        1,
+        1
+      ],
+      "shape": [
+        65,
+        101
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true
+    },
+    {
+      "dilation": [
+        1,
+        4
+      ],
+      "shape": [
+        24,
+        32
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true
+    },
+    {
+      "dilation": [
+        1,
+        4
+      ],
+      "shape": [
+        65,
+        101
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true
+    },
+    {
+      "dilation": [
+        2,
+        8
+      ],
+      "shape": [
+        24,
+        32
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true
+    },
+    {
+      "dilation": [
+        2,
+        8
+      ],
+      "shape": [
+        65,
+        101
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true
+    }
+  ]
+}

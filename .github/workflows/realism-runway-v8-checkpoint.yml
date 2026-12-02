@@ -1,0 +1,73 @@
+name: Runway v8 durable lighting-conditioning archive
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-runway-v8-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/runway-v8
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/runway-v8/$1.zip"; echo "$3  /tmp/runway-v8/$1.zip" | sha256sum -c; }
+          fetch render-train 15590201707 450ee7db0a6cdffcf773e364196614df1e3a5eabfe8095798aa73dabece74248
+          fetch render-validation 15589596934 3013241f7c7169eb8849a848a0896c7d7e6af17001c68726b11f6f0b9f20af48
+          fetch render-test 15589596950 76b41f2e9faf5465d779025fd48ff7c78d70a2eabe8a76bfd16a0dd54a24d31d
+          fetch models 15590316850 9c18106d279c436ae5787de4b42326b407ea02bdf28d42935aafd85e7c3ea952
+          PYTHONPATH=experiments/realism-lite/teacher python - <<'PY'
+          import json,pathlib,zipfile,numpy as np
+          from sequence_dataset import sha
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-runway-v8')
+          for path in sorted(pathlib.Path('/tmp/runway-v8').glob('*.zip')):
+              folder=p/path.stem;folder.mkdir()
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  for info in z.infolist():
+                      if info.is_dir():continue
+                      rel=pathlib.PurePosixPath(info.filename)
+                      assert not rel.is_absolute() and '..' not in rel.parts and '\\' not in info.filename and info.file_size<32*1024*1024
+                      dst=folder.joinpath(*rel.parts);assert not dst.exists()
+                      dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(z.read(info))
+          families=[]
+          for split,count in [('train',3),('validation',2),('test',2)]:
+              paths=list((p/('render-'+split)).rglob('manifest.json'));assert len(paths)==count
+              group=set()
+              for q in paths:
+                  m=json.loads(q.read_text());assert m['split']==split and m['schema']==3 and m['license']=='CC0-1.0'
+                  group.add(m['asset_id'].rsplit('-',1)[0])
+                  for n in ('both','transport','softness','medium','target'):
+                      a=m['files'][n];assert sha(q.parent/a['file'])==a['sha256']
+              assert not any(group&g for g in families);families.append(group)
+          f=json.loads((p/'models'/'frozen.json').read_text());b=json.loads((p/'models'/'blind.json').read_text())
+          assert f['selected'] is None and not b['independent_still_gate_pass'] and not b['actual_game_hints_available']
+          for n in ('blind','conditioned','gated'):
+              q=p/'models'/(n+'.npz');assert sha(q)==f['models'][n]['sha256'] and b['models'][n]['missing_hint_exact']
+              with np.load(q,allow_pickle=False) as z:assert sum(z[k].size for k in z.files)==1139 and all(np.isfinite(z[k]).all() for k in z.files)
+          for n,count in [('v7-trained-vulkan',8),('v7-prior-vulkan',6)]:
+              r=json.loads((p/(n+'.json')).read_text());assert len(r['cases'])==count and all(x['off_exact'] for x in r['cases']) and not r['runtime_approved']
+          files={str(f.relative_to(p)):sha(f) for f in sorted(p.rglob('*')) if f.is_file()}
+          (p/'SHA256SUMS.json').write_text(json.dumps(files,indent=2,sort_keys=True)+'\n')
+          print('runway_v8_verified_files',len(files),'scenes',7,'models',3)
+          PY
+          branch=checkpoint/realism-runway-v8-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then echo 'Checkpoint exists; refusing overwrite'; exit 1; fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-runway-v8
+          git commit -m "Archive lighting factorial data, frozen conditional models and verified execution reports"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
