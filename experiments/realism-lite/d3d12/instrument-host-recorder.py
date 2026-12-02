@@ -15,6 +15,7 @@ rep('#include "runway-host-slot.h"','#include "runway-host-slot.h"\n#include "ru
 rep(' HostSlot hostSlot;', ''' HostSlot hostSlot;
  HostRecorder recorder;Res recycledColor,recycledDepth;
  if(sameList)req(recorder.Init(t.d.Get()),"host recorder init");''')
+rep('   check(t.al->Reset());check(t.upAl->Reset());check(t.l->Reset(t.al.Get(),nullptr));','   if(!sameList){check(t.al->Reset());check(t.upAl->Reset());check(t.l->Reset(t.al.Get(),nullptr));}')
 rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DIRECT
  if(sameList){
     auto td=color->GetDesc();td.Width=W*2;td.Height=H*2;td.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
@@ -44,10 +45,10 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     Evidence own=ev;own.dedicatedList=false;own.history=false;
     ffxDispatchDescUpscale next=current;
     auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,UINT64 gen,UINT64 native,bool restore){
-        return recorder.TryRecordHistory(input,t.l.Get(),t.q.Get(),t.fence.Get(),gen,native,t.signal+1,e,flags,-2,2,.25f,-.5f,restore,true,false,directOn,next);
+        return recorder.TryRecordHistoryLate(input,t.l.Get(),gen,native,e,flags,-2,2,.25f,-.5f,restore,true,false,directOn,next);
     };
     req(!attempt(current,own,frame+1,frame,false),"unproven restore admitted");
-    req(!recorder.TryRecordHistory(current,t.l.Get(),t.q.Get(),t.fence.Get(),frame+1,frame,t.signal+1,own,flags,-2,2,.25f,-.5f,true,false,false,directOn,next),"unproven copy states admitted");
+    req(!recorder.TryRecordHistoryLate(current,t.l.Get(),frame+1,frame,own,flags,-2,2,.25f,-.5f,true,false,false,directOn,next),"unproven copy states admitted");
     if(!frame){auto noReset=current;noReset.reset=false;req(!attempt(noReset,own,1,0,true),"historyless first frame admitted");}
     if(frame&&!reset)req(!attempt(current,own,frame+2,frame+1,true),"history gap admitted");
     auto missing=own;missing.ownership=false;
@@ -68,11 +69,15 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     t.transition(target,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     UINT dims[]={W*2,H*2};t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W*2+7)/8,(H*2+7)/8,1);
     t.transition(dst,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rb.Get(),dst.Get());
-    HRESULT hr=t.submit();
-    req(recorder.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"owner receipt denied");
-    req(!recorder.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"duplicate receipt accepted");
-    check(hr);t.wait();
+    HRESULT hr=t.l->Close();check(hr);req(recorder.LateClosed(t.l.Get(),frame+1,hr),"late close denied");
+    ID3D12CommandList* batch[]={t.l.Get()};t.q->ExecuteCommandLists(1,batch);
+    req(recorder.LateExecuted(t.q.Get(),1,batch,frame+1),"actual late queue receipt denied");
+    check(t.q->Signal(t.fence.Get(),++t.signal));t.wait();
+    req(!recorder.Retire()&&recorder.Busy()&&!recorder.HistoryReady(frame),"released before reset");
+    check(t.al->Reset());hr=t.l->Reset(t.al.Get(),nullptr);check(hr);
+    req(recorder.LateReset(t.l.Get(),frame+1,hr),"late reset denied");
     req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire()&&recorder.HistoryReady(frame),"host recorder retirement failed");
+    std::cout<<"late_owner_frame="<<frame<<" actual_queue=1 reset_gated=1 retired=1\\n";
     t.save(rb,out+"-queued-upscale.f32");t.debugCheck();
     std::cout<<"owned_history_frame="<<frame<<" private_copy=1 recycled_engine_inputs=1 retired=1 reset="<<reset<<"\\n";
     std::cout<<"host_slot_frame="<<frame<<" exact_owner_receipt=1 retired=1\\n";
