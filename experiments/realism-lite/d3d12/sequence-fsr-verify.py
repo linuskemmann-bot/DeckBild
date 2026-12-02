@@ -29,6 +29,8 @@ def main():
         shift=step
         qx=(xx-shift)/W
         rgb=np.stack([.12+.40*(.5+.5*np.sin(qx*18+scene*2)),.15+.28*(.5+.5*np.cos(yy/H*15+scene)),.08+.22*(.5+.5*np.sin((qx+yy/H)*10))],-1).astype('f4')
+        # Keep explicitly protected dark and HDR regions in each scene.
+        rgb[:2]=0.;rgb[2:4]=4.
         z=np.where((xx-shift)>W//2,5.,3.).astype('f4')
         depth=(proj.a+proj.b/z).astype('f4')
         # FSR consumes (-2,2)-scaled motion; zero jitter in FSR fixture.
