@@ -57,6 +57,8 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     char recoveryOpt[8]{};
     const bool privateRecovery=GetEnvironmentVariableA("DECKBILD_TEST_PRIVATE_RECOVERY",recoveryOpt,8)==1&&recoveryOpt[0]=='1';
     const UINT64 native=privateRecovery?UINT64(frame)*2:UINT64(frame);
+    char poolOpt[8]{};
+    const bool poolPrivate=privateRecovery&&GetEnvironmentVariableA("DECKBILD_TEST_PRIVATE_POOL",poolOpt,8)==1&&poolOpt[0]=='1';
     HostRestore::Param layout[]={{HostRestore::Kind::Table,0},{HostRestore::Kind::Table,0},{HostRestore::Kind::Constants,2}};
     ID3D12DescriptorHeap* heaps[]={t.heap.Get()};
     req(restored.Begin(t.d.Get(),t.l.Get(),generation)&&restored.Pipeline(generation,consumer.ps.Get())&&restored.Heaps(generation,1,heaps),"host snapshot setup");
@@ -67,7 +69,7 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     for(auto* r:{target.Get(),dst.Get(),rb.Get()}){ComPtr<IUnknown> ref=r;hostDeps.push_back(ref);}
     ffxDispatchDescUpscale next=current;
     auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,UINT64 gen,UINT64 native,bool restore,bool recovery=false){
-        return recorder.TryRecordHistoryLateRestorable(input,t.l.Get(),gen,native,e,flags,-2,2,.25f,-.5f,restore?restored:unsealed,hostDeps,true,false,directOn,next,recovery,recovery);
+        return recorder.TryRecordHistoryLateRestorable(input,t.l.Get(),gen,native,e,flags,-2,2,.25f,-.5f,restore?restored:unsealed,hostDeps,true,false,directOn,next,recovery,recovery,recovery&&poolPrivate);
     };
     req(!attempt(current,own,frame+1,frame,false),"unproven restore admitted");
     req(!recorder.TryRecordHistoryLateRestorable(current,t.l.Get(),frame+1,frame,own,flags,-2,2,.25f,-.5f,restored,hostDeps,false,false,directOn,next),"unproven copy states admitted");
@@ -83,6 +85,10 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     if(frame)req(!attempt(current,own,frame,frame-1,true),"stale generation admitted");
     req(attempt(current,own,frame+1,native,true,privateRecovery),"host recorder denied valid frame");
     req(next.reset==current.reset,"private recovery modified FSR reset");
+    if(poolPrivate){
+       req(recorder.ReusedScratch()==frame&&recorder.ReusedHistory()==(frame>1?frame-1:0),"private buffer reuse count mismatch");
+       std::cout<<"private_pool_frame="<<frame<<" scratch_reuses="<<recorder.ReusedScratch()<<" history_reuses="<<recorder.ReusedHistory()<<"\\n";
+    }
     if(privateRecovery)std::cout<<"private_recovery_frame="<<frame<<" native="<<native<<" game_reset="<<current.reset<<" descriptor_reset_unchanged=1\\n";
     req(recorder.Busy()&&!recorder.Retire()&&!recorder.HistoryReady(native),"history promoted before submit");
     req(next.color.resource!=current.color.resource&&next.output.resource==current.output.resource&&next.commandList==current.commandList,"descriptor changed");
