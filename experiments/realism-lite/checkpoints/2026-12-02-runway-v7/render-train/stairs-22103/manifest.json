@@ -1,0 +1,82 @@
+{
+  "schema": 2,
+  "asset_id": "stairs-22103",
+  "split": "train",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild procedural material and textured lighting fixture",
+  "scene_sha256": "5a30e952d8514e0b9679318f9ed485913bce1c0cd49e6c61c26c5d6a2982c32f",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 48,
+  "profiles": {
+    "low": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "medium": {
+      "max_bounces": 6,
+      "diffuse_bounces": 2,
+      "glossy_bounces": 3,
+      "transmission_bounces": 4,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "low": {
+      "file": "low.exr",
+      "sha256": "0a91b08f0e17055c1ed4d06b14b4519d7143159da3bfc4aa36dd50820122f8ea",
+      "bytes": 1440546
+    },
+    "medium": {
+      "file": "medium.exr",
+      "sha256": "6239172208b40a23fffeddb4ce37b887c883245cc90ac51e11059b1c3c11182c",
+      "bytes": 1440588
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "154695d8d29a34904b30768e2e09e0be4251fbe63275284bab73d168754f0336",
+      "bytes": 1440465
+    }
+  },
+  "quality_ladder": [
+    "low",
+    "medium",
+    "target"
+  ],
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "low": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "medium": {
+      "area_size_factor": 0.55,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}
