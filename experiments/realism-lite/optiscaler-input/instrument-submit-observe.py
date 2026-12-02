@@ -9,6 +9,8 @@ def replace(s,a,b,n=1):
     return s.replace(a,b)
 fsr=root/"upscalers/fsr31/FSR31Feature_Dx12.cpp"
 track=root/"resource_tracking/ResTrack_dx12.cpp"
+hook=root/"hooks/D3D12_Hooks.cpp"
+track_header=root/"resource_tracking/ResTrack_dx12.h"
 header=root/"inputs/RealismSubmitObserve.h"
 metadata=root/"inputs/RealismInput.h"
 if header.exists() or metadata.exists():raise ValueError("already instrumented")
@@ -38,6 +40,27 @@ t=replace(t,'    return o_Close(This);','''    auto result = o_Close(This);
     RealismSubmitObserve::Closed(This, result);
     return result;''')
 t=replace(t,'void ResTrack_Dx12::ReleaseDeviceHooks()\n{','void ResTrack_Dx12::ReleaseDeviceHooks()\n{\n    RealismSubmitObserve::Invalidate();')
+# Reuse existing queue hook, not the complete HUD/FG resource tracker.
+# Existing upstream queue installation and teardown remain authoritative.
+h=track_header.read_text(encoding="utf-8-sig")
+h=replace(h,'    static void HookDevice(ID3D12Device* device);','    static void HookDevice(ID3D12Device* device);\n    static void HookSubmissionObservation(ID3D12Device* device);')
+t=replace(t,'void ResTrack_Dx12::HookDevice(ID3D12Device* device)','''void ResTrack_Dx12::HookSubmissionObservation(ID3D12Device* device)
+{
+    if (device && RealismSubmitObserve::Enabled())
+        HookToQueue(device);
+}
+
+void ResTrack_Dx12::HookDevice(ID3D12Device* device)''')
+u=hook.read_text(encoding="utf-8-sig")
+u=replace(u,'#include "D3D12_Hooks.h"','#include "D3D12_Hooks.h"\n#include "../inputs/RealismSubmitObserve.h"')
+u=replace(u,'    return o_CommandListClose(commandList);','''    auto result = o_CommandListClose(commandList);
+    RealismSubmitObserve::Closed(commandList, result);
+    return result;''')
+u=replace(u,'    HookToCommandList(InDevice);','''    HookToCommandList(InDevice);
+    if (RealismSubmitObserve::Enabled())
+        ResTrack_Dx12::HookSubmissionObservation(InDevice);''')
+track_header.write_text(h,encoding="utf-8")
+hook.write_text(u,encoding="utf-8")
 header.write_bytes((here/header.name).read_bytes())
 metadata.write_bytes((here/metadata.name).read_bytes())
 fsr.write_text(s,encoding="utf-8")
