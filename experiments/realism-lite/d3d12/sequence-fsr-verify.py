@@ -61,6 +61,11 @@ def main():
     for mode in ('off','on'):
         ref=p.out/f'ref-{mode}';direct=p.out/f'direct-{mode}'
         r=invoke([p.fsr_exe.resolve(),p.loader.resolve(),p.out/mode,p.out/'depth',p.out/'motion',ref,W,H,6])
+        # Direct executable must not depend on prior-frame CPU files after bootstrap.
+        # Only the independent reference saw those files.
+        for i in range(1,6):
+            for suffix in ('old-color','old-depth'):
+                (p.out/f'frame-{i}-{suffix}.f32').unlink(missing_ok=True)
         d=invoke([p.direct_exe.resolve(),p.out/'frame',wf,direct,W,H,1,'pooled',1,4,'guard-compact-texture-queued',p.loader.resolve(),mode,6])
         assert r.count('create_rc=0')==1 and d.count('create_rc=0')==1
         assert 'reference_contexts=1 completed_frames=6 final_fence=6' in r
@@ -69,7 +74,7 @@ def main():
         for i in range(6):
             reset=int(i in (0,3))
             assert f'reference_sequence_frame={i} reset={reset} fence={i+1}' in r
-            assert f'sequence_frame={i} reset={reset} consumer_fence={2*i+2}' in d
+            assert f'sequence_frame={i} reset={reset} consumer_fence={2*i+2} gpu_history={int(i>0)} history_reuploads={0 if i>0 else 2}' in d
             assert f'producer_fence={2*i+1} consumer_fence={2*i+2} intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1' in d
             x=np.fromfile(str(ref)+f'-{i}.f32','<f4').reshape(H*2,W*2,4)
             y=np.fromfile(str(direct)+f'-{i}-queued-upscale.f32','<f4').reshape(H*2,W*2,4)
@@ -81,6 +86,6 @@ def main():
         x,y=[np.fromfile(str(p.out/f'direct-{mode}-{i}-queued-upscale.f32'),'<f4').reshape(H*2,W*2,4) for mode in ('off','on')]
         delta=np.abs(x[...,:3]-y[...,:3]);changes.append({'frame':i,'changed_pixels':int(np.any(delta>2e-5,axis=-1).sum()),'max_rgb_delta':float(delta.max())})
     assert all(c['changed_pixels']>0 for c in changes)
-    report.update({'status':'passed','changes':changes,'frame_count_per_mode':6,'cpu_wait_between_frames':True,'intermediate_cpu_wait':False})
+    report.update({'status':'passed','changes':changes,'frame_count_per_mode':6,'cpu_wait_between_frames':True,'intermediate_cpu_wait':False,'gpu_raw_history_frames_per_mode':5,'history_cpu_files_removed':True})
     save();print('sequence_fsr_json='+json.dumps(report))
 if __name__=='__main__':main()
