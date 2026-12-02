@@ -23,7 +23,7 @@ def main():
     sdk=p.loader.resolve().parent
     provider=sdk/"amd_fidelityfx_upscaler_dx12.dll"
     report={"runtime_approved":False,"actual_game_route":False,"zero_copy":False,"physical_gpu_measurement":False,
-            "model_sha256":EXPECTED,"provider_requested":"3.1.5","sdk_binaries_sha256":{f.name:m.sha(f) for f in (p.loader.resolve(),provider)},
+            "model_sha256":EXPECTED,"provider_requested":"3.1.6","sdk_binaries_sha256":{f.name:m.sha(f) for f in (p.loader.resolve(),provider)},
             "status":"pending","runs":[]}
     def save():
         (p.out/"actual-fsr-report.json").write_text(json.dumps(report,indent=2)+"\n")
@@ -35,7 +35,7 @@ def main():
             print(r.stdout,flush=True);print(r.stderr,flush=True)
             row={"label":label,"returncode":r.returncode,"stdout":r.stdout,"stderr":r.stderr}
             report["runs"].append(row);save()
-            if r.returncode or "actual_fsr_status=dispatched provider=3.1.5" not in r.stdout:
+            if r.returncode or "actual_fsr_status=dispatched provider=3.1.6" not in r.stdout:
                 report["status"]="backend_not_verified";save();raise RuntimeError("Actual SDK dispatch not verified")
         except subprocess.TimeoutExpired:
             report["status"]="backend_timeout";save();raise
