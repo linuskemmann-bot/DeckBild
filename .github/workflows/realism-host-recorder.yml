@@ -1,8 +1,8 @@
-name: Realism late-bound queue, private history and neural FSR
+name: Realism neural FSR with sealed host binding restoration
 on:
   push:
     branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-host-recorder.yml','experiments/realism-lite/d3d12/runway-host-recorder.h','experiments/realism-lite/d3d12/runway-ffx-input.h','experiments/realism-lite/d3d12/instrument-host-recorder.py','experiments/realism-lite/d3d12/runway-late-slot.h','experiments/realism-lite/d3d12/late-slot-test.cpp']
+    paths: ['.github/workflows/realism-host-recorder.yml','experiments/realism-lite/d3d12/runway-host-recorder.h','experiments/realism-lite/d3d12/runway-ffx-input.h','experiments/realism-lite/d3d12/instrument-host-recorder.py','experiments/realism-lite/d3d12/runway-late-slot.h','experiments/realism-lite/d3d12/late-slot-test.cpp','experiments/realism-lite/d3d12/runway-host-restore.h','experiments/realism-lite/d3d12/runway-root-constants.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -102,6 +102,8 @@ jobs:
           python -c "from pathlib import Path; rows=[f'owned_history_frame={i} private_copy=1 recycled_engine_inputs=1 retired=1 reset={int(i in (0,3))}' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 private GPU history copies with recycled inputs and exact fence retirement')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from pathlib import Path; rows=[f'late_owner_frame={i} actual_queue=1 reset_gated=1 retired=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 actual late queue and reset-gated neural FSR receipts')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; rows=[f'host_restore_frame={i} sealed_before_record=1 replay_after_fsr=1 consumer_dispatch=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 sealed host binding restores after actual FSR dispatch')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
