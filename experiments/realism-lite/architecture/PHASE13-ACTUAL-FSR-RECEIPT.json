@@ -1,0 +1,109 @@
+{
+  "run_id": 46867800203,
+  "source_commit": "f4097fa36478f0374d443db4ec613d226fb4aa9a",
+  "job_id": 143413665830,
+  "previous_success": 46867792544,
+  "first_version_mismatch": 46867525276,
+  "authenticode_gate": "both official AMD DLLs valid",
+  "artifacts": [
+    {
+      "id": 15597530083,
+      "name": "runway-actual-fsr-evidence",
+      "digest": "sha256:3170268615c286cc0152af08832b2dc3469308f15e1a5a6f820cd46760d1882f",
+      "size_in_bytes": 1837762
+    }
+  ],
+  "model_report": {
+    "runtime_approved": false,
+    "backend": "D3D12 WARP",
+    "compact_scratch": true,
+    "texture_handoff": true,
+    "queued_handoff": false,
+    "model": "blend-0.125",
+    "dilation": [
+      1,
+      4
+    ],
+    "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+    "cases": [
+      {
+        "scene_linear": {
+          "max_error": 5.960464477539062e-7,
+          "changed_eligible": 1690,
+          "protected_exact": 4454,
+          "off_exact": true,
+          "invalid_exposure_exact": true,
+          "alpha_exact": true,
+          "bounded_delta": true,
+          "typed_texture_readback_exact": true,
+          "source_unchanged": true,
+          "texture_off_exact": true,
+          "texture_invalid_exposure_exact": true
+        },
+        "case": "fsr-clean",
+        "shape": [
+          64,
+          96
+        ],
+        "feature_max_error": 1.7881393432617188e-7,
+        "cnn_max_error": 2.384185791015625e-7,
+        "history_valid": 0,
+        "mask_exact": true,
+        "off_exact_proxy": true,
+        "guard_protected_exact": true,
+        "guard_protected_count": 4452
+      }
+    ],
+    "live_game_route": false,
+    "logical_800p_bytes": {
+      "original_pack": 57344000,
+      "pooled_pack": 23552000,
+      "original_pack_scratch_output": 118784000,
+      "pooled_pack_scratch_output": 84992000,
+      "guard_validity_plane": 4096000,
+      "guarded_pooled_pack": 27648000,
+      "guarded_pooled_pack_scratch_proxy_linear_output": 89088000
+    }
+  },
+  "backend_report": {
+    "runtime_approved": false,
+    "actual_game_route": false,
+    "zero_copy": false,
+    "physical_gpu_measurement": false,
+    "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+    "provider_requested": "3.1.6",
+    "sdk_binaries_sha256": {
+      "amd_fidelityfx_loader_dx12.dll": "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb",
+      "amd_fidelityfx_upscaler_dx12.dll": "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"
+    },
+    "status": "passed",
+    "runs": [
+      {
+        "label": "original",
+        "returncode": 0,
+        "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndispatch_rc=0\nactual_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 fence=1\n",
+        "stderr": ""
+      },
+      {
+        "label": "model-off",
+        "returncode": 0,
+        "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndispatch_rc=0\nactual_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 fence=1\n",
+        "stderr": ""
+      },
+      {
+        "label": "model-on",
+        "returncode": 0,
+        "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndispatch_rc=0\nactual_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 fence=1\n",
+        "stderr": ""
+      }
+    ],
+    "off_max_abs_error": 0,
+    "on_max_rgb_delta": 0.002043008804321289,
+    "on_mean_rgb_delta": 0.00005422726826509461,
+    "changed_output_pixels": 12780,
+    "output_extent": [
+      192,
+      128
+    ]
+  }
+}
