@@ -58,7 +58,9 @@ jobs:
           foreach ($n in @("amd_fidelityfx_loader_dx12.dll","amd_fidelityfx_upscaler_dx12.dll")) {
             $p = Join-Path $bin $n
             Get-FileHash -Algorithm SHA256 $p
-            Get-AuthenticodeSignature $p | Select-Object Status,StatusMessage,@{n='Signer';e={$_.SignerCertificate.Subject}} | Format-List
+            $sig = Get-AuthenticodeSignature $p
+            $sig | Select-Object Status,StatusMessage,@{n='Signer';e={$_.SignerCertificate.Subject}} | Format-List
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=Advanced Micro Devices,') { throw 'Official AMD signature required' }
           }
       - name: Verify permanent frozen model
         shell: bash
