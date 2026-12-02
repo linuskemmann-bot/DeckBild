@@ -87,5 +87,96 @@
     "changed_pixels": 12780,
     "on_max_rgb_delta": 0.002043008804321289,
     "on_mean_rgb_delta": 0.00005422726826509461
+  },
+  "optimized_repeat": {
+    "run_id": 46869193627,
+    "source_commit": "28dd32b0877f26daa24e2d3c72ee421098a0e35c",
+    "job_id": 143418532063,
+    "artifacts": [
+      {
+        "id": 15595384621,
+        "name": "runway-direct-fsr-evidence",
+        "digest": "sha256:9bfed76ba06426c896adba23371e4f97de68e5f64419ed3277a7d0e567a7d7cb",
+        "size_in_bytes": 2404591
+      }
+    ],
+    "report": {
+      "runtime_approved": false,
+      "actual_game_route": false,
+      "physical_gpu_measurement": false,
+      "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+      "provider": "3.1.6",
+      "reference_report": {
+        "runtime_approved": false,
+        "actual_game_route": false,
+        "zero_copy": false,
+        "physical_gpu_measurement": false,
+        "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+        "provider_requested": "3.1.6",
+        "sdk_binaries_sha256": {
+          "amd_fidelityfx_loader_dx12.dll": "e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb",
+          "amd_fidelityfx_upscaler_dx12.dll": "aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace"
+        },
+        "status": "passed",
+        "runs": [
+          {
+            "label": "original",
+            "returncode": 0,
+            "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndispatch_rc=0\nactual_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 fence=1\n",
+            "stderr": ""
+          },
+          {
+            "label": "model-off",
+            "returncode": 0,
+            "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndispatch_rc=0\nactual_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 fence=1\n",
+            "stderr": ""
+          },
+          {
+            "label": "model-on",
+            "returncode": 0,
+            "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndispatch_rc=0\nactual_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 fence=1\n",
+            "stderr": ""
+          }
+        ],
+        "off_max_abs_error": 0,
+        "on_max_rgb_delta": 0.002043008804321289,
+        "on_mean_rgb_delta": 0.00005422726826509461,
+        "changed_output_pixels": 12780,
+        "output_extent": [
+          192,
+          128
+        ]
+      },
+      "status": "passed",
+      "runs": [
+        {
+          "mode": "off",
+          "returncode": 0,
+          "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndirect_fsr_dispatch_rc=0\ndirect_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 on=0 producer_fence=1 consumer_fence=2 intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n",
+          "stderr": "D:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\n\u0000scene-linear-compose.hlsl(14,28-50): warning X3571: pow(f, e) will not work for negative f, use abs(f) or conditionally handle negative values if you expect them\n\u0000",
+          "reference_max_abs_error": 0,
+          "bit_exact": true
+        },
+        {
+          "mode": "on",
+          "returncode": 0,
+          "stdout": "version_query_rc=0 count=2\navailable_provider=3.1.6 id=17700776140660019206\navailable_provider=2.3.4 id=17700776140655833092\ncreate_rc=0\ndirect_fsr_dispatch_rc=0\ndirect_fsr_status=dispatched provider=3.1.6 id=17700776140660019206 on=1 producer_fence=1 consumer_fence=2 intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n",
+          "stderr": "D:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(18,60): warning X4000: use of potentially uninitialized variable (decode)\nD:\\a\\DeckBild\\DeckBild\\experiments\\realism-lite\\d3d12\\runway-scene-pool.hlsl(26,33): warning X4000: use of potentially uninitialized variable (convert)\n\u0000scene-linear-compose.hlsl(14,28-50): warning X3571: pow(f, e) will not work for negative f, use abs(f) or conditionally handle negative values if you expect them\n\u0000",
+          "reference_max_abs_error": 0,
+          "bit_exact": true
+        }
+      ],
+      "direct_gpu_texture": true,
+      "intermediate_readbacks": 0,
+      "intermediate_uploads": 0,
+      "intermediate_cpu_waits": 0,
+      "output_extent": [
+        192,
+        128
+      ],
+      "changed_pixels": 12780,
+      "on_max_rgb_delta": 0.002043008804321289,
+      "on_mean_rgb_delta": 0.00005422726826509461
+    }
   }
 }
