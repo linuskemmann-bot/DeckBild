@@ -49,6 +49,26 @@ int main(int argc,char** argv){try{
       read(repeat?"repeat":"on");
       if(!preview.Retire()||preview.Failed()||preview.Pending())throw std::runtime_error("retire");
     }
+#if defined(REALISM_RGB_DETAIL_RESEARCH)
+    // Separate owned diagnostic pass on original source. No readback added
+    // to the actual presentation controller or shipping code.
+    upload();
+    realism::ShadowRecord stages(t.dev.Get(),src->GetDesc(),true,false,false,true);
+    Res low=stages.Low(),raw=stages.Residual(),out=stages.Preview();
+    auto lr=t.transfer(low,false),rr=t.transfer(raw,false),pr=t.transfer(out,false);
+    OK(t.alloc->Reset());OK(t.cmd->Reset(t.alloc.Get(),nullptr));
+    if(!stages.Record(t.cmd.Get(),src.Get(),true,true,1.f))throw std::runtime_error("diagnostic record");
+    auto capture=[&](Res r,const Test::Transfer& tr){
+        t.transition(r,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        t.copy(r,tr,false);
+        t.transition(r,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    };
+    capture(low,lr);capture(raw,rr);capture(out,pr);t.finish();
+    const auto suffix="-"+std::to_string(i);
+    t.save(lr,dir+"/detail-low"+suffix+".rgba16f");
+    t.save(rr,dir+"/detail-raw"+suffix+".rgba16f");
+    t.save(pr,dir+"/detail-stage"+suffix+".rgba8");
+#endif
     upload();permit.sdrCodeVerified=false;permit.scrgbCodeVerified=true;
     if(preview.Submit(src.Get(),permit)!=realism::PresentationResult::Bypass)throw std::runtime_error("wrong encoding");
     read("denied");

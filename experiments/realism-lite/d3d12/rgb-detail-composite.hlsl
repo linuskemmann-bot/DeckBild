@@ -23,17 +23,29 @@ void main(uint3 id:SV_DispatchThreadID){
  float gate=saturate((local-.004)/.024)*saturate((.38-local)/.18);
  if(gate==0){outputColor[p]=src;return;}
  float2 uv=(float2(p)+.5)*.5-.5;int2 base=int2(floor(uv));float2 f=frac(uv);
- float3 bilColor=0;float4 bil=0,guided=0;float total=0;
+ float3 bilColor=0;float4 bil=0;float3 differences[4];float4 taps[4];float coefficients[4];
  [unroll] for(int y=0;y<2;y++)[unroll] for(int x=0;x<2;x++){
    int2 q=clamp(base+int2(x,y),int2(0,0),low-1);float3 c=lowColor.Load(int3(q,0)).rgb;
    float4 r=residual.Load(int3(q,0));
    if(!rgbOK(c)||!finite4(r)||abs(r.a)>.25||any(abs(r.rgb)>.101)){outputColor[p]=src;return;}
    float k=(x==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
-   float3 diff=src.rgb-c;float wt=k*exp(-dot(diff,diff)/.0128);
-   bilColor+=k*c;bil+=k*r;guided+=wt*r;total+=wt;
+   int i=y*2+x;
+   differences[i]=src.rgb-c;taps[i]=r;coefficients[i]=k;
+   bilColor+=k*c;bil+=k*r;
  }
  float3 diff=src.rgb-bilColor;float dist=dot(diff,diff);
- float4 mix=dist<=.0025?bil:guided/max(total,1e-8)*saturate(total/.25);
+ // Continuous transition avoids hard branch changes near the old .0025 cutoff.
+ // Exact bilinear interior skips four exponentials; guided only where needed.
+ float4 mix=bil;
+ [branch] if(dist>.0020){
+   float4 guided=0;float total=0;
+   [unroll] for(int i=0;i<4;i++){
+     float wt=coefficients[i]*exp(-dot(differences[i],differences[i])/.0128);
+     guided+=wt*taps[i];total+=wt;
+   }
+   float t=saturate((dist-.0020)/.0010);t=t*t*(3-2*t);
+   mix=lerp(bil,guided/max(total,1e-8)*saturate(total/.25),t);
+ }
  float3 high=clamp(diff,-.12,.12)*saturate(1-dist/.06);
  float3 result=saturate(src.rgb+(mix.rgb+mix.a*high)*gate*saturate(strength));
  outputColor[p]=float4(result,src.a);
