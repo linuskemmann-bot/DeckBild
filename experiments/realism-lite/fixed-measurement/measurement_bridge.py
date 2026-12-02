@@ -129,10 +129,13 @@ class SessionBridge:
             return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason")}
         if op=="prepare":
             before=r["before"]
-            check(r["consent"] is True and type(before) is str and len(before.encode())<=16384 and "\0" not in before,"invalid_consent")
+            check(r["consent"] is True and (before is None or type(before) is str and len(before.encode())<=16384 and "\0" not in before),"invalid_consent")
             check(not current or current.get("run")==run,"session_busy")
             if current:
-                check(current.get("phase") in ("prepared","confirmed") and digest(before) in (current.get("before_sha"),current.get("launch_sha")),"profile_recovery_required")
+                if current.get("passive") and current.get("no_options"):
+                    check(before is None and current.get("phase") in ("prepared","confirmed"),"profile_changed")
+                    return {"phase":current["phase"],"launch":None,"selection":current["selection"],"passive":True,"no_options":True}
+                check(type(before) is str and current.get("phase") in ("prepared","confirmed") and digest(before) in (current.get("before_sha"),current.get("launch_sha")),"profile_recovery_required")
                 if current.get("passive"):
                     check(digest(before)==current["before_sha"],"profile_changed")
                     return {"phase":current["phase"],"launch":before,"selection":current["selection"],"passive":True}
@@ -146,6 +149,14 @@ class SessionBridge:
             # Never change the selected upscaler or FG. Stock includes unmanaged/native
             # games; only an explicitly applied FSR 3.1/off profile is instrumentable
             # with this qualified observer. Other modes keep ordinary telemetry.
+            if before is None:
+                if requested["scale"]=="fsr3" and requested["fg"]=="off":
+                    return {"phase":"needs_options","selection":requested}
+                # Pure read-only observation has no Steam launch-option dependency.
+                record={"schema":SCHEMA,"run":run,"phase":"prepared","borrowed":True,
+                        "passive":True,"no_options":True,"selection":requested,"observer_reason":"observer_not_loaded"}
+                save_json(self.record,record)
+                return {"phase":"prepared","launch":None,"selection":requested,"passive":True,"no_options":True}
             if requested["scale"]!="fsr3" or requested["fg"]!="off":
                 if previous is not None:
                     check(previous.get("phase")=="done" and previous.get("files_ready") is True and previous.get("launch")==before,"profile_recovery_required")
@@ -187,7 +198,7 @@ class SessionBridge:
                 raise ValueError("profile_prepare_failed")
         check(current.get("run")==run,"session_missing")
         if op=="confirm":
-            opts=r["options"];check(type(opts) is str and len(opts.encode())<=16384 and digest(opts)==current.get("launch_sha"),"launch_not_confirmed")
+            opts=r["options"];check((opts is None and current.get("no_options") is True) or (type(opts) is str and len(opts.encode())<=16384 and digest(opts)==current.get("launch_sha")),"launch_not_confirmed")
             check(current.get("phase") in ("prepared","confirmed"),"invalid_phase")
             if current.get("passive"):
                 current["phase"]="confirmed";save_json(self.record,current)
@@ -200,7 +211,7 @@ class SessionBridge:
             return {"phase":"confirmed"}
         if op=="arm":
             check(current.get("phase") in ("confirmed","armed"),"invalid_phase")
-            opts=r["options"];check(type(opts) is str and digest(opts)==current.get("launch_sha"),"launch_not_confirmed")
+            opts=r["options"];check((opts is None and current.get("no_options") is True) or (type(opts) is str and digest(opts)==current.get("launch_sha")),"launch_not_confirmed")
             if not current.get("passive"):self.profile(current)
             if current["phase"]=="confirmed":
                 current.update(phase="armed",started_ns=time.time_ns(),seen_running=False)
