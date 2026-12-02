@@ -13,6 +13,12 @@ def check(ok,code):
     if not ok:raise ValueError(code)
 def digest(s):return hashlib.sha256(s.encode()).hexdigest()
 def profile_digest(p):return digest(json.dumps(p,sort_keys=True,allow_nan=False,separators=(",",":")))
+def selection(p):
+    # This is the selected DeckBild profile, not a claim about the game's native backend.
+    if p is None:return {"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}
+    scale=p.get("scale");fg=p.get("fg")
+    return {"app_id":292030,"api":"unknown","scale":scale if scale in ("stock","auto","fsr2","fsr3","fsr4","xess","dlss","nis","native") else "unknown",
+            "fg":fg if fg in ("off","xe","fsr","auto","dlss","on","fsr3","fsr4") else "unknown"}
 def unique(pairs):
     out={}
     for k,v in pairs:
@@ -106,25 +112,47 @@ class SessionBridge:
         if op=="attach":
             check(not current,"session_busy")
             check(bool(self.runtime.processes(APP)),"game_not_observed")
-            p,target=self.profile()
+            previous=self.plugin._read(APP) if self.plugin._file(APP).exists() else None
+            requested=selection(previous)
             started=time.time_ns()
-            baseline=log_slice(target,started,baseline_only=True)
-            record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
-                    "launch_sha":digest(p["launch"]),"live_attach":True,"baseline":baseline}
+            try:
+                p,target=self.profile()
+                baseline=log_slice(target,started,baseline_only=True)
+                record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
+                        "launch_sha":digest(p["launch"]),"live_attach":True,"baseline":baseline,"selection":requested}
+            except (ValueError,OSError) as e:
+                code=str(e)
+                reason="observer_not_loaded" if code=="profile_not_confirmed" else "observer_profile_changed" if code=="profile_changed" else "observation_missing"
+                record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
+                        "live_attach":True,"passive":True,"selection":requested,"observer_reason":reason}
             save_json(self.record,record)
-            return {"phase":"armed"}
+            return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason")}
         if op=="prepare":
             before=r["before"]
             check(r["consent"] is True and type(before) is str and len(before.encode())<=16384 and "\0" not in before,"invalid_consent")
             check(not current or current.get("run")==run,"session_busy")
             if current:
                 check(current.get("phase") in ("prepared","confirmed") and digest(before) in (current.get("before_sha"),current.get("launch_sha")),"profile_recovery_required")
+                if current.get("passive"):
+                    check(digest(before)==current["before_sha"],"profile_changed")
+                    return {"phase":current["phase"],"launch":before,"selection":current["selection"],"passive":True}
                 p=self.plugin._read(APP)
                 check(p.get("files_ready") is True and digest(p["launch"])==current.get("launch_sha"),"profile_changed")
-                return {"phase":current["phase"],"launch":p["launch"]}
+                return {"phase":current["phase"],"launch":p["launch"],"selection":current.get("selection",selection(p))}
             check(not self.runtime.processes(APP),"game_running")
             from realism_pin import ID
             previous=self.plugin._read(APP) if self.plugin._file(APP).exists() else None
+            requested=selection(previous)
+            # Never change the selected upscaler or FG. Stock includes unmanaged/native
+            # games; only an explicitly applied FSR 3.1/off profile is instrumentable
+            # with this qualified observer. Other modes keep ordinary telemetry.
+            if requested["scale"]!="fsr3" or requested["fg"]!="off":
+                if previous is not None:
+                    check(previous.get("phase")=="done" and previous.get("files_ready") is True and previous.get("launch")==before,"profile_recovery_required")
+                record={"schema":SCHEMA,"run":run,"phase":"prepared","before_sha":digest(before),"launch_sha":digest(before),
+                        "borrowed":True,"passive":True,"selection":requested,"observer_reason":"observer_not_loaded"}
+                save_json(self.record,record)
+                return {"phase":"prepared","launch":before,"selection":requested,"passive":True}
             if previous is not None:
                 check(previous.get("phase")=="done" and previous.get("files_ready") is True
                       and previous.get("launch")==before,"profile_recovery_required")
@@ -132,9 +160,9 @@ class SessionBridge:
                     # Existing user-owned observer: borrow it without modifying files/options.
                     self.profile()
                     record={"schema":SCHEMA,"run":run,"phase":"prepared","before_sha":digest(before),
-                            "launch_sha":digest(before),"borrowed":True}
+                            "launch_sha":digest(before),"borrowed":True,"selection":requested}
                     save_json(self.record,record)
-                    return {"phase":"prepared","launch":before}
+                    return {"phase":"prepared","launch":before,"selection":requested}
                 version=previous.get("opti_version")
                 check(previous.get("observation_log_before") is None
                       and not previous.get("native_realism") and not previous.get("realism_auto_color")
@@ -144,16 +172,16 @@ class SessionBridge:
                 prior={k:previous.get(k) for k in ("scale","fg","opti_version","opti_proxy","original","launch","target")}
             else:prior=None
             record={"schema":SCHEMA,"run":run,"phase":"preparing","before_sha":digest(before),"prior":prior,
-                    "prior_sha":profile_digest(previous) if previous is not None else None}
+                    "prior_sha":profile_digest(previous) if previous is not None else None,"selection":requested}
             save_json(self.record,record)
             try:
                 # The exact managed transaction already verifies game paths, DLL
                 # ownership, external modifications and launch-option conflicts.
-                p=self.plugin._apply(APP,"fsr3","off",before,None,ID)
+                p=self.plugin._apply(APP,requested["scale"],requested["fg"],before,None,ID)
                 check(p.get("files_ready") is True and type(p.get("launch")) is str,"profile_prepare_failed")
                 record.update(phase="prepared",launch_sha=digest(p["launch"]),owned_sha=profile_digest(p))
                 save_json(self.record,record)
-                return {"phase":"prepared","launch":p["launch"]}
+                return {"phase":"prepared","launch":p["launch"],"selection":requested}
             except Exception:
                 record["phase"]="prepare_failed";save_json(self.record,record)
                 raise ValueError("profile_prepare_failed")
@@ -161,6 +189,9 @@ class SessionBridge:
         if op=="confirm":
             opts=r["options"];check(type(opts) is str and len(opts.encode())<=16384 and digest(opts)==current.get("launch_sha"),"launch_not_confirmed")
             check(current.get("phase") in ("prepared","confirmed"),"invalid_phase")
+            if current.get("passive"):
+                current["phase"]="confirmed";save_json(self.record,current)
+                return {"phase":"confirmed","passive":True}
             if current["phase"]=="prepared":
                 p=self.plugin._read(APP)
                 if p.get("phase")!="done":self.plugin._finish(APP,opts)
@@ -170,11 +201,11 @@ class SessionBridge:
         if op=="arm":
             check(current.get("phase") in ("confirmed","armed"),"invalid_phase")
             opts=r["options"];check(type(opts) is str and digest(opts)==current.get("launch_sha"),"launch_not_confirmed")
-            self.profile(current)
+            if not current.get("passive"):self.profile(current)
             if current["phase"]=="confirmed":
                 current.update(phase="armed",started_ns=time.time_ns(),seen_running=False)
                 save_json(self.record,current)
-            return {"phase":"armed"}
+            return {"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason")}
         if op=="probe":
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
             running=bool(self.runtime.processes(APP))
@@ -185,6 +216,7 @@ class SessionBridge:
             if current.get("phase")=="collected":return {"report":current["report"]}
             check(current.get("phase")=="armed" and current.get("seen_running") is True,"game_not_observed")
             if op=="collect":check(not self.runtime.processes(APP),"game_running")
+            if current.get("passive"):raise ValueError(current.get("observer_reason","observer_not_loaded"))
             p,target=self.profile(current)
             from game_observation_export import capture
             try:
@@ -279,7 +311,7 @@ class SessionBridge:
             result=await self.plugin._run(self.invoke,r)
             body={"ok":True,"result":result}
         except Exception as e:
-            codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","peer_invalid","request_limit"}
+            codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observer_not_loaded","observer_profile_changed","peer_invalid","request_limit"}
             code=str(e) if isinstance(e,ValueError) and str(e) in codes else "bridge_failed"
             body={"ok":False,"error":code}
         try:
