@@ -1,0 +1,53 @@
+name: Runway identity-aware quality-ladder training
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-quality-ladder-train.yml'
+      - 'experiments/realism-lite/teacher/quality_ladder_train.py'
+      - 'experiments/realism-lite/teacher/test_quality_ladder_train.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"; echo "$3  $1.zip" | sha256sum -c; python -m zipfile -e "$1.zip" "$1"; }
+          fetch dataset 15584124962 6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e
+          fetch factory 15584349220 2c0edb03571327bd6b30ff0fbace34b76a261ee5fef10e6f58971a9ec9b177bf
+          fetch previous 15587522901 378a1e89ede12c46a9f13e0d572e116fe92a95fc8f96cf3fd4153bd03c0e7f1a
+          mkdir old fresh
+          fetch old/render-train 15587845490 db0c68c66023d08dc873a2c0edc358aaf01fcc7886dd4c6411c6bc0a4900d10e
+          fetch old/render-validation 15586412393 9e0907b8548c26640c7111f0889c114707d400b91e787f3d0438910d39406a48
+          fetch old/render-test 15587321227 8af9d3b2dbb5c0171073e2c8a2909030abefc767f9917bb1fb5280d2cf78419b
+          fetch old/render-head 15587726126 275117deb27f4400793418e3dfdfabdc15020458fd8671086cd66bf16af20b70
+          fetch fresh/quality-ladder-train 15588212459 f4ab8ff5df4d2026800b78ce899955d666c8ef63cfc967c0e8be7a3687db7d0f
+          fetch fresh/quality-ladder-validation 15588630351 2991a98798c6294808e3ec965ca70f91a69f61b751c0ece7977ce2f7f8771f6f
+          fetch fresh/quality-ladder-test 15587153011 b7b129ca0554b073f2c670acc70271b86f0114b2e488ff233705dd1c85220288
+      - run: |
+          python -m pip install numpy==1.26.4 'OpenEXR>=3.3,<4'
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m unittest -v test_quality_ladder_train
+          python quality_ladder_train.py dataset old factory previous fresh result --steps 540
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runway-quality-ladder-models
+          path: experiments/realism-lite/teacher/result/
+          if-no-files-found: warn
