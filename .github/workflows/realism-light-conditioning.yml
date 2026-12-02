@@ -1,0 +1,46 @@
+name: Runway separated lighting-conditioning challenge
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-light-conditioning.yml','experiments/realism-lite/teacher/light_conditioning.py','experiments/realism-lite/teacher/test_light_conditioning.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir v6 v7 fresh
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"; echo "$3  $1.zip" | sha256sum -c; python -m zipfile -e "$1.zip" "$1"; }
+          fetch v6/render-train 15588212459 f4ab8ff5df4d2026800b78ce899955d666c8ef63cfc967c0e8be7a3687db7d0f
+          fetch v7/render-train 15588628376 8905a8ce3ce86322589fc31da38f6d8471fc68586cc10ef9244938fb2e4a22ff
+          fetch previous 15588681553 b87c61474707ac74f573129aa0ba0973cad5351cb226ff9467d897cdbf76400f
+          fetch fresh/light-factorial-train 15590201707 450ee7db0a6cdffcf773e364196614df1e3a5eabfe8095798aa73dabece74248
+          fetch fresh/light-factorial-validation 15589596934 3013241f7c7169eb8849a848a0896c7d7e6af17001c68726b11f6f0b9f20af48
+          fetch fresh/light-factorial-test 15589596950 76b41f2e9faf5465d779025fd48ff7c78d70a2eabe8a76bfd16a0dd54a24d31d
+      - run: |
+          python -m pip install numpy==1.26.4 scipy==1.13.1 'OpenEXR>=3.3,<4'
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m unittest -v test_light_conditioning
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python light_conditioning.py fresh v6 v7 previous result --steps 1000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runway-light-conditioned-models
+          path: experiments/realism-lite/teacher/result/
+          if-no-files-found: warn
