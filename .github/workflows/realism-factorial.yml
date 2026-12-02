@@ -1,0 +1,103 @@
+name: Realism controlled width grid and phase comparison
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-factorial.yml'
+      - 'experiments/realism-lite/teacher/architecture-factorial.py'
+      - 'experiments/realism-lite/teacher/render-factorial-holdout.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pillow==11.3.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/$1.zip"; echo "$3  /tmp/$1.zip" | sha256sum -c; }
+          fetch old 15539814589 07aac933aecd2a7b566279957ae911029da9f9fc0995bd13318e034c227f47ce
+          fetch failed 15579830224 ed2742738da2f763cdf389f6e500e9d0fc7776cfed0e9e218ae22e3fb2a8f0d0
+          fetch validation 15579464996 5f0fed2da391f0431ba14c3be39016dc9320d802c8720ea619cdaeb6f7d922a6
+          fetch previous 15581212108 cbe7c89ef71e58df0124a95df4e3e89080b3c82b9cb912f705ea379178b0d22c
+          fetch controls 15581825490 b0fe4662f9e7ee6d23bca81635e6a0197398e53a997969f2ec25e801571d6a96
+          python -m zipfile -e /tmp/controls.zip controls
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python architecture-factorial.py train /tmp/old.zip /tmp/failed.zip /tmp/validation.zip /tmp/previous.zip controls frozen --steps 1600
+      - uses: actions/upload-artifact@v4
+        with:
+          name: factorial-frozen
+          path: experiments/realism-lite/teacher/frozen/
+          if-no-files-found: error
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - run: |
+          python render-factorial-holdout.py unseen test
+          for p in unseen/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: factorial-unseen
+          path: |
+            experiments/realism-lite/teacher/unseen/**/pair.npz
+            experiments/realism-lite/teacher/unseen/**/manifest.json
+          if-no-files-found: error
+  compare:
+    needs: [train, render]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: factorial-frozen
+          path: experiments/realism-lite/teacher/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: factorial-unseen
+          path: experiments/realism-lite/teacher/unseen
+      - run: python -m pip install numpy==2.2.6 pillow==11.3.0
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python architecture-factorial.py test frozen unseen evidence
+      - uses: actions/upload-artifact@v4
+        with:
+          name: factorial-holdout
+          path: experiments/realism-lite/teacher/evidence/
+          if-no-files-found: error
