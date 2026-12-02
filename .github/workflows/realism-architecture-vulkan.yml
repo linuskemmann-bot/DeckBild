@@ -1,16 +1,19 @@
 name: Realism scalable Vulkan architecture validation and hardware package
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: ["Realism scalable model architecture search"]
-    types: [completed]
+  push:
     branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-architecture-vulkan.yml'
+      - 'experiments/realism-lite/gpu/arch-*.comp'
+      - 'experiments/realism-lite/gpu/architecture-bench.cpp'
+      - 'experiments/realism-lite/gpu/architecture-sweep-fixture.py'
+      - 'experiments/realism-lite/gpu/run-architecture-hardware.sh'
 permissions:
   contents: read
   actions: read
 jobs:
   verify:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -19,7 +22,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: experimental/realism-lite
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -28,12 +30,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y g++ libvulkan-dev glslang-tools spirv-tools mesa-vulkan-drivers vulkan-validationlayers
           python -m pip install numpy==2.2.6 pillow==11.3.0
-      - uses: actions/download-artifact@v4
-        with:
-          name: architecture-frozen
-          github-token: ${{ github.token }}
-          run-id: 46834225131
-          path: experiments/realism-lite/gpu/frozen
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15581825490/zip" > /tmp/architecture-frozen.zip
+          echo 'b0fe4662f9e7ee6d23bca81635e6a0197398e53a997969f2ec25e801571d6a96  /tmp/architecture-frozen.zip' | sha256sum -c
+          python -m zipfile -e /tmp/architecture-frozen.zip frozen
       - run: |
           set -euo pipefail
           mkdir build
