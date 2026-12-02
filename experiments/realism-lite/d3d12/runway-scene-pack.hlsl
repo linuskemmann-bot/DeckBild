@@ -7,7 +7,7 @@ Texture2D<float4> previousColor:register(t3);
 Texture2D<float> previousDepth:register(t4);
 RWStructuredBuffer<float> packed:register(u0);
 cbuffer Settings:register(b0){
- uint W,H,reset,linear;
+ uint W,H,reset,linearInput;
  float a,b,pa,pb;
  float sx,sy,jx,jy;
  float exposure,previousExposure,nearM,farM;
@@ -24,7 +24,7 @@ float3 proxy(float3 v){
 }
 bool convert(float3 c,float ex,out float3 v){
  v=0;if(!finite3(c))return false;
- if(linear!=0)v=proxy(c/ex);else{if(any(c<0)||any(c>1))return false;v=c;}
+ if(linearInput!=0)v=proxy(c/ex);else{if(any(c<0)||any(c>1))return false;v=c;}
  return finite3(v);
 }
 [numthreads(8,8,1)]
