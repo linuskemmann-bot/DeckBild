@@ -29,8 +29,21 @@ int main(int argc,char** argv){try{
    uint32_t args[]={mode,W,H,Ch,N,F,src,aux,dst,offset,enabled,0};
    vkCmdBindPipeline(c.cmd,VK_PIPELINE_BIND_POINT_COMPUTE,p.p);vkCmdBindDescriptorSets(c.cmd,VK_PIPELINE_BIND_POINT_COMPUTE,p.layout,0,1,&p.set,0,nullptr);vkCmdPushConstants(c.cmd,p.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,48,args);vkCmdDispatch(c.cmd,(n+127)/128,1,1);
  };
- auto execute=[&](bool on){
+ // Opt-in standalone timestamp benchmark, not an in-game timing claim.
+ const bool timing=std::getenv("DECKBILD_CNN_TIMING")!=nullptr;
+ VkQueryPool qp{};uint32_t bits=0;float period=0;
+ if(timing){
+   uint32_t n=0;vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&n,nullptr);
+   std::vector<VkQueueFamilyProperties> families(n);vkGetPhysicalDeviceQueueFamilyProperties(c.gpu,&n,families.data());
+   bits=families.at(c.family).timestampValidBits;
+   VkPhysicalDeviceProperties props{};vkGetPhysicalDeviceProperties(c.gpu,&props);period=props.limits.timestampPeriod;
+   if(!bits||bits>64||!std::isfinite(period)||period<=0)throw std::runtime_error("invalid timestamp support");
+   VkQueryPoolCreateInfo qc{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};qc.queryType=VK_QUERY_TYPE_TIMESTAMP;qc.queryCount=2;
+   VK(vkCreateQueryPool(c.dev,&qc,nullptr,&qp));
+ }
+ auto execute=[&](bool on,bool save=true){
    VK(vkResetCommandPool(c.dev,c.pool,0));VK(vkBeginCommandBuffer(c.cmd,&begin));
+   if(timing){vkCmdResetQueryPool(c.cmd,qp,0,2);vkCmdWriteTimestamp(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,qp,0);}
    uint32_t active=0,other=compact?0:size*2,depth=size,off=0;
    if(on){
      dispatch(0,0,0,active,off,1,size);sync();off+=N*Ch+N;
@@ -42,10 +55,24 @@ int main(int argc,char** argv){try{
      if(off!=count)throw std::runtime_error("weight ABI");
    }
    dispatch(pixelCompose?5:4,depth,guard?1:0,0,0,on?1:0,full*(pixelCompose?1:3));
+   if(timing)vkCmdWriteTimestamp(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,qp,1);
    VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};host.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);
    VK(vkEndCommandBuffer(c.cmd));VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};sub.commandBufferCount=1;sub.pCommandBuffers=&c.cmd;VK(vkQueueSubmit(c.queue,1,&sub,VK_NULL_HANDLE));VK(vkQueueWaitIdle(c.queue));
-   c.save(result,out+(on?"-on.f32":"-off.f32"));
+   if(save)c.save(result,out+(on?"-on.f32":"-off.f32"));
+   double ms=0;
+   if(timing){
+     uint64_t ts[2]{};VK(vkGetQueryPoolResults(c.dev,qp,0,2,sizeof(ts),ts,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT|VK_QUERY_RESULT_WAIT_BIT));
+     uint64_t mask=bits==64?~uint64_t(0):(uint64_t(1)<<bits)-1;
+     ms=double((ts[1]-ts[0])&mask)*period/1e6;
+     if(!std::isfinite(ms)||ms<=0)throw std::runtime_error("invalid GPU timestamp interval");
+   }
+   return ms;
  };
  execute(true);execute(false);
+ if(timing){
+   for(int i=0;i<3;i++)execute(true,false);
+   for(int i=0;i<20;i++)std::cout<<"cnn_timing_ms="<<execute(true,false)<<"\n";
+   vkDestroyQueryPool(c.dev,qp,nullptr);
+ }
  std::cout<<"scene_cnn_dispatch=passed parameters="<<count<<" logical_buffer_bytes="<<bytes<<" scratch_planes="<<planes<<" compose_invocations="<<full*(pixelCompose?1:3)<<" dimensions="<<W<<"x"<<H<<"\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
