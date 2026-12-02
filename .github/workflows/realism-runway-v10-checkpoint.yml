@@ -1,0 +1,80 @@
+name: Runway v10 durable guarded temporal archive
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-runway-v10-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/runway-v10
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/runway-v10/$1.zip"; echo "$3  /tmp/runway-v10/$1.zip" | sha256sum -c; }
+          fetch refine-light-0 15590672170 7b0f7b11ac19e7cae56621f0ed667c64a0995bc166897716fbafd2bc868b726e
+          fetch refine-light-1 15591102358 107ddf8ae22d0e7390c58dbcdfc05d9ae2ed9dfc12199a74ec1ed060c3d51aa2
+          fetch refine-light-2 15590413440 10ab1eefbed4fa03340749b43d2a8bd52a6e1da0c6df54baf440dd7291c2b74f
+          fetch refine-light-3 15589938867 4e11a2778e18299fc1fb1f1d9d723ae301891ffba4c2746a2926bd57230378ce
+          fetch finetune-light-0 15591471595 152959a53c39afa660ef6da05ed496540239ba54c1b300da6bad1e098843519b
+          fetch finetune-light-1 15591596492 35b94a4882be320980e789bf560da33b6b5fb9ed645d41c755cce842a8e38b25
+          fetch finetune-light-2 15591836140 48c8b0272931218f813d450c5b18f3402c7b44c9d12ca812aaf9fc61ee98d9f1
+          fetch finetune-light-3 15592170678 7d01e5e889d7ce53097472af10c17207ca85a4a57b822e9e657e4bb79e7482ad
+          fetch refinement 15590719503 95e529bf48e85915310470be051da5fe9f62c13878c88f933bff2a2746268831
+          fetch guard-d3d12 15590834384 b666ddc109c8eceec8ed74186c4371b7f7184a57de0e1f2d8de432e2a7c41963
+          PYTHONPATH=experiments/realism-lite/teacher python - <<'PY'
+          import json,pathlib,zipfile,numpy as np
+          from sequence_dataset import sha,validate
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-runway-v10')
+          for path in sorted(pathlib.Path('/tmp/runway-v10').glob('*.zip')):
+              folder=p/path.stem;folder.mkdir()
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  for info in z.infolist():
+                      if info.is_dir():continue
+                      rel=pathlib.PurePosixPath(info.filename)
+                      assert not rel.is_absolute() and '..' not in rel.parts and '\\' not in info.filename and info.file_size<32*1024*1024
+                      dst=folder.joinpath(*rel.parts);assert not dst.exists()
+                      dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(z.read(info))
+          clips=[]
+          for folder in sorted(p.glob('*-light-*')):
+              m=validate(folder/'dataset',partial=True);assert len(m['clips'])==1
+              c=m['clips'][0];clips.append(c);assert c['shape'][0]==6
+              q=folder/'raw'/c['clip_id'];s=json.loads((q/'sequence.json').read_text())
+              assert len(s['frames'])==6 and len({tuple(f['light_energy']) for f in s['frames']})>1
+              for frame in s['frames']:
+                  r=q/frame['directory'];a=json.loads((r/'manifest.json').read_text())
+                  for n in ('input','target'):
+                      z=a['files'][n];assert sha(r/z['file'])==z['sha256']
+          assert len(clips)==8 and len({c['seed'] for c in clips})==8
+          assert {(c['split'],c['family']) for c in clips}=={('validation','light-hall'),('test','light-gate'),('validation','light-pavilion'),('test','light-court')}
+          f=json.loads((p/'refinement'/'frozen.json').read_text());b=json.loads((p/'refinement'/'blind.json').read_text())
+          assert len(f['options'])==24 and not f['weights_changed'] and not b['all_quality_gates_pass']
+          assert b['models'][f['selected']]['fresh_gate']['passed']
+          r=json.loads((p/'guard-d3d12'/'risk'/'report.json').read_text())
+          assert not r['runtime_approved'] and len(r['cases'])==2 and all(x['guard_protected_exact'] for x in r['cases'])
+          assert r['logical_800p_bytes']['guarded_pooled_pack_scratch_proxy_linear_output']==105472000
+          files={str(f.relative_to(p)):sha(f) for f in sorted(p.rglob('*')) if f.is_file()}
+          (p/'SHA256SUMS.json').write_text(json.dumps(files,indent=2,sort_keys=True)+'\n')
+          print('runway_v10_verified_files',len(files),'clips',len(clips))
+          PY
+          branch=checkpoint/realism-runway-v10-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then echo 'Checkpoint exists; refusing overwrite'; exit 1; fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-runway-v10
+          git commit -m "Archive eight new moving-light sequences and verified guard/refinement receipts"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
