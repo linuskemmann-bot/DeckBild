@@ -1,0 +1,42 @@
+{
+  "run": 46858470685,
+  "artifact": 15591358572,
+  "artifact_sha256": "3f87b32224dbf74743b984b743c9e069d9780607f294b13beb8ca2e9d05e33ee",
+  "software_vulkan_only": true,
+  "runtime_approved": false,
+  "candidate": "blend-0.125",
+  "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+  "full_feature_buffer_only": true,
+  "cases": [
+    {
+      "shape": [
+        24,
+        32
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true,
+      "protected_exact": true,
+      "protected_pixels": 86
+    },
+    {
+      "shape": [
+        65,
+        101
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true,
+      "protected_exact": true,
+      "protected_pixels": 265
+    },
+    {
+      "shape": [
+        160,
+        256
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true,
+      "protected_exact": true,
+      "protected_pixels": 670
+    }
+  ]
+}

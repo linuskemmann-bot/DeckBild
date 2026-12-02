@@ -1,0 +1,71 @@
+{
+  "run": 46858470138,
+  "artifact": 15591763138,
+  "artifact_sha256": "18558935f9d275c1d54cb894ea498888eff3e4d87cce2118966472125bac701c",
+  "runtime_approved": false,
+  "backend": "D3D12 WARP",
+  "model": "blend-0.125",
+  "dilation": [
+    1,
+    4
+  ],
+  "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+  "cases": [
+    {
+      "scene_linear": {
+        "max_error": 4.76837158203125e-7,
+        "changed_eligible": 220,
+        "protected_exact": 548,
+        "off_exact": true,
+        "invalid_exposure_exact": true,
+        "alpha_exact": true,
+        "bounded_delta": true
+      },
+      "case": "fractional",
+      "shape": [
+        24,
+        32
+      ],
+      "feature_max_error": 1.7881393432617188e-7,
+      "cnn_max_error": 2.980232238769531e-7,
+      "history_valid": 665,
+      "mask_exact": true,
+      "off_exact_proxy": true,
+      "guard_protected_exact": true,
+      "guard_protected_count": 547
+    },
+    {
+      "scene_linear": {
+        "max_error": 4.76837158203125e-7,
+        "changed_eligible": 207,
+        "protected_exact": 506,
+        "off_exact": true,
+        "invalid_exposure_exact": true,
+        "alpha_exact": true,
+        "bounded_delta": true
+      },
+      "case": "reset",
+      "shape": [
+        23,
+        31
+      ],
+      "feature_max_error": 1.7881393432617188e-7,
+      "cnn_max_error": 2.980232238769531e-7,
+      "history_valid": 0,
+      "mask_exact": true,
+      "off_exact_proxy": true,
+      "guard_protected_exact": true,
+      "guard_protected_count": 505
+    }
+  ],
+  "live_game_route": false,
+  "logical_800p_bytes": {
+    "original_pack": 57344000,
+    "pooled_pack": 23552000,
+    "original_pack_scratch_output": 118784000,
+    "pooled_pack_scratch_output": 84992000,
+    "guard_validity_plane": 4096000,
+    "guarded_pooled_pack": 27648000,
+    "guarded_pooled_pack_scratch_proxy_linear_output": 105472000
+  }
+}
