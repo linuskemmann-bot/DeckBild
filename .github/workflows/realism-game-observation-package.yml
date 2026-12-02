@@ -63,6 +63,9 @@ jobs:
           p=Path('/tmp/observation-apply.py')
           s=p.read_text()
           s=s.replace('"auto"','"fsr3"')
+          # The actual 0.3.73 RPC uses auto_color; the passive profile keeps
+          # its positional signature while rejecting all active effect flags.
+          s=s.replace('consent="auto_color" if DUAL_TEST else "sdr"','consent="auto_color"')
           old='else:check(on["launch"].count("DECKBILD_REALISM_PREVIEW_SDR=1")==1,"launch contract")'
           assert s.count(old)==1
           s=s.replace(old,'''else:
