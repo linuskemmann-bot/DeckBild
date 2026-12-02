@@ -29,15 +29,10 @@ def deck_main(s):
         task = getattr(self, "observation_worker", None)''')
     s=once(s,'''            report = self._observation_export(appid)
             key = box.enqueue(report)''',
-'''            fixed = getattr(self, "fixed_bridge", None)
-            if (fixed and fixed.active()) or self._read(appid).get("fixed_measurement_managed") is True:
-                # The fixed Lab session exclusively owns the new report.
-                # Previously queued standalone receipts still retry below.
-                if not automatic:
-                    return {"upload_state": "pending", **self._observation_sync_status()}
-            else:
-                report = self._observation_export(appid)
-                key = box.enqueue(report)''')
+'''            # Lab exclusively creates new measurement reports.
+            # Keep draining previously persisted standalone receipts.
+            if not automatic:
+                return {"upload_state": "pending", **self._observation_sync_status()}''')
     return s
 def call_end(s,start):
     """Match the generated JS call, ignoring quoted parentheses."""
