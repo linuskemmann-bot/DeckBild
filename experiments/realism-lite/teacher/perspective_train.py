@@ -26,7 +26,7 @@ def pairs(root,split,cache):
     result=[]
     for i,p in enumerate(sorted(root.glob('**/manifest.json'))):
         m=json.loads(p.read_text());assert m['split']==split
-        name=p.parent.name+'-'+m['asset_id'];out=cache/(split+'-'+str(i)+'.npz')
+        name=p.parent.name+'-'+m['asset_id'];out=cache/(root.name+'-'+split+'-'+str(i)+'.npz')
         convert(p,out)
         with np.load(out,allow_pickle=False) as z:
             x=z['input'][None];y=z['target'][None];g=z['valid'];depth=z['depth']
