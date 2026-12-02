@@ -1,0 +1,148 @@
+name: Publish DeckBild 0.3.76 passive AutoSync updater
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/publish-autosync-0.3.76.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-deckbild-0.3.76
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      P: experiments/realism-lite/optiscaler-input
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify exact successful passive review artifacts
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46926900888" | jq -e '.conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46934557404" | jq -e '.conclusion=="success" and .head_sha=="1e4999d6a5ec333016d09e1ccd58ff79a1862f29"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15631821768/zip" > /tmp/old.zip
+          echo '818a8db60bb7980774b886a62b70957d1e2dcda2ff98d89be5eabafe7c1f9348  /tmp/old.zip' | sha256sum -c
+          unzip -p /tmp/old.zip DeckBild-0.3.74-FSR-observation-CI.zip > /tmp/base.zip
+          echo '929521a25d000d518dfcd683b66e820f26ab1800af69d9b211f28ce6fb8aa254  /tmp/base.zip' | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15635252385/zip" > /tmp/review.zip
+          echo '113731018b716a380eabe32ac196aa1d45ce3e3a61f1cb26543a4dc24e53a6b8  /tmp/review.zip' | sha256sum -c
+      - name: Reproduce exact tested AutoSync payload, preserve every ZIP entry mode
+        run: |
+          set -euo pipefail
+          test "$(git hash-object "$P/observation_sync.py")" = 3884863e8b951804a961f6e43bb825154eb0d641
+          test "$(git hash-object "$P/autosync-overlay.patch")" = d549cc1b9e509525096588b0ee36892df77eab4f
+          python3 "$P/build_session_package.py" /tmp/base.zip /tmp/review.zip /tmp/session --run 46934557404 --host 1e4999d6a5ec333016d09e1ccd58ff79a1862f29 --review-sha 113731018b716a380eabe32ac196aa1d45ce3e3a61f1cb26543a4dc24e53a6b8
+          (cd /tmp/session/fixture && git apply --check "$GITHUB_WORKSPACE/$P/autosync-overlay.patch" && git apply "$GITHUB_WORKSPACE/$P/autosync-overlay.patch")
+          cp "$P/observation_sync.py" /tmp/session/fixture/DeckBild/py_modules/
+          mkdir release
+          python3 - <<'PY'
+          import hashlib,json,zipfile,copy,ast
+          from pathlib import Path
+          root=Path('/tmp/session/fixture')
+          source=Path('/tmp/session/DeckBild-0.3.75-FSR-Komplettdiagnose.zip')
+          dest=Path('release/DeckBild-0.3.76.zip')
+          name='DeckBild/py_modules/observation_sync.py'
+          with zipfile.ZipFile(source) as z, zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=5) as w:
+              for i in z.infolist():
+                  w.writestr(copy.copy(i),b'' if i.is_dir() else (root/i.filename).read_bytes())
+              w.writestr(name,(root/name).read_bytes())
+          with zipfile.ZipFile(dest) as z:
+              assert z.testzip() is None
+              manifest={i.filename:{'sha256':hashlib.sha256(z.read(i)).hexdigest(),'external_attr':i.external_attr} for i in z.infolist()}
+              digest=hashlib.sha256(json.dumps(manifest,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+              assert digest=='b0b9d121154a02142d3448813d263caf131db59dedb4842b674168d644252cc0',digest
+              for n in z.namelist():
+                  if n.endswith('.py'):ast.parse(z.read(n).decode('utf-8-sig'))
+              c=json.loads(z.read('DeckBild/realism/candidate.json'))
+              assert all(c[k] is False for k in ('default_enabled','actual_game_route','runtime_approved','model_execution','installation_approved'))
+              assert c['auto_report_after_exit'] is True
+              assert hashlib.sha256(z.read('DeckBild/realism/OptiScaler.dll')).hexdigest()==c['dll_sha256']
+              assert json.loads(z.read('DeckBild/package.json'))['version']=='0.3.76'
+              Path('release/candidate.json').write_bytes(z.read('DeckBild/realism/candidate.json'))
+              z.extractall('/tmp/final')
+          print('exact_locally_tested_payload_verified=1',digest)
+          PY
+      - name: Validate release, original profile rollback and private AutoSync
+        run: |
+          set -euo pipefail
+          node --check /tmp/final/DeckBild/dist/index.js
+          python3 "$P/test_autosync_release.py" /tmp/final/DeckBild 2>&1 | tee release/autosync-tests.log
+          python3 "$P/test_observation_package.py" /tmp/final/DeckBild 2>&1 | tee release/rollback-tests.log
+          export HOME="$(mktemp -d)"
+          cd /tmp/final/DeckBild
+          python3 -m unittest discover -v -s tests 2>&1 | tee "$GITHUB_WORKSPACE/release/offline-tests.log"
+          PYTHONPATH=tests:py_modules python3 - <<'PY'
+          import hashlib,os
+          from pathlib import Path
+          import test_update_package
+          import main
+          p=Path(os.environ['GITHUB_WORKSPACE'])/'release/DeckBild-0.3.76.zip'
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          for v in ('0.3.57','0.3.73','0.3.74','0.3.75'):
+              r=main.Plugin()._update_request(p,v,'0.3.76',digest)
+              assert r['request'][:4]==[p.as_uri(),'DeckBild','0.3.76',digest],r
+          print('exact_updater_acceptance=passed')
+          PY
+      - name: Preserve corresponding observer source and pinned build instructions
+        run: |
+          set -euo pipefail
+          mkdir source
+          unzip -q /tmp/review.zip -d source
+          rm source/OptiScaler.dll
+          cp "$P"/instrument-submit-observe.py "$P"/instrument-list-lifecycle.py "$P"/instrument-binding-observe.py "$P"/instrument-session-details.py source/
+          cp .github/workflows/realism-session-observe.yml source/
+          cat > source/README.txt <<'EOF'
+          Exact Windows passive observer built in GitHub Actions run 46934557404.
+          Base: https://github.com/optiscaler/OptiScaler/tree/90d9568d576d93ebb2d6c1c207596d21e9900651
+          Clone that commit with recursive submodules; apply upstream.patch and copy the supplied
+          Realism*.h and runway-*.h to OptiScaler/inputs/. Build OptiScaler.sln using MSBuild
+          Release x64 on Windows 2022, as in the supplied workflow.
+          The included instrumentation scripts and patch describe all changes.
+          GPL-3.0-or-later observer, corresponding upstream source available at the pinned URL.
+          No model or image capture is enabled.
+          EOF
+          (cd source && zip -q -r ../release/OptiScaler-corresponding-source-patch.zip .)
+          curl -fL --retry 4 -o release/OptiScaler-LICENSE.txt https://raw.githubusercontent.com/optiscaler/OptiScaler/90d9568d576d93ebb2d6c1c207596d21e9900651/LICENSE
+          (cd release && sha256sum DeckBild-0.3.76.zip candidate.json OptiScaler-corresponding-source-patch.zip OptiScaler-LICENSE.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-0.3.76-AutoSync-release
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/experimental/realism-host-recorder'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeckBild-0.3.76-AutoSync-release
+          path: release
+      - name: Publish and independently verify actual updater download
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.3.76 >/dev/null 2>&1; then echo 'Refusing overwrite'; exit 1; fi
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.73
+          gh release create v0.3.76 release/* --target "$GITHUB_SHA" --latest --title 'DeckBild 0.3.76 – FSR-Diagnose AutoSync' --notes 'Reguläres Gaming-Mode-Updater-Paket mit ausdrücklich optionaler passiver Witcher-3-DX12-FSR-Diagnose. Alte Realism-/Diagnoseprofile vor dem Update deaktivieren, Spiel schließen. Danach FSR 3.1 und interne/externe Frame Generation aus, Diagnose aktivieren, kurz spielen und vollständig beenden. Strukturierter Bericht wird über die bereits autorisierte private DeckBild-Lab-Verbindung gesendet; Senden-/Retry-Knopf vorhanden. Keine Rohlogs, Bilder oder Zugangsdaten übertragen. Nicht die visuelle Alpha, keine aktive neuronale Bildverarbeitung. Offline-/Paket-/Rollback- und simulierte Uploadtests, reale Steam-Deck-Übertragung noch unbestätigt.'
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.3.76" and .prerelease==false and .draft==false'
+          mkdir downloaded
+          gh release download v0.3.76 --pattern DeckBild-0.3.76.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-0.3.76.zip release/DeckBild-0.3.76.zip
+          digest="$(sha256sum release/DeckBild-0.3.76.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.assets[]|select(.name=="DeckBild-0.3.76.zip")|.digest==$digest'
+          echo 'exact_updater_release_download_verified=1'
