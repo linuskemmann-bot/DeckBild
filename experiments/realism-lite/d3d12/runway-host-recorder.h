@@ -5,6 +5,7 @@
 // Before invoking FSR, the owner also has to guarantee restoration of host state.
 #include "runway-ffx-input.h"
 #include "runway-host-slot.h"
+#include "runway-late-slot.h"
 #include <d3dcompiler.h>
 #include <cstring>
 #include <stdexcept>
@@ -21,6 +22,7 @@ class HostRecorder {
  Pipe pack_,cnn_,compose_;
  R weights_;
  HostSlot slot_;
+ LateSlot late_;
  // Raw, private history snapshots, never references to reusable engine textures.
  // Only promote after the exact host submission fence has retired.
  struct Snapshot {
@@ -30,7 +32,7 @@ class HostRecorder {
     UINT flags=0;UINT64 native=0;
  };
  Snapshot previous_,pending_;
- enum class Route {Unset,ExternalHistory,OwnedHistory};
+ enum class Route {Unset,ExternalHistory,OwnedHistory,LateHistory};
  Route route_=Route::Unset;
  static constexpr UINT N=16,Ch=11,Count=1107;
  static_assert(sizeof(deckbild_qualified_weights)==Count*sizeof(float));
@@ -170,9 +172,9 @@ private:
     UINT64 generation,UINT64 nativeFrame,UINT64 signal,const Evidence& evidence,
     UINT flags,UINT previousFlags,float scaleX,float scaleY,float jitterX,float jitterY,
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool ownedHistory,bool exactComputeRead) noexcept{
-    const Route selected=ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
-    if(!Ready()||slot_.Busy()||!ownerRestoreProof||!list||!queue||!fence||
+    bool ownedHistory,bool exactComputeRead,bool lateBound=false) noexcept{
+    const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
+    if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
     try{
        Evidence proof=evidence;
@@ -183,7 +185,7 @@ private:
           // FFX descriptor declarations). Copy barriers restore both originals.
           if(!exactComputeRead||!proof.states||!proof.ownership||!proof.native||!proof.preUI||
              !proof.encoding||!proof.projection||!proof.motion||!proof.externalFGOff||
-             !Device(d_.Get(),queue)||!Device(d_.Get(),list)||!Device(d_.Get(),fence)||
+             (!lateBound&&(!Device(d_.Get(),queue)||!Device(d_.Get(),fence)))||!Device(d_.Get(),list)||
              current.commandList!=list)return false;
           const UINT w=current.renderSize.width,h=current.renderSize.height;
           if(w<4||h<4||w>1280||h>800||w%2||h%2||
@@ -191,7 +193,7 @@ private:
              !Texture(d_.Get(),current.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
           if(!current.reset){
              if(!previous_.color||!previous_.depth||previous_.native==UINT64_MAX||
-                nativeFrame!=previous_.native+1||!Same(previous_.queue.Get(),queue)||
+                nativeFrame!=previous_.native+1||(!lateBound&&!Same(previous_.queue.Get(),queue))||
                 !ColorTexture(d_.Get(),previous_.descriptor.color,w,h,typedHalf)||
                 !Texture(d_.Get(),previous_.descriptor.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
           }
@@ -239,7 +241,9 @@ private:
        if(ownedHistory){retain(capture.color.Get());retain(capture.depth.Get());}
        // All fallible allocation and descriptor validation precede the first
        // GPU command. A denied reserve cannot partially modify the host list.
-       if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,proof,deps))return false;
+       if(lateBound){
+          if(!late_.Reserve(d_.Get(),list,generation,nativeFrame,proof,deps))return false;
+       }else if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,proof,deps))return false;
        route_=selected;
        if(ownedHistory){pending_=std::move(capture);copyHistory(list,current,pending_);}
        record(list,s,params,corrected);
@@ -264,14 +268,28 @@ public:
     return TryRecordImpl(current,empty,list,queue,fence,generation,nativeFrame,signal,evidence,flags,flags,
       scaleX,scaleY,jitterX,jitterY,ownerRestoreProof,typedHalf,corrected,candidate,true,exactComputeRead);
  }
+ // Late-bound path: no queue/fence guess before recording. Completed
+ // history is immutable and only promoted after Reset and actual queue fence.
+ bool TryRecordHistoryLate(const ffxDispatchDescUpscale& current,
+    ID3D12GraphicsCommandList* list,UINT64 generation,UINT64 nativeFrame,const Evidence& evidence,
+    UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
+    bool ownerRestoreProof,bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate) noexcept{
+    ffxDispatchDescUpscale empty{};
+    return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
+      scaleX,scaleY,jitterX,jitterY,ownerRestoreProof,typedHalf,corrected,candidate,true,exactComputeRead,true);
+ }
+ bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
+ bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
+ bool LateReset(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.ResetObserved(l,generation,hr);}
  // Test/owner readiness only; no raw texture pointer escapes the recorder.
  bool HistoryReady(UINT64 native)const noexcept{return previous_.color&&previous_.depth&&previous_.native==native;}
  bool Submitted(ID3D12CommandQueue* q,ID3D12GraphicsCommandList* l,ID3D12Fence* f,UINT64 generation,UINT64 value,HRESULT hr){return slot_.Submitted(q,l,f,generation,value,hr);}
  bool Retire(){
-    if(!slot_.Retire())return false;
-    if(route_==Route::OwnedHistory){previous_=std::move(pending_);pending_=Snapshot{};}
+    if(route_==Route::LateHistory){if(!late_.Retire())return false;}
+    else if(!slot_.Retire())return false;
+    if(route_==Route::OwnedHistory||route_==Route::LateHistory){previous_=std::move(pending_);pending_=Snapshot{};}
     return true;
  }
- bool Busy()const noexcept{return slot_.Busy();}
+ bool Busy()const noexcept{return slot_.Busy()||late_.Busy();}
 };
 }
