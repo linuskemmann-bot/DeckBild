@@ -1,0 +1,14 @@
+{
+  "candidate": "original388",
+  "model_sha256": "639ca9b26261cfb9b8f6e24f9f4154f39490c93ef364b81ace1df2ac5088e5ca",
+  "promote": false,
+  "reasons": [
+    "independent_quality",
+    "gpu_parity",
+    "physical_game_budget",
+    "scene_route"
+  ],
+  "automatic_release": false,
+  "budget_ms": 2.0,
+  "reserve_mib": 2048
+}

@@ -1,0 +1,23 @@
+{
+  "README.md": "59aa74921dbe30f86c79f25ef00c6c372960c17a17378fe429b3c32cc117d9b0",
+  "frozen/original388.f32": "639ca9b26261cfb9b8f6e24f9f4154f39490c93ef364b81ace1df2ac5088e5ca",
+  "frozen/original388.json": "b434899bc3c6f6a8ec4149f7d95b4eccb900a629f5df372432ec8cf969d959c0",
+  "frozen/training-report.json": "86e61a821da5a68c28527f355cdba95ca16e4168fe49c22d3acd52625a18fedb",
+  "frozen/w128_f4.f32": "96de501b2f7be1d8f0714d2fefea471b7be3bbbf01b8e42e0143ae01bdf86548",
+  "frozen/w128_f4.json": "fe53041e5caf07183d2c45b760fb7e87069a0b4e3752e1d035da8e1f8d728c0e",
+  "frozen/w12_f2.f32": "40ba83c14f3dd5a81a44d0c9346f8bc78025db984068f32e82cc357bc7b2f2d8",
+  "frozen/w12_f2.json": "8f270643bd67973e1b33527a1b4c6d7fd2c015364b9b5eecb9226dfc459ab796",
+  "frozen/w32_f4.f32": "5904c6fcddb965b1d56ff286ad87cb3de6f1050d88d05f1c8346b037349499b5",
+  "frozen/w32_f4.json": "5a8714ab9887ce7878b1d85210ebf20f7005e8ab4ca8e57dcc680adc778b3d18",
+  "frozen/w64_f4.f32": "e744f9022f858b343e6846914dc44bf682fcac65c95e9cef202d469ac69f08fd",
+  "frozen/w64_f4.json": "13346a260f344089faaa30a2b13c485ad46883238479e2bee17fea72b9a75eeb",
+  "holdout-report.json": "5a5988e1900335321ebdf1979d5266c7d0d18d86dfeceb920a03cd020fd25c75",
+  "holdout/hall-14501.png": "99664c40945a26c00dc895583cd7eee7e6b41a1b5673cc519ff7090c5211ee51",
+  "holdout/holdout-report.json": "3a5ab9b1450a72103e6cafefd12f6fca72264b8948679cc81fa3c36c2ea6e7ad",
+  "holdout/shrine-14502.png": "b9b397ba68ca2c74698b6e34603f7f449047ec250e6625cde3bc942675c712d6",
+  "promotion.json": "0b00da03df643133777685968ab9540da6022514d7e49cfe7047d2151beffaf0",
+  "unseen/hall-14501/manifest.json": "8db54da33527a2c86af505831268e917b8d7fd52c697ce2914e3decceb13a958",
+  "unseen/hall-14501/pair.npz": "fbd825ff4474ba91572a73e0c7288b2cb512d1aed575e6fce64195bcfe6ec2fd",
+  "unseen/shrine-14502/manifest.json": "255a2a991762bd3bf43ea163cd1bcbcaa6563a9d21365cbfd3da496fb8aff48b",
+  "unseen/shrine-14502/pair.npz": "5be98d52bae14bac6cf195031e6c57a0cc696c0098f4a51c027ca58cac342ce1"
+}
