@@ -50,6 +50,22 @@ class FixedBridgeTests(Observation):
         reset=self.plugin._reset(self.appid,launch);self.plugin._finish(self.appid,reset["restore_to"])
         self.assertFalse(self.profile.exists())
         self.assertEqual((self.target/"libxess.dll").read_bytes(),b"original runtime")
+    def test_attach_snapshot_excludes_old_frames(self):
+        p=self.call("prepare",before=self.original,consent=True)
+        self.call("confirm",options=p["launch"])
+        self.call("release")
+        log=self.target/"DeckBildFSRObservation.log"
+        log.write_text(A.replace("feature_frame=12","feature_frame=1")+"\n")
+        self.running=True
+        self.call("attach")
+        with log.open("a") as f:f.write("\n".join((A,B,L,S,D))+"\npartial")
+        result=self.call("snapshot")["report"]
+        self.assertTrue(result["full_sample_coverage"])
+        rows=result["samples"]["actual_fsr_before_dispatch"]
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["feature_frame"],12)
+        self.call("release")
+        self.assertTrue(self.running)
     def test_local_socket(self):
         async def exercise():
             self.plugin.lock=asyncio.Lock()
@@ -71,5 +87,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_attach_snapshot_excludes_old_frames","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())
