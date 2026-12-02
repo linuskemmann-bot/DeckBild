@@ -1,0 +1,81 @@
+name: Publish exact qualified DeckBild 0.3.78 test pair
+on:
+  push:
+    branches: [experimental/lab-one-button-v2]
+    paths: ['.github/workflows/publish-qualified-pair-0.3.78.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: publish-qualified-pair-0.3.78
+  cancel-in-progress: false
+env:
+  PAIR_RUN: '46963871833'
+  PAIR_SHA: '88bc104315cfd7d353be48b4dd76ac69bd743c39'
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Require exact completed successful qualification
+        run: |
+          set -euo pipefail
+          timeout 600 gh run watch "$PAIR_RUN" --repo "$GH_REPO" --exit-status
+          gh api "repos/$GH_REPO/actions/runs/$PAIR_RUN" | jq -e --arg sha "$PAIR_SHA" '.head_sha==$sha and .head_branch=="experimental/lab-one-button-v2" and .status=="completed" and .conclusion=="success"'
+          gh api "repos/$GH_REPO/actions/runs/$PAIR_RUN/jobs" | jq -e '[.jobs[]|select(.name=="verify" and .conclusion=="success")]|length==1'
+          gh api "repos/$GH_REPO/actions/runs/$PAIR_RUN/artifacts" | jq -e --arg sha "$PAIR_SHA" '[.artifacts[]|select(.name=="DeckBild-fixed-measurement-pair-CI" and .expired==false and .workflow_run.head_sha==$sha)]|length==1'
+          gh run download "$PAIR_RUN" --repo "$GH_REPO" --name DeckBild-fixed-measurement-pair-CI --dir release
+          (cd release && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json,stat,zipfile
+          from pathlib import Path,PurePosixPath
+          root=Path("release")
+          for name,folder,v,required in (
+              ("DeckBild-0.3.78.zip","DeckBild","0.3.78",("py_modules/measurement_bridge.py",)),
+              ("DeckBild-Lab-0.4.31.zip","DeckBild Lab","0.4.31",("fixed_measurement.py","fixed_report.py","native_route.py","worker.py","worker_lifecycle.py"))):
+              with zipfile.ZipFile(root/name) as z:
+                  assert z.testzip() is None
+                  assert json.loads(z.read(folder+"/package.json"))["version"]==v
+                  names=z.namelist()
+                  assert len(names)==len(set(names))
+                  assert all(PurePosixPath(i.filename).parts[0]==folder and ".." not in PurePosixPath(i.filename).parts and not stat.S_ISLNK(i.external_attr>>16) for i in z.infolist())
+                  assert all(folder+"/"+n in names for n in required)
+          for f in ("fixed-bridge-tests.log","profile-tests.log","autosync-tests.log","lab-tests.log","deck-offline-tests.log","OptiScaler-corresponding-source-patch.zip","OptiScaler-LICENSE.txt"):
+              assert (root/f).is_file()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exact-qualified-pair-0.3.78
+          path: release/
+          if-no-files-found: error
+  publish:
+    needs: qualify
+    if: github.ref == 'refs/heads/experimental/lab-one-button-v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: exact-qualified-pair-0.3.78
+          path: release
+      - name: Publish only verified immutable test pair
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          if gh release view v0.3.78 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.77
+            gh release create v0.3.78 release/* --target "$PAIR_SHA" --latest --title 'DeckBild 0.3.78 – Einheitliche Messung, Spielstandard' --notes 'Testupdate: erst DeckBild 0.3.78 und Lab 0.4.31 aktualisieren. Nur Lab steuert die Messung. Spielstandard und spieleigenes Upscaling bleiben unverändert. Messung vor oder während Witcher 3 starten und jederzeit stoppen; verfügbare Daten werden lokal gesichert und automatisch privat übertragen. Interne native FSR-Renderdaten sind noch nicht erschlossen. Keine neue aktive neuronale Bildverbesserung. Automatisierte Paket- und Regressionstests bestanden; praktische Steam-Deck-Abnahme steht aus.'
+          fi
+          mkdir downloaded
+          gh release download v0.3.78 --pattern DeckBild-0.3.78.zip --pattern DeckBild-Lab-0.4.31.zip --pattern SHA256SUMS --dir downloaded
+          for n in DeckBild-0.3.78.zip DeckBild-Lab-0.4.31.zip SHA256SUMS; do cmp "downloaded/$n" "release/$n"; done
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg sha "$PAIR_SHA" '.tag_name=="v0.3.78" and .target_commitish==$sha and .prerelease==false and .draft==false'
+          echo 'exact_published_pair_assets_verified=1'
