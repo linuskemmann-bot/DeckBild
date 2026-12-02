@@ -53,6 +53,7 @@ for w,h,tw,th in cases:
             assert b"model_dispatches=0 model_allocations=0" in raw
         else:
             assert b"late_owner_frame=0 actual_queue=1 reset_gated=1 retired=1" in raw
+            assert b"owner_dispatch_transaction=1 provider_calls=1 restored=1" in raw
             assert b"host_restore_frame=0 sealed_before_record=1 replay_after_fsr=1 consumer_dispatch=1" in raw
             assert b"private_recovery_frame=0 native=0 game_reset=1 descriptor_reset_unchanged=1" in raw
         result_paths[mode]=Path(str(target)+("-bypass.f32" if mode=="bypass" else "-queued-upscale.f32"))
