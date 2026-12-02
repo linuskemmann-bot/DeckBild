@@ -163,9 +163,13 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
     }
     if(p.stopped){ManagedStatus(p,"output_stopped",log);return;}
     if(p.encoding==realism::OutputEncoding::Unknown||p.colorOwner!=sc){ManagedStatus(p,"color_not_observed",log);return;}
-    if(!p.guard.Ready(sc,queue)){ManagedStatus(p,"warmup",log);return;}
     const auto now=GetTickCount64();
-    if(!p.memorySampled||now-p.memoryChecked>=1000){
+    p.guard.PresentClock(now);
+    if(!p.guard.Pending(p.output&&p.output->Pending(),now)){
+        p.stopped=true;RetirePreviewLocked(p);
+        try{log("managed_preview=stopped reason=gpu_budget");}catch(...){}return;
+    }
+    if(!p.memorySampled||now<p.memoryChecked||now-p.memoryChecked>=realism::StartupGuard::MemorySampleMs){
         MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
         const bool valid=GlobalMemoryStatusEx(&m)!=FALSE;
         p.memorySampled=true;p.memoryChecked=now;
@@ -174,10 +178,7 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
             try{log("managed_preview=stopped reason=low_memory");}catch(...){}return;
         }
     }
-    if(!p.guard.Pending(p.output&&p.output->Pending(),now)){
-        p.stopped=true;RetirePreviewLocked(p);
-        try{log("managed_preview=stopped reason=gpu_budget");}catch(...){}return;
-    }
+    if(!p.guard.Ready(sc,queue)){ManagedStatus(p,"warmup",log);return;}
     if(p.output&&p.output->Pending()){ManagedStatus(p,"gpu_busy",log);return;}
     const bool scrgb=p.encoding==realism::OutputEncoding::ScRGB,pq=p.encoding==realism::OutputEncoding::PQ;
     if((scrgb||pq)&&!DualRequested())return;

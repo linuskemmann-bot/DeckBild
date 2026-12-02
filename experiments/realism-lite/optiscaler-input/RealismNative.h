@@ -134,10 +134,14 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
         }
     }
     if(Memory().Stopped()){Reason("low_memory",log);return;}
-    if(!Warmup().Ready(sc,creationQueue)){Reason(Warmup().Stopped()?"guard_stopped":"warmup",log);return;}
-    static ULONGLONG checked=0;static bool sampled=false;
     auto now=GetTickCount64();
-    if(!sampled||now-checked>=1000){
+    Warmup().PresentClock(now);
+    // Inspect an in-flight correction even during renewed warmup.
+    if(!Warmup().Pending(Output().Pending(),now)){
+        Output().Transition(sc,0);try{log("native_preview=stopped reason=gpu_budget");}catch(...){}return;
+    }
+    static ULONGLONG checked=0;static bool sampled=false;
+    if(!sampled||now<checked||now-checked>=realism::StartupGuard::MemorySampleMs){
         MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
         bool valid=GlobalMemoryStatusEx(&m)!=FALSE;
         sampled=true;checked=now;
@@ -147,11 +151,8 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
             return;
         }
     }
+    if(!Warmup().Ready(sc,creationQueue)){Reason(Warmup().Stopped()?"guard_stopped":"warmup",log);return;}
     // Never queue a second correction while a previous one retains resources.
-    if(!Warmup().Pending(Output().Pending(),now)){
-        Output().Transition(sc,0);
-        try{log("native_preview=stopped reason=gpu_budget");}catch(...){}return;
-    }
     if(Output().Pending()){Reason("gpu_busy",log);return;}
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
     if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue)))){Reason("queue_interface",log);return;}

@@ -77,18 +77,24 @@ public:
         else
 #endif
         {
-#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
-        p_=axialCandidate?CreateAxialPresentationPipelines(device):CreateEmbeddedPipelines(device);
-#else
-        if(axialCandidate)throw std::invalid_argument("axial candidate not embedded");
-        p_=CreateEmbeddedPipelines(device);
+#ifdef REALISM_INCLUDE_HDR_DIRECT
+        if(hdrDirect)p_=CreateHdrDirectPipelines(device,pq_);
+        else
 #endif
 #ifdef REALISM_INCLUDE_HDR_FIXTURE
         if(hdrFixture)p_=CreateHdrFixturePipelines(device);
+        else
 #endif
-#ifdef REALISM_INCLUDE_HDR_DIRECT
-        if(hdrDirect)p_=CreateHdrDirectPipelines(device);
+#ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
+        if(axialCandidate)p_=CreateAxialPresentationPipelines(device);
+        else
 #endif
+        {
+#ifndef REALISM_INCLUDE_AXIAL_CANDIDATE
+            if(axialCandidate)throw std::invalid_argument("axial candidate not embedded");
+#endif
+            p_=CreateEmbeddedPipelines(device);
+        }
         } // non-RGB path remains unchanged
         D3D12_FEATURE_DATA_FORMAT_SUPPORT support{d.Format};
         Check(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));

@@ -21,9 +21,20 @@ class StartupGuard {
     bool pendingObserved_=false;
     uint64_t serial_=0;
     bool stopped_=false;
+    bool clockSeen_=false;
+    uint64_t previousPresentMs_=0;
 public:
     static constexpr unsigned WarmupFrames=120;
     static constexpr double BudgetMs=4.;
+    static constexpr uint64_t PresentGapMs=250;
+    static constexpr uint64_t MemorySampleMs=250;
+    // Loading, suspend, long stalls: require a fresh warmup, never submit
+    // a correction immediately on the first frame after a long gap.
+    void PresentClock(uint64_t now) noexcept {
+        if(stopped_)return;
+        if(clockSeen_&&(now<previousPresentMs_||now-previousPresentMs_>=PresentGapMs))good_=0;
+        previousPresentMs_=now;clockSeen_=true;
+    }
     static constexpr unsigned SlowLimit=3;
     static constexpr unsigned BusyLimit=8;
     static constexpr uint64_t PendingLimitMs=250;

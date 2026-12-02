@@ -39,6 +39,18 @@ int main(){
  zeroTime.Sample(1,0);if(!zeroTime.Stopped())return 20;
  for(unsigned j=0;j<30;j++)if(!intermittent.Pending(true,j*2)||!intermittent.Pending(false,j*2+1))return 21;
  StartupGuard backward;if(!backward.Pending(true,100)||backward.Pending(true,99))return 22;
+ StartupGuard cadence;
+ for(unsigned i=0;i<StartupGuard::WarmupFrames;i++){cadence.PresentClock(16ull*i);cadence.Presented(&a,&b,true,true);}
+ if(!cadence.Ready(&a,&b))return 23;
+ cadence.PresentClock(16ull*(StartupGuard::WarmupFrames-1)+StartupGuard::PresentGapMs);
+ if(cadence.Ready(&a,&b))return 24;
+ for(unsigned i=0;i<StartupGuard::WarmupFrames;i++){cadence.Presented(&a,&b,true,true);}
+ if(!cadence.Ready(&a,&b))return 25;
+ cadence.PresentClock(1);
+ if(cadence.Ready(&a,&b))return 26;
+ cadence.Stop();cadence.PresentClock(2);
+ if(!cadence.Stopped())return 27;
+ std::cout<<"loading_gap_rewarm_verified=1 memory_sample_ms=250\\n";
  std::cout<<"native_memory_guard_verified=1 latched_low_memory_stop=1 reserve_mib=2048\n";
  std::cout<<"pending_watchdog_verified=1 invalid_timing_stop=1 transient_busy_allowed=1\n";
  std::cout<<"startup_guard_verified=1 exact_120_present_warmup=1 duplicate_timing_ignored=1 irreversible_budget_stop=1\n";

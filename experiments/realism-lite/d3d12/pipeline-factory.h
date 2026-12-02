@@ -63,6 +63,21 @@ inline Pipelines CreatePipelineRoot(ID3D12Device* device){
     Check(device->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&p.root)));
     return p;
 }
+// Minimal presentation-only pipelines: allocate exactly the selected encoding.
+// Preserve bytecode, weights and root layout. No unused baseline/HDR PSOs.
+inline void SetPresentationWeights(Pipelines& p,ID3D12Device* device,const unsigned char* bytes,size_t size){
+    D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_UPLOAD;heap.CreationNodeMask=heap.VisibleNodeMask=1;
+    D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;d.Width=size;
+    d.Height=1;d.DepthOrArraySize=1;d.MipLevels=1;d.SampleDesc.Count=1;d.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    Check(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&d,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(&p.weights)));
+    void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
+    std::memcpy(ptr,bytes,size);p.weights->Unmap(0,nullptr);
+}
+inline ComPtr<ID3D12PipelineState> MakePresentationPSO(ID3D12Device* device,const Pipelines& p,const unsigned char* bytes,size_t size){
+    D3D12_COMPUTE_PIPELINE_STATE_DESC d{};d.pRootSignature=p.root.Get();d.CS={bytes,size};
+    ComPtr<ID3D12PipelineState> result;
+    Check(device->CreateComputePipelineState(&d,IID_PPV_ARGS(&result)));return result;
+}
 inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
     auto p=CreatePipelineRoot(device);
     auto make=[&](const unsigned char* bytes,size_t size){
@@ -91,17 +106,12 @@ inline Pipelines CreateEmbeddedPipelines(ID3D12Device* device){
 #ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
 // Explicit isolated SDR presentation only. Never used by FrameSlot.
 inline Pipelines CreateAxialPresentationPipelines(ID3D12Device* device){
-    auto p=CreateEmbeddedPipelines(device);
-    auto make=[&](const unsigned char* bytes,size_t size){
-        D3D12_COMPUTE_PIPELINE_STATE_DESC d{};d.pRootSignature=p.root.Get();d.CS={bytes,size};
-        ComPtr<ID3D12PipelineState> result;
-        Check(device->CreateComputePipelineState(&d,IID_PPV_ARGS(&result)));return result;
-    };
-    p.infer=make(axial_candidate::axial_infer,sizeof(axial_candidate::axial_infer));
-    p.presentationPreview=make(axial_candidate::axial_presentation,sizeof(axial_candidate::axial_presentation));
+    auto p=CreatePipelineRoot(device);
+    p.area=MakePresentationPSO(device,p,embedded::area,sizeof(embedded::area));
+    p.infer=MakePresentationPSO(device,p,axial_candidate::axial_infer,sizeof(axial_candidate::axial_infer));
+    p.presentationPreview=MakePresentationPSO(device,p,axial_candidate::axial_presentation,sizeof(axial_candidate::axial_presentation));
     static_assert(sizeof(axial_candidate::weights)==1500);
-    void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
-    std::memcpy(ptr,axial_candidate::weights,sizeof(axial_candidate::weights));p.weights->Unmap(0,nullptr);
+    SetPresentationWeights(p,device,axial_candidate::weights,sizeof(axial_candidate::weights));
     return p;
 }
 #endif
@@ -147,19 +157,18 @@ inline Pipelines CreateHdrFixturePipelines(ID3D12Device* device){
 }
 #endif
 #ifdef REALISM_INCLUDE_HDR_DIRECT
-inline Pipelines CreateHdrDirectPipelines(ID3D12Device* device){
-    auto p=CreateEmbeddedPipelines(device);
-    auto make=[&](const unsigned char* bytes,size_t size){
-        D3D12_COMPUTE_PIPELINE_STATE_DESC d{};d.pRootSignature=p.root.Get();d.CS={bytes,size};
-        ComPtr<ID3D12PipelineState> result;
-        Check(device->CreateComputePipelineState(&d,IID_PPV_ARGS(&result)));return result;
-    };
-    p.infer=make(hdr_direct::hdr_direct_infer,sizeof(hdr_direct::hdr_direct_infer));
-    p.scrgbPresentation=make(hdr_direct::hdr_direct_scrgb,sizeof(hdr_direct::hdr_direct_scrgb));
-    p.pqPresentation=make(hdr_direct::hdr_direct_pq,sizeof(hdr_direct::hdr_direct_pq));
+inline Pipelines CreateHdrDirectPipelines(ID3D12Device* device,bool pq){
+    auto p=CreatePipelineRoot(device);
+    p.infer=MakePresentationPSO(device,p,hdr_direct::hdr_direct_infer,sizeof(hdr_direct::hdr_direct_infer));
+    if(pq){
+        p.pqArea=MakePresentationPSO(device,p,embedded::pq_model_area,sizeof(embedded::pq_model_area));
+        p.pqPresentation=MakePresentationPSO(device,p,hdr_direct::hdr_direct_pq,sizeof(hdr_direct::hdr_direct_pq));
+    }else{
+        p.hdrArea=MakePresentationPSO(device,p,embedded::hdr_area,sizeof(embedded::hdr_area));
+        p.scrgbPresentation=MakePresentationPSO(device,p,hdr_direct::hdr_direct_scrgb,sizeof(hdr_direct::hdr_direct_scrgb));
+    }
     static_assert(sizeof(hdr_direct::weights)==1500);
-    void* ptr=nullptr;D3D12_RANGE read{0,0};Check(p.weights->Map(0,&read,&ptr));
-    std::memcpy(ptr,hdr_direct::weights,sizeof(hdr_direct::weights));p.weights->Unmap(0,nullptr);
+    SetPresentationWeights(p,device,hdr_direct::weights,sizeof(hdr_direct::weights));
     return p;
 }
 #endif
