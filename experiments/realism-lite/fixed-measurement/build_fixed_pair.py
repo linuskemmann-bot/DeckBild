@@ -1,7 +1,7 @@
 """Build the fixed-protocol pair from exact qualified releases and pinned source.
 No game access or installation. Preserve unchanged DLLs, shaders, executables.
 """
-import argparse,ast,copy,hashlib,json,stat,zipfile
+import argparse,ast,copy,hashlib,json,re,stat,zipfile
 from pathlib import Path,PurePosixPath
 DECK_SHA="f6fd89f732c6dbebf682fea5726467270284dcc92774a67a1ac20a3ae319b20c"
 LAB_SHA="60e854788f2fb8f43b9953b3f0826eed3b3e72847111152cda26a63271910d2d"
@@ -35,8 +35,8 @@ def deck_main(s):
                 return {"upload_state": "pending", **self._observation_sync_status()}''')
     # Only the internal rollback transaction can pin an existing regular library entry.
     # Do not expose a generic version-selection RPC; ordinary apply stays unchanged.
-    sig="telemetry_version=None, realism_version=None):"
-    s=once(s,sig,"telemetry_version=None, realism_version=None, fixed_restore_entry=None):")
+    s,n=re.subn(r"(?m)^(    def _apply\(self, appid, scale, fg, options,[^\n]*?)\):$",r"\1, fixed_restore_entry=None):",s)
+    check(n==1,"unexpected apply signature")
     select='                entry = select_opti_entry([e for e in entries if e.channel != "realism"], appid, scale, fg, telemetry_version)'
     s=once(s,select,'''                eligible = [e for e in entries if e.channel != "realism"]
                 if fixed_restore_entry is not None:
