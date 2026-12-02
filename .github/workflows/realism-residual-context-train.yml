@@ -1,0 +1,55 @@
+name: Runway direct residual and context challenge
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-residual-context-train.yml'
+      - 'experiments/realism-lite/teacher/residual_context_train.py'
+      - 'experiments/realism-lite/teacher/test_residual_context_train.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir old prior fresh
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"; echo "$3  $1.zip" | sha256sum -c; python -m zipfile -e "$1.zip" "$1"; }
+          fetch dataset 15584124962 6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e
+          fetch factory 15584349220 2c0edb03571327bd6b30ff0fbace34b76a261ee5fef10e6f58971a9ec9b177bf
+          fetch old/render-train 15587845490 db0c68c66023d08dc873a2c0edc358aaf01fcc7886dd4c6411c6bc0a4900d10e
+          fetch old/render-validation 15586412393 9e0907b8548c26640c7111f0889c114707d400b91e787f3d0438910d39406a48
+          fetch old/render-test 15587321227 8af9d3b2dbb5c0171073e2c8a2909030abefc767f9917bb1fb5280d2cf78419b
+          fetch old/render-head 15587726126 275117deb27f4400793418e3dfdfabdc15020458fd8671086cd66bf16af20b70
+          fetch prior/render-train 15588212459 f4ab8ff5df4d2026800b78ce899955d666c8ef63cfc967c0e8be7a3687db7d0f
+          fetch prior/render-validation 15588630351 2991a98798c6294808e3ec965ca70f91a69f61b751c0ece7977ce2f7f8771f6f
+          fetch prior/render-test 15587153011 b7b129ca0554b073f2c670acc70271b86f0114b2e488ff233705dd1c85220288
+          fetch fresh/residual-context-train 15588628376 8905a8ce3ce86322589fc31da38f6d8471fc68586cc10ef9244938fb2e4a22ff
+          fetch fresh/residual-context-validation 15589046713 120110450626d65682950bad93ae952147adcd2b3f8c257140cc88a646634838
+          fetch fresh/residual-context-test 15589155714 54a746bdc44bd1d6b3a43b6044dfe0a66815092bac20364f3ba6a6ead1fc4752
+      - run: |
+          python -m pip install numpy==1.26.4 scipy==1.13.1 'OpenEXR>=3.3,<4'
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python -m unittest -v test_residual_context_train
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python residual_context_train.py dataset old factory prior fresh result --steps 900
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runway-residual-context-models
+          path: experiments/realism-lite/teacher/result/
+          if-no-files-found: warn
