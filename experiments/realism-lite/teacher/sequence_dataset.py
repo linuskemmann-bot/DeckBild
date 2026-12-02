@@ -36,7 +36,7 @@ def features(rgb,depth,normal,valid,motion,history,prev_rgb):
     previous=np.where(history[...,None],prev_rgb[y,x],0)
     h,w=depth.shape
     return np.concatenate([rgb,np.log1p(np.where(valid,depth,0))[...,None]/4,normal,motion/np.array([w,h],dtype='f4'),previous,history[...,None],valid[...,None]],axis=-1).astype('f4')
-def build(raw,out):
+def build(raw,out,partial=False):
     out.mkdir(parents=True,exist_ok=False);clips=[]
     for source in sorted(raw.glob('*/sequence.json')):
         m=json.loads(source.read_text());assert m['schema']==1 and m['license']=='CC0-1.0' and m['split'] in ('train','validation','test')
@@ -64,12 +64,16 @@ def build(raw,out):
         clips.append({'clip_id':m['clip_id'],'family':m['family'],'seed':m['seed'],'split':m['split'],'file':name,'sha256':sha(p),'frames':frames,'license':m['license'],'shape':[len(frames),h,w]})
     manifest={'schema':SCHEMA,'encoding':'fixed shoulder + sRGB; source and target same transform','depth':'orthographic camera distance, meters (synthetic units)','motion':'backward pixels, x right y down, integer v1','stage':'synthetic pre-UI','channels':CHANNELS,'runtime_approved':False,'clips':clips}
     (out/'dataset.json').write_text(json.dumps(manifest,indent=2,allow_nan=False)+'\n')
-    validate(out);print('sequence_dataset_json='+json.dumps(manifest,allow_nan=False))
-def validate(root):
+    validate(out,partial=partial);print('sequence_dataset_json='+json.dumps(manifest,allow_nan=False))
+def validate(root,partial=False):
     m=json.loads((root/'dataset.json').read_text())
     assert m['schema']==SCHEMA and m['runtime_approved'] is False and tuple(m['channels'])==CHANNELS
-    clips=m['clips'];assert {c['split'] for c in clips}=={'train','validation','test'}
-    for key in ('clip_id','family','seed','sha256'):assert len({c[key] for c in clips})==len(clips),'split leakage '+key
+    clips=m['clips'];assert clips
+    if not partial:assert {c['split'] for c in clips}=={'train','validation','test'}
+    for key in ('clip_id','seed','sha256'):assert len({c[key] for c in clips})==len(clips),'duplicate '+key
+    groups={}
+    for c in clips:
+        assert groups.setdefault(c['family'],c['split'])==c['split'],'family split leakage'
     for c in clips:
         assert c['file']==c['clip_id']+'.npz' and '/' not in c['file'] and '\\' not in c['file']
         p=root/c['file'];assert sha(p)==c['sha256']
@@ -94,4 +98,4 @@ def validate(root):
                 np.testing.assert_array_equal(f[...,4:],stored[...,4:])
     return m
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('raw',type=Path);p.add_argument('out',type=Path);a=p.parse_args();build(a.raw,a.out)
+    p=argparse.ArgumentParser();p.add_argument('raw',type=Path);p.add_argument('out',type=Path);p.add_argument('--partial',action='store_true');a=p.parse_args();build(a.raw,a.out,a.partial)

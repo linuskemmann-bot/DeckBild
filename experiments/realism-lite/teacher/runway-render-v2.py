@@ -1,0 +1,73 @@
+"""Original CC0 scene sequences with independently rendered moving geometry.
+Restricted orthographic camera + rigid translations give exact integer motion
+in pixel coordinates. No Blender Vector-pass sign assumptions. No game assets.
+"""
+import json,sys,runpy,hashlib
+from pathlib import Path
+import bpy
+import math,random
+BASE=Path(__file__).resolve().parent
+W,H,SCALE=192,112,6.4
+CASES=tuple((split,family,seed) for split,family,start,count in (
+ ('train','studio',19100,3),('train','forge',19200,3),
+ ('validation','gallery',19300,2),('test','courtyard',19400,2),
+ ('test','cloister',19500,2)) for seed in range(start,start+count))
+def material(name,color,rough,metal):
+    m=bpy.data.materials.new(name);m.use_nodes=True
+    p=m.node_tree.nodes.get('Principled BSDF');p.inputs['Base Color'].default_value=(*color,1);p.inputs['Roughness'].default_value=rough;p.inputs['Metallic'].default_value=metal
+    return m
+def cube(loc,scale,mat,index):
+    bpy.ops.mesh.primitive_cube_add(size=2,location=loc);o=bpy.context.object;o.scale=scale;o.data.materials.append(mat);o.pass_index=index;return o
+def build(root,split,family,seed):
+    rng=random.Random(seed)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    s=bpy.context.scene;s.view_layers[0].name='ViewLayer'
+    s.world=bpy.data.worlds.new('World');s.world.use_nodes=True;s.world.node_tree.nodes['Background'].inputs['Strength'].default_value=.22
+    s.world.node_tree.nodes['Background'].inputs['Color'].default_value=(.24,.32,.5,1)
+    stone=material('Stone',tuple(rng.uniform(.16,.38) for _ in range(3)),.85,0)
+    metal=material('Metal',tuple(rng.uniform(.25,.55) for _ in range(3)),rng.uniform(.19,.42),.85)
+    cloth=material('Cloth',(rng.uniform(.18,.50),rng.uniform(.03,.16),rng.uniform(.03,.12)),.8,0)
+    wood=material('Wood',(rng.uniform(.18,.40),.10,.045),.6,0)
+    cube((0,0,-.2),(8,8,.2),stone,1)
+    for i,x in enumerate((-2,0,2)):
+        cube((x,1.35+rng.uniform(-.12,.12),.2),(.55,.35,.2),wood,2+i)
+    if family=='gallery':
+        cube((-1.4,-.9,.45),(.35,.8,.45),metal,5)
+    elif family=='courtyard':
+        cube((1.4,-.6,.6),(.6,.35,.6),metal,5)
+    elif family=='forge':
+        cube((.4,.15,.4),(.65,.45,.4),metal,5)
+        cube((1.85,-.35,.25),(.45,.45,.25),stone,7)
+    elif family=='cloister':
+        cube((-.15,1.05,.65),(.3,.4,.65),metal,5)
+        for j,x in enumerate((-2.2,2.1)):cube((x,-.65,.5),(.22,.7,.5),stone,7+j)
+    else:cube((.5,.1,.4),(.45,.7,.4),metal,5)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32,ring_count=16,radius=.45,location=(-.9,-.35,.5))
+    moving=bpy.context.object;moving.data.materials.append(cloth);moving.pass_index=6
+    for p in moving.data.polygons:p.use_smooth=True
+    bpy.ops.object.camera_add(location=(0,0,8));cam=bpy.context.object;cam.rotation_euler=(0,0,0);cam.data.type='ORTHO';cam.data.ortho_scale=SCALE;s.camera=cam
+    for loc,power,color in [((-2,-1,4),650,(1,.72,.48)),((2,2,3.8),240,(.48,.68,1))]:
+        bpy.ops.object.light_add(type='AREA',location=loc);o=bpy.context.object;o.rotation_euler=(0,0,0);o.data.energy=power*rng.uniform(.65,1.4);o.data.size=rng.uniform(1.3,2.8);o.data.color=color
+    root.mkdir(parents=True,exist_ok=False)
+    initial=tuple(moving.location);frames=[]
+    # Distinct geometry, distinct camera movement, distinct scene IDs across splits.
+    for i in range(4):
+        camera=(2*i,(-1 if family=='gallery' else 1)*i)
+        obj=((4+seed%3)*i,(-2 if family=='courtyard' else 1)*i)
+        cam.location=(camera[0]*SCALE/W,camera[1]*SCALE/W,8)
+        moving.location=(initial[0]+obj[0]*SCALE/W,initial[1]+obj[1]*SCALE/W,initial[2])
+        bpy.context.view_layer.update()
+        bpy.ops.wm.save_as_mainfile(filepath=str(root/'scene.blend'))
+        name=f'frame-{i:03d}'
+        sys.argv=['renderer','--',str(root/name),f'{family}-{seed}-{i}',split,'--source-url','https://github.com/linuskemmann-bot/DeckBild','--license','CC0-1.0','--credit','DeckBild original temporal orthographic fixture','--width',str(W),'--height',str(H),'--samples','32','--appearance-teacher']
+        runpy.run_path(str(BASE/'render-blender-pair.py'),run_name='__main__')
+        # The renderer modifies area sizes; target restores originals.
+        frames.append({'directory':name,'frame':i,'camera_xy_pixels':list(camera),'object_xy_pixels':{'6':list(obj)},'reset':i==0})
+    m={'schema':1,'clip_id':f'{family}-{seed}','family':family,'seed':seed,'split':split,'width':W,'height':H,'encoding':'scene-linear multilayer EXR','motion':'current-to-previous pixels, x right y down, orthographic rigid translation','license':'CC0-1.0','frames':frames}
+    (root/'sequence.json').write_text(json.dumps(m,indent=2)+'\n')
+if __name__=='__main__':
+    root=Path(sys.argv[1]).resolve()
+    shard=int(sys.argv[2]) if len(sys.argv)>2 else 0
+    shards=int(sys.argv[3]) if len(sys.argv)>3 else 1
+    assert 0<=shard<shards<=12
+    for split,family,seed in CASES[shard::shards]:build(root/f'{family}-{seed}',split,family,seed)
