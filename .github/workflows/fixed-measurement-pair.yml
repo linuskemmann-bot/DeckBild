@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: linuskemmann-bot/DeckBild-Lab
-          ref: a5774573c20e700d404a29ca4609557cc8a6526a
+          ref: e8167000c1f1933aff2c7fdc083051dec326c865
           path: lab-source
           persist-credentials: false
       - name: Fetch exact published bases
