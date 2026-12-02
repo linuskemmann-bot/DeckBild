@@ -201,7 +201,9 @@ public:
     PresentationRing(ID3D12CommandQueue* queue,const D3D12_RESOURCE_DESC& d,bool sc=false,bool pq=false,
         bool timing=false,bool axial=false,bool fixture=false,bool hdr=false,bool buffered=false){
         slots_[0].output=std::make_unique<PresentationQueue>(queue,d,sc,pq,timing,axial,fixture,hdr);
-        if(buffered&&TwoSlotsAllowed(d)){
+        // Half-resolution RGB has four times the low-grid texels of the
+        // quarter-resolution route; keep it single-slot during qualification.
+        if(buffered&&!ShadowRecord::RgbDetailSelected(d,axial)&&TwoSlotsAllowed(d)){
             // If additional allocation fails, retain the functional single slot.
             try{
                 slots_[1].output=std::make_unique<PresentationQueue>(queue,d,sc,pq,timing,axial,fixture,hdr);

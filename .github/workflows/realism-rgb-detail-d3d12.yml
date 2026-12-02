@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/realism-rgb-detail-d3d12.yml'
       - 'experiments/realism-lite/d3d12/rgb-detail*'
+      - 'experiments/realism-lite/d3d12/pipeline-factory.h'
+      - 'experiments/realism-lite/d3d12/shadow-record.h'
+      - 'experiments/realism-lite/d3d12/presentation-queue.h'
       - 'experiments/realism-lite/teacher/render-rgb-release-test.py'
   workflow_dispatch:
 permissions:

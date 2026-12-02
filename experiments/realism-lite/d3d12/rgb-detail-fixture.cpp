@@ -26,6 +26,21 @@ int main(int argc,char** argv){try{
     void* ptr=nullptr;D3D12_RANGE none{0,0};OK(up.buf->Map(0,&none,&ptr));
     for(UINT y=0;y<h;y++)memcpy(static_cast<char*>(ptr)+up.fp.Offset+UINT64(y)*up.fp.Footprint.RowPitch,bytes.data()+size_t(y)*w*4,w*4);
     up.buf->Unmap(0,nullptr);
+#if defined(REALISM_RGB_DETAIL_RESEARCH)
+    if(i==0){
+      const auto desc=src->GetDesc();
+      if(!realism::ShadowRecord::RgbDetailSelected(desc,true))throw std::runtime_error("RGB route missing");
+      auto odd=desc;odd.Width+=1;
+      if(realism::ShadowRecord::RgbDetailSelected(odd,true)||realism::ShadowRecord::RgbDetailSelected(desc,false))throw std::runtime_error("RGB route leaked");
+      auto pipeline=realism::CreateRgbDetailPresentationPipelines(t.dev.Get());
+      if(!pipeline.root||!pipeline.area||!pipeline.infer||!pipeline.presentationPreview||!pipeline.weights||
+         pipeline.composite||pipeline.hdrArea||pipeline.hdrComposite||pipeline.scrgbPresentation||pipeline.pqArea||pipeline.pqPresentation)
+        throw std::runtime_error("RGB pipeline allocation contract");
+      realism::PresentationRing ring(t.queue.Get(),desc,false,false,true,true,false,false,true);
+      if(ring.SlotCount()!=1)throw std::runtime_error("RGB must use one slot");
+      std::cout<<"rgb_minimal_pipeline=1 rgb_single_slot=1 rgb_route_isolated=1\n";
+    }
+#endif
     realism::PresentationQueue preview(t.queue.Get(),src->GetDesc(),false,false,true,true);
     auto upload=[&](){
       OK(t.alloc->Reset());OK(t.cmd->Reset(t.alloc.Get(),nullptr));

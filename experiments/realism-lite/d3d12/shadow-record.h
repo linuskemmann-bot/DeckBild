@@ -49,6 +49,13 @@ public:
             (d.Format==DXGI_FORMAT_R8G8B8A8_UNORM||d.Format==DXGI_FORMAT_B8G8R8A8_UNORM||
              d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT||d.Format==DXGI_FORMAT_R32G32B32A32_FLOAT||d.Format==DXGI_FORMAT_R10G10B10A2_UNORM);
     }
+    static bool RgbDetailSelected(const D3D12_RESOURCE_DESC& d,bool axial) noexcept {
+#if defined(REALISM_RGB_DETAIL_RESEARCH)
+        return axial&&d.Format==DXGI_FORMAT_R8G8B8A8_UNORM&&d.Width%2==0&&d.Height%2==0&&d.Width<=1920&&d.Height<=1080&&Supported(d);
+#else
+        (void)d;(void)axial;return false;
+#endif
+    }
     ShadowRecord(ID3D12Device* device,const D3D12_RESOURCE_DESC& d,bool nativeOutput=false,bool scRGB=false,bool pq=false,bool axialCandidate=false,bool hdrFixture=false,bool hdrDirect=false):device_(device),sourceDesc_(d),scrgb_(scRGB),pq_(pq){
         if(((scrgb_||pq_)&&!nativeOutput)||(scrgb_&&pq_)||(!pq_&&d.Format==DXGI_FORMAT_R10G10B10A2_UNORM))throw std::invalid_argument("invalid presentation encoding");
         if(!device||!Supported(d))throw std::invalid_argument("unsupported shadow texture");
@@ -64,6 +71,12 @@ public:
 #endif
         if(axialCandidate&&(!nativeOutput||scrgb_||pq_||d.Format!=DXGI_FORMAT_R8G8B8A8_UNORM))
             throw std::invalid_argument("axial candidate requires SDR native output");
+        rgbDetail_=RgbDetailSelected(d,axialCandidate);
+#if defined(REALISM_RGB_DETAIL_RESEARCH)
+        if(rgbDetail_)p_=CreateRgbDetailPresentationPipelines(device);
+        else
+#endif
+        {
 #ifdef REALISM_INCLUDE_AXIAL_CANDIDATE
         p_=axialCandidate?CreateAxialPresentationPipelines(device):CreateEmbeddedPipelines(device);
 #else
@@ -76,12 +89,7 @@ public:
 #ifdef REALISM_INCLUDE_HDR_DIRECT
         if(hdrDirect)p_=CreateHdrDirectPipelines(device);
 #endif
-#if defined(REALISM_RGB_DETAIL_RESEARCH)
-        // Explicit research build, exact even extents, bounded size. Odd and
-        // unsupported modes retain the previous qualified SDR/HDR pipeline.
-        rgbDetail_=axialCandidate&&d.Width%2==0&&d.Height%2==0&&d.Width<=1920&&d.Height<=1080;
-        if(rgbDetail_)p_=CreateRgbDetailPresentationPipelines(device);
-#endif
+        } // non-RGB path remains unchanged
         D3D12_FEATURE_DATA_FORMAT_SUPPORT support{d.Format};
         Check(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
         if(!(support.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)||!(support.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD))throw std::runtime_error("shadow source format unsupported");
