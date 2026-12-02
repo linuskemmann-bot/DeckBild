@@ -1,0 +1,176 @@
+#pragma once
+// Owner-bound research recorder: records only, never closes/submits/waits on a
+// game command list. No hooks, no game enablement, no implicit state evidence.
+// The owner must supply actual native/pre-UI/state/history and queue/fence proof.
+// Before invoking FSR, the owner also has to guarantee restoration of host state.
+#include "runway-ffx-input.h"
+#include "runway-host-slot.h"
+#include <d3dcompiler.h>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+#include "deckbild-precompiled.h"
+#include "deckbild-qualified-weights.h"
+
+namespace realism::runway {
+class HostRecorder {
+ using R=ComPtr<ID3D12Resource>;
+ struct Pipe{ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso;};
+ ComPtr<ID3D12Device> d_;
+ Pipe pack_,cnn_,compose_;
+ R weights_;
+ HostSlot slot_;
+ static constexpr UINT N=16,Ch=11,Count=1107;
+ static_assert(sizeof(deckbild_qualified_weights)==Count*sizeof(float));
+ static void Check(HRESULT hr){if(FAILED(hr))throw std::runtime_error("host recorder allocation failed");}
+ R resource(D3D12_RESOURCE_DESC desc,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state){
+    D3D12_HEAP_PROPERTIES h{};h.Type=type;h.CreationNodeMask=h.VisibleNodeMask=1;R r;
+    Check(d_->CreateCommittedResource(&h,D3D12_HEAP_FLAG_NONE,&desc,state,nullptr,IID_PPV_ARGS(&r)));return r;
+ }
+ R buffer(UINT64 n,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state,bool uav){
+    D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;desc.Width=n;
+    desc.Height=1;desc.DepthOrArraySize=1;desc.MipLevels=1;desc.SampleDesc.Count=1;
+    desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;desc.Flags=uav?D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS:D3D12_RESOURCE_FLAG_NONE;
+    return resource(desc,type,state);
+ }
+ Pipe pipeline(UINT srvs,UINT uavs,UINT constants,D3D12_SHADER_BYTECODE sm51,D3D12_SHADER_BYTECODE sm50){
+    D3D12_DESCRIPTOR_RANGE ranges[2]{};
+    ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;ranges[0].NumDescriptors=srvs;
+    ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV;ranges[1].NumDescriptors=uavs;
+    D3D12_ROOT_PARAMETER p[3]{};
+    for(int i=0;i<2;i++){p[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;p[i].DescriptorTable.NumDescriptorRanges=1;p[i].DescriptorTable.pDescriptorRanges=&ranges[i];p[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;}
+    p[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;p[2].Constants.Num32BitValues=constants;p[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+    D3D12_ROOT_SIGNATURE_DESC rd{};rd.NumParameters=3;rd.pParameters=p;
+    ComPtr<ID3DBlob> sig,err;Pipe result;
+    Check(D3D12SerializeRootSignature(&rd,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));
+    Check(d_->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&result.root)));
+    D3D12_COMPUTE_PIPELINE_STATE_DESC ps{};ps.pRootSignature=result.root.Get();ps.CS=sm51;
+    HRESULT hr=d_->CreateComputePipelineState(&ps,IID_PPV_ARGS(&result.pso));
+    if(FAILED(hr)&&SUCCEEDED(d_->GetDeviceRemovedReason())){result.pso.Reset();ps.CS=sm50;hr=d_->CreateComputePipelineState(&ps,IID_PPV_ARGS(&result.pso));}
+    Check(hr);return result;
+ }
+ static void transition(ID3D12GraphicsCommandList* l,ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) noexcept{
+    D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=r;
+    b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=before;b.Transition.StateAfter=after;l->ResourceBarrier(1,&b);
+ }
+ static void sync(ID3D12GraphicsCommandList* l,ID3D12Resource* r) noexcept{
+    D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=r;l->ResourceBarrier(1,&b);
+ }
+ struct Scratch {
+    R packed,work,result,color;
+    ComPtr<ID3D12DescriptorHeap> heap;
+    UINT stride=0;
+    D3D12_CPU_DESCRIPTOR_HANDLE cpu(UINT n)const noexcept{auto p=heap->GetCPUDescriptorHandleForHeapStart();p.ptr+=SIZE_T(n)*stride;return p;}
+    D3D12_GPU_DESCRIPTOR_HANDLE gpu(UINT n)const noexcept{auto p=heap->GetGPUDescriptorHandleForHeapStart();p.ptr+=UINT64(n)*stride;return p;}
+ };
+ void srvTex(const Scratch& s,ID3D12Resource* r,UINT n){
+    D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=r->GetDesc().Format;v.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Texture2D.MipLevels=1;
+    d_->CreateShaderResourceView(r,&v,s.cpu(n));
+ }
+ void srvBuf(const Scratch& s,ID3D12Resource* r,UINT n){
+    D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=DXGI_FORMAT_UNKNOWN;v.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Buffer.NumElements=UINT(r->GetDesc().Width/4);v.Buffer.StructureByteStride=4;
+    d_->CreateShaderResourceView(r,&v,s.cpu(n));
+ }
+ void uav(const Scratch& s,ID3D12Resource* r,UINT n){
+    D3D12_UNORDERED_ACCESS_VIEW_DESC v{};v.Format=DXGI_FORMAT_UNKNOWN;v.ViewDimension=D3D12_UAV_DIMENSION_BUFFER;v.Buffer.NumElements=UINT(r->GetDesc().Width/4);v.Buffer.StructureByteStride=4;
+    d_->CreateUnorderedAccessView(r,nullptr,&v,s.cpu(n));
+ }
+ static void bind(ID3D12GraphicsCommandList* l,const Scratch& s,const Pipe& p,UINT a,UINT b) noexcept{
+    ID3D12DescriptorHeap* heaps[]={s.heap.Get()};l->SetDescriptorHeaps(1,heaps);l->SetComputeRootSignature(p.root.Get());l->SetPipelineState(p.pso.Get());l->SetComputeRootDescriptorTable(0,s.gpu(a));l->SetComputeRootDescriptorTable(1,s.gpu(b));
+ }
+ // From here no allocations, exceptions, queue calls, or fallible setup.
+ // The returned descriptor changes exactly one field, the scene color.
+ void record(ID3D12GraphicsCommandList* l,const Scratch& s,Parameters params,bool enabled) noexcept{
+    const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
+    UINT c[20];std::memcpy(c,&params,sizeof(c));float guard=1.f;std::memcpy(&c[18],&guard,4);
+    bind(l,s,pack_,0,5);l->SetComputeRoot32BitConstants(2,20,c,0);l->Dispatch((W+15)/16,(H+15)/16,1);
+    transition(l,s.packed.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    bind(l,s,cnn_,6,8);
+    auto dispatch=[&](UINT m,UINT src,UINT aux,UINT dst,UINT off,UINT n){
+       UINT v[]={m,W,H,Ch,N,2,src,aux,dst,off,1,2};
+       l->SetComputeRoot32BitConstants(2,12,v,0);l->Dispatch((n+127)/128,1,1);
+    };
+    UINT off=0,dep=size;dispatch(0,0,0,0,off,size);sync(l,s.work.Get());off+=N*Ch+N;
+    for(UINT b=0;b<2;b++){dispatch(1,0,b==0?1:4,dep,off,size);sync(l,s.work.Get());off+=N*9+N;dispatch(2,0,dep,0,off,size);sync(l,s.work.Get());off+=N*N+N;}
+    dispatch(3,0,0,dep,off,lp*3);sync(l,s.work.Get());dispatch(4,dep,1,0,0,pixels*3);
+    transition(l,s.result.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    struct Compose{UINT width,height,sourceOffset,enabled;float exposure;} v{W,H,lp*Ch,enabled?1u:0u,params.exposure};
+    bind(l,s,compose_,10,13);l->SetComputeRoot32BitConstants(2,5,&v,0);l->Dispatch((W+7)/8,(H+7)/8,1);
+    transition(l,s.color.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+ }
+public:
+ HostRecorder()=default;
+ HostRecorder(const HostRecorder&)=delete;HostRecorder& operator=(const HostRecorder&)=delete;
+ bool Ready()const noexcept{return d_&&weights_&&pack_.pso&&cnn_.pso&&compose_.pso;}
+ // Do not retry allocation on an uncertain or already initialized instance.
+ bool Init(ID3D12Device* device) noexcept{
+    if(d_||!device||FAILED(device->GetDeviceRemovedReason()))return false;
+    try{
+       d_=device;
+       D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R32G32B32A32_FLOAT};
+       Check(d_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
+       if(!(support.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)||!(support.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD)||!(support.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))return false;
+       #define BC(id,profile) D3D12_SHADER_BYTECODE{deckbild_##id##profile,sizeof(deckbild_##id##profile)}
+       pack_=pipeline(5,1,20,BC(pack,51),BC(pack,50));cnn_=pipeline(2,2,12,BC(cnn,51),BC(cnn,50));compose_=pipeline(3,1,5,BC(compose,51),BC(compose,50));
+       #undef BC
+       weights_=buffer(Count*4,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,false);
+       void* p=nullptr;D3D12_RANGE no{0,0};Check(weights_->Map(0,&no,&p));
+       std::memcpy(p,deckbild_qualified_weights,Count*4);weights_->Unmap(0,nullptr);
+       return true;
+    }catch(...){return false;}
+ }
+ // ownerRestoreProof is NOT a game-derived flag. A real host adapter must prove
+ // its upstream state restoration and submission contract before passing it.
+ // corrected=false is solely the fixture equivalence control, not live bypass.
+ // On a denied call, candidate and the command list remain untouched.
+ bool TryRecord(const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& history,
+    ID3D12GraphicsCommandList* list,ID3D12CommandQueue* queue,ID3D12Fence* fence,
+    UINT64 generation,UINT64 nativeFrame,UINT64 signal,const Evidence& evidence,
+    UINT flags,UINT previousFlags,float scaleX,float scaleY,float jitterX,float jitterY,
+    bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate) noexcept{
+    if(!Ready()||slot_.Busy()||!ownerRestoreProof||!evidence.history||!list||!queue||!fence)return false;
+    try{
+       Parameters params{};
+       if(!Prepare(d_.Get(),current,history,list,evidence,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true))return false;
+       const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
+       if(W%2||H%2||current.upscaleSize.width< W||current.upscaleSize.height<H||current.upscaleSize.width>1600||current.upscaleSize.height>1080)return false;
+       auto* output=static_cast<ID3D12Resource*>(current.output.resource);
+       if(!Device(d_.Get(),output)||current.output.state!=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS)return false;
+       const auto outputDesc=output->GetDesc();
+       if(outputDesc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||outputDesc.Width!=current.upscaleSize.width||outputDesc.Height!=current.upscaleSize.height||outputDesc.SampleDesc.Count!=1)return false;
+       auto* color=static_cast<ID3D12Resource*>(current.color.resource);auto* depth=static_cast<ID3D12Resource*>(current.depth.resource);auto* motion=static_cast<ID3D12Resource*>(current.motionVectors.resource);
+       auto* oldColor=static_cast<ID3D12Resource*>(history.color.resource);auto* oldDepth=static_cast<ID3D12Resource*>(history.depth.resource);
+       Scratch s;
+       s.packed=buffer((UINT64(lp)*Ch+UINT64(pixels)*4)*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+       s.work=buffer(UINT64(size)*2*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+       s.result=buffer(UINT64(pixels)*3*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+       D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=W;desc.Height=H;desc.DepthOrArraySize=1;desc.MipLevels=1;
+       desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;desc.SampleDesc.Count=1;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+       s.color=resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+       D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=14;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+       Check(d_->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&s.heap)));s.stride=d_->GetDescriptorHandleIncrementSize(hd.Type);
+       srvTex(s,color,0);srvTex(s,depth,1);srvTex(s,motion,2);srvTex(s,oldColor,3);srvTex(s,oldDepth,4);uav(s,s.packed.Get(),5);
+       srvBuf(s,s.packed.Get(),6);srvBuf(s,weights_.Get(),7);uav(s,s.work.Get(),8);uav(s,s.result.Get(),9);
+       srvTex(s,color,10);srvBuf(s,s.packed.Get(),11);srvBuf(s,s.result.Get(),12);
+       D3D12_UNORDERED_ACCESS_VIEW_DESC u{};u.Format=desc.Format;u.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;d_->CreateUnorderedAccessView(s.color.Get(),nullptr,&u,s.cpu(13));
+       auto next=current;next.color=ffxApiGetResourceDX12(s.color.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
+       if(next.color.resource!=s.color.Get()||next.color.description.width!=W||next.color.description.height!=H||next.color.description.format!=FFX_API_SURFACE_FORMAT_R32G32B32A32_FLOAT)return false;
+       std::vector<ComPtr<IUnknown>> deps;
+       auto retain=[&](IUnknown* p){if(!p)throw std::runtime_error("missing dependency");ComPtr<IUnknown> ref=p;deps.push_back(ref);};
+       for(auto* r:{color,depth,motion,oldColor,oldDepth,output,s.packed.Get(),s.work.Get(),s.result.Get(),s.color.Get(),weights_.Get()})retain(r);
+       for(auto* r:{current.exposure.resource,current.reactive.resource,current.transparencyAndComposition.resource}){
+          if(r){auto* resource=static_cast<ID3D12Resource*>(r);if(!Device(d_.Get(),resource))return false;retain(resource);}
+       }
+       retain(s.heap.Get());for(auto* p:{&pack_,&cnn_,&compose_}){retain(p->root.Get());retain(p->pso.Get());}
+       // All fallible allocation and descriptor validation precede the first
+       // GPU command. A denied reserve cannot partially modify the host list.
+       if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,evidence,deps))return false;
+       record(list,s,params,corrected);
+       candidate=next;return true;
+    }catch(...){return false;}
+ }
+ bool Submitted(ID3D12CommandQueue* q,ID3D12GraphicsCommandList* l,ID3D12Fence* f,UINT64 generation,UINT64 value,HRESULT hr){return slot_.Submitted(q,l,f,generation,value,hr);}
+ bool Retire(){return slot_.Retire();}
+ bool Busy()const noexcept{return slot_.Busy();}
+};
+}
