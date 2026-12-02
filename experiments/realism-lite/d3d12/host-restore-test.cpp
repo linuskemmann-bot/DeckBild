@@ -6,6 +6,7 @@
 #include <dxgi1_6.h>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <cstring>
 using namespace realism::runway;
 using K=HostRestore::Kind;
