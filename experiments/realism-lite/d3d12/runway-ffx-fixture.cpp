@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <cstring>
 #include <algorithm>
+#include <string>
 #include "runway-ffx-input.h"
 using namespace realism::runway;
 using Res=ComPtr<ID3D12Resource>;
