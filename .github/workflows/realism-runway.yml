@@ -1,0 +1,63 @@
+name: Realism runway temporal dataset and reusable training smoke
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-runway.yml'
+      - 'experiments/realism-lite/teacher/runway-*'
+      - 'experiments/realism-lite/teacher/sequence_dataset.py'
+      - 'experiments/realism-lite/teacher/test_sequence_dataset.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4'
+      - run: python -m unittest -v test_sequence_dataset test_prepare_tensors
+      - run: |
+          python runway-render.py raw
+          python sequence_dataset.py raw dataset
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runway-sequence-dataset-v1
+          path: experiments/realism-lite/teacher/dataset/
+          if-no-files-found: error
+  train:
+    needs: corpus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: runway-sequence-dataset-v1
+          path: experiments/realism-lite/teacher/dataset
+      - run: |
+          python -m pip install numpy==1.26.4
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python runway-train.py dataset frozen --steps 40 --device cpu
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runway-training-smoke
+          path: experiments/realism-lite/teacher/frozen/
+          if-no-files-found: error
