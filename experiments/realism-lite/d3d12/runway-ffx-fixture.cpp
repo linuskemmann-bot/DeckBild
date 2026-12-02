@@ -86,14 +86,14 @@ struct Fixture{
 #include <memory>
 #endif
 int main(int argc,char** argv){try{
- bool direct=false,directOn=false,directBypass=false;UINT frames=1;
+ bool direct=false,directOn=false,directBypass=false,sameList=false;UINT frames=1;
 #ifdef DECKBILD_FSR_DIRECT
  std::unique_ptr<Provider> provider;DLL_DIRECTORY_COOKIE cookie=nullptr;ffxContext ctx=nullptr;
  if(argc==13||argc==14){
    if(argc==14){frames=std::stoul(argv[13]);req(frames==6,"sequence contract requires six frames");}
-   direct=true;directOn=std::string(argv[12])=="on";
+   direct=true;sameList=std::string(argv[12])=="same-on"||std::string(argv[12])=="same-off";directOn=std::string(argv[12])=="on"||std::string(argv[12])=="same-on";
    directBypass=std::string(argv[12])=="bypass";
-   req(directOn||directBypass||std::string(argv[12])=="off","invalid direct mode");
+   req(directOn||directBypass||sameList||std::string(argv[12])=="off","invalid direct mode");
    const std::filesystem::path dll=std::filesystem::u8path(argv[11]);
    req(dll.is_absolute(),"absolute official loader required");
    req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"DLL search policy");
@@ -116,7 +116,7 @@ int main(int argc,char** argv){try{
  const auto out=frames==1?outputBase:outputBase+"-"+std::to_string(frame);
  if(frames>1)reset=(frame==0||frame==3);
  if(frame){
-   if(!directBypass)std::swap(t.l,t.original);
+   if(!directBypass&&!sameList)std::swap(t.l,t.original);
    check(t.al->Reset());check(t.upAl->Reset());check(t.l->Reset(t.al.Get(),nullptr));
    t.keep.clear();
  }
@@ -148,7 +148,7 @@ int main(int argc,char** argv){try{
  }
 #endif
  const bool gpuHistory=frames>1&&frame>0;
- if(gpuHistory)req(historyColor&&historyDepth&&historyFrame+1==frame&&t.fence->GetCompletedValue()>=2*frame,"history not retired");
+ if(gpuHistory)req(historyColor&&historyDepth&&historyFrame+1==frame&&t.fence->GetCompletedValue()>=(sameList?frame:2*frame),"history not retired");
  Res oldColor=gpuHistory?historyColor:t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-old-color.f32",pixels*4),4);
  Res oldDepth=gpuHistory?historyDepth:t.tex(W,H,DXGI_FORMAT_R32_FLOAT,read(in+"-old-depth.f32",pixels),1);
  auto make=[&](Res c,Res d){ffxDispatchDescUpscale v{};v.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;v.commandList=t.original.Get();v.renderSize={W,H};v.upscaleSize={W,H};v.color=ffxApiGetResourceDX12(c.Get());v.depth=ffxApiGetResourceDX12(d.Get());v.motionVectors=ffxApiGetResourceDX12(motion.Get());v.preExposure=1;v.cameraNear=.1f;v.cameraFar=100.f;v.viewSpaceToMetersFactor=1;v.motionVectorScale={2.f,2.f};return v;};
@@ -259,10 +259,12 @@ int main(int argc,char** argv){try{
      ComposeConstants c{W,H,lp*Ch,direct&&!directOn?0u:1u,params.exposure};
      t.bind(texComp,10,14);t.l->SetComputeRoot32BitConstants(2,5,&c,0);t.l->Dispatch((W+7)/8,(H+7)/8,1);
      t.transition(queuedTexture,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-     check(t.original->Reset(t.upAl.Get(),nullptr));
+     if(!sameList)check(t.original->Reset(t.upAl.Get(),nullptr));
      queuedOriginal=current;queuedOriginal.upscaleSize={W*2,H*2};
      if(direct){queuedOriginal.motionVectorScale={-2,2};queuedOriginal.jitterOffset={0,0};queuedOriginal.frameTimeDelta=16.667f;queuedOriginal.cameraFovAngleVertical=1;}
      queuedOriginal.output=ffxApiGetResourceDX12(queuedTarget.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+     if(sameList){queuedOriginal.commandList=t.l.Get();}
+     else{
      auto bind=[&](const ffxDispatchDescUpscale& o,ID3D12Resource* tex,bool order,bool accept,bool state){
         return lease.Bind(t.d.Get(),t.q.Get(),t.l.Get(),t.original.Get(),t.fence.Get(),t.signal+1,o,tex,order,accept,state);
      };
@@ -284,6 +286,7 @@ int main(int argc,char** argv){try{
      req(!bind(bad,queuedTexture.Get(),true,true,true),"wrong target extent admitted");
      req(bind(queuedOriginal,queuedTexture.Get(),true,true,true),"lease denied");
      ffxDispatchDescUpscale early{};req(!lease.Candidate(t.original.Get(),early)&&!lease.Retire(),"early lease use");
+     }
    }
    // The texture is referenced by recorded commands until completion.
    t.keep.push_back(texture);
@@ -291,12 +294,17 @@ int main(int argc,char** argv){try{
  if(!direct){t.transition(result,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
  t.bind(cnn,6,8);dispatch(4,dep,0,0,0,0,pixels*3);t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(br.Get(),result.Get());}
  if(queuedHandoff){
+   ffxDispatchDescUpscale candidate{};HRESULT hr=S_OK;
+   if(sameList){
+     // This is an owned fixture simulating host-list recording, not a game hook.
+     candidate=queuedOriginal;candidate.color=ffxApiGetResourceDX12(queuedTexture.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
+     req(candidate.commandList==t.l.Get()&&queuedOriginal.color.resource==color.Get()&&candidate.color.resource!=color.Get(),"same-list candidate");
+   }else{
    auto producer=t.l;
-   auto hr=t.submit();
+   hr=t.submit();
    req(lease.ProducerSubmitted(t.q.Get(),producer.Get(),t.fence.Get(),t.signal,hr),"producer receipt rejected");
    check(hr);
    req(lease.Pending()&&!lease.Retire(),"producer fence retired consumer resources");
-   ffxDispatchDescUpscale candidate{};
    req(!lease.Candidate(producer.Get(),candidate),"wrong candidate list");
    req(lease.Candidate(t.original.Get(),candidate),"candidate denied");
    req(!lease.Candidate(t.original.Get(),candidate),"duplicate candidate");
@@ -304,6 +312,7 @@ int main(int argc,char** argv){try{
        candidate.output.resource==queuedTarget.Get()&&candidate.commandList==t.original.Get(),"candidate resource mismatch");
    // Same queue, separate lists, no intervening CPU wait.
    std::swap(t.l,t.original);
+   }
    UINT dims[]={W*2,H*2};
 #ifdef DECKBILD_FSR_DIRECT
    if(direct){
@@ -312,7 +321,7 @@ int main(int argc,char** argv){try{
      if(rc!=FFX_API_RETURN_OK){
        // Failed consumer list must never be submitted. Drain the actual
        // producer before aborting this isolated process; no live fallback.
-       t.wait();std::cerr<<"actual SDK dispatch rejected\n";std::exit(4);
+       if(!sameList)t.wait();std::cerr<<"actual SDK dispatch rejected\n";std::exit(4);
      }
    }else
 #endif
@@ -321,13 +330,16 @@ int main(int argc,char** argv){try{
    t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W*2+7)/8,(H*2+7)/8,1);
    t.transition(queuedBuffer,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
    t.l->CopyResource(queuedRead.Get(),queuedBuffer.Get());
+   if(sameList){t.finish();}
+   else{
    req(!lease.Retire(),"retired before consumer submission");
    hr=t.submit();req(lease.ConsumerSubmitted(t.q.Get(),t.l.Get(),t.fence.Get(),t.signal,hr),"consumer receipt rejected");
    check(hr);t.wait();
    req(lease.Retire()&&!lease.Pending()&&!lease.Retire(),"consumer retirement failed");
+   }
    t.save(queuedRead,out+"-queued-upscale.f32");
 #ifdef DECKBILD_FSR_DIRECT
-   if(direct){req(!pr&&!rr&&!br&&!linearResult&&!lr&&!lb&&!li&&!tr&&!to&&!ti&&!ts,"diagnostic allocation in direct route");t.debugCheck();std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";if(frames>1){
+   if(direct){req(!pr&&!rr&&!br&&!linearResult&&!lr&&!lb&&!li&&!tr&&!to&&!ti&&!ts,"diagnostic allocation in direct route");t.debugCheck();if(sameList)std::cout<<"same_list_fsr=1 frame="<<frame<<" reset="<<reset<<" on="<<directOn<<" fence="<<t.signal<<" submissions=1 intermediate_cpu_wait=0\n";else std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";if(frames>1){
        historyColor=color;historyDepth=depth;historyFrame=frame;
        std::cout<<"sequence_frame="<<frame<<" reset="<<reset<<" consumer_fence="<<t.signal<<" gpu_history="<<gpuHistory<<" history_reuploads="<<(gpuHistory?0:2)<<"\n";
      }
