@@ -13,7 +13,7 @@ def rep(a,b):
     s=s.replace(a,b)
 rep('#include "runway-host-slot.h"','#include "runway-host-slot.h"\n#include "runway-host-recorder.h"')
 rep(' HostSlot hostSlot;', ''' HostSlot hostSlot;
- HostRecorder recorder;
+ HostRecorder recorder;Res recycledColor,recycledDepth;
  if(sameList)req(recorder.Init(t.d.Get()),"host recorder init");''')
 rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DIRECT
  if(sameList){
@@ -23,17 +23,33 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     auto rb=t.buffer(UINT64(pixels)*64,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
     auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
     t.srvTex(target,19);t.uav(dst,20);
+    // Simulate the engine overwriting the same input allocations each frame.
+    // Original fixture uploads remain the source of the known reference data.
+    auto reuse=[&](Res fresh,Res& recycled){
+        if(!recycled){auto desc=fresh->GetDesc();recycled=t.resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);}
+        else t.transition(recycled,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
+        t.transition(fresh,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        t.l->CopyResource(recycled.Get(),fresh.Get());
+        t.transition(fresh,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        t.transition(recycled,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    };
+    reuse(color,recycledColor);reuse(depth,recycledDepth);
+    current.color=ffxApiGetResourceDX12(recycledColor.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    current.depth=ffxApiGetResourceDX12(recycledDepth.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
     current.commandList=t.l.Get();current.upscaleSize={W*2,H*2};
     current.motionVectorScale={-2,2};current.jitterOffset={0,0};current.frameTimeDelta=16.667f;current.cameraFovAngleVertical=1;
     current.output=ffxApiGetResourceDX12(target.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
     // Test harness, not a real game: the owner explicitly supplies all evidence
     // and is responsible for the original list, command allocator and FSR context.
-    Evidence own=ev;own.dedicatedList=false;
+    Evidence own=ev;own.dedicatedList=false;own.history=false;
     ffxDispatchDescUpscale next=current;
     auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,UINT64 gen,UINT64 native,bool restore){
-        return recorder.TryRecord(input,previous,t.l.Get(),t.q.Get(),t.fence.Get(),gen,native,t.signal+1,e,flags,flags,-2,2,.25f,-.5f,restore,false,directOn,next);
+        return recorder.TryRecordHistory(input,t.l.Get(),t.q.Get(),t.fence.Get(),gen,native,t.signal+1,e,flags,-2,2,.25f,-.5f,restore,true,false,directOn,next);
     };
     req(!attempt(current,own,frame+1,frame,false),"unproven restore admitted");
+    req(!recorder.TryRecordHistory(current,t.l.Get(),t.q.Get(),t.fence.Get(),frame+1,frame,t.signal+1,own,flags,-2,2,.25f,-.5f,true,false,false,directOn,next),"unproven copy states admitted");
+    if(!frame){auto noReset=current;noReset.reset=false;req(!attempt(noReset,own,1,0,true),"historyless first frame admitted");}
+    if(frame&&!reset)req(!attempt(current,own,frame+2,frame+1,true),"history gap admitted");
     auto missing=own;missing.ownership=false;
     req(!attempt(current,missing,frame+1,frame,true),"unproven owner admitted");
     auto bad=current;bad.color.state=FFX_API_RESOURCE_STATE_COMMON;
@@ -43,7 +59,7 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     req(!recorder.Busy()&&next.color.resource==current.color.resource,"denied call changed candidate");
     if(frame)req(!attempt(current,own,frame,frame-1,true),"stale generation admitted");
     req(attempt(current,own,frame+1,frame,true),"host recorder denied valid frame");
-    req(recorder.Busy()&&!recorder.Retire(),"retirement before submit");
+    req(recorder.Busy()&&!recorder.Retire()&&!recorder.HistoryReady(frame),"history promoted before submit");
     req(next.color.resource!=current.color.resource&&next.output.resource==current.output.resource&&next.commandList==current.commandList,"descriptor changed");
     req(!attempt(current,own,frame+2,frame+1,true),"busy recorder reused");
     auto rc=provider->fn.Dispatch(&ctx,&next.header);
@@ -56,8 +72,9 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     req(recorder.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"owner receipt denied");
     req(!recorder.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"duplicate receipt accepted");
     check(hr);t.wait();
-    req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire(),"host recorder retirement failed");
+    req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire()&&recorder.HistoryReady(frame),"host recorder retirement failed");
     t.save(rb,out+"-queued-upscale.f32");t.debugCheck();
+    std::cout<<"owned_history_frame="<<frame<<" private_copy=1 recycled_engine_inputs=1 retired=1 reset="<<reset<<"\\n";
     std::cout<<"host_slot_frame="<<frame<<" exact_owner_receipt=1 retired=1\\n";
     std::cout<<"host_recorder_frame="<<frame<<" reserved_before_record=1 denied_without_commands=1 owner_submits=1\\n";
     std::cout<<"same_list_fsr=1 frame="<<frame<<" reset="<<reset<<" on="<<directOn<<" fence="<<t.signal<<" submissions=1 intermediate_cpu_wait=0\\n";
