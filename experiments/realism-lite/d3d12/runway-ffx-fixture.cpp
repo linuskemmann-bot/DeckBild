@@ -32,7 +32,7 @@ struct Fixture{
   check(d->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&al)));check(d->CreateCommandList(0,desc.Type,al.Get(),nullptr,IID_PPV_ARGS(&l)));
   check(d->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&upAl)));check(d->CreateCommandList(0,desc.Type,upAl.Get(),nullptr,IID_PPV_ARGS(&original)));check(original->Close());
   check(d->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));
-  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=14;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=18;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   check(d->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=d->GetDescriptorHandleIncrementSize(hd.Type);
  }
  Res resource(D3D12_RESOURCE_DESC desc,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state){
@@ -59,6 +59,7 @@ struct Fixture{
  void srvTex(Res r,UINT n){D3D12_SHADER_RESOURCE_VIEW_DESC s{};s.Format=r->GetDesc().Format;s.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;s.Texture2D.MipLevels=1;d->CreateShaderResourceView(r.Get(),&s,cpu(n));}
  void srvBuf(Res r,UINT n){D3D12_SHADER_RESOURCE_VIEW_DESC s{};s.Format=DXGI_FORMAT_UNKNOWN;s.ViewDimension=D3D12_SRV_DIMENSION_BUFFER;s.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;s.Buffer.NumElements=UINT(r->GetDesc().Width/4);s.Buffer.StructureByteStride=4;d->CreateShaderResourceView(r.Get(),&s,cpu(n));}
  void uav(Res r,UINT n){D3D12_UNORDERED_ACCESS_VIEW_DESC s{};s.Format=DXGI_FORMAT_UNKNOWN;s.ViewDimension=D3D12_UAV_DIMENSION_BUFFER;s.Buffer.NumElements=UINT(r->GetDesc().Width/4);s.Buffer.StructureByteStride=4;d->CreateUnorderedAccessView(r.Get(),nullptr,&s,cpu(n));}
+ void uavTex(Res r,UINT n){D3D12_UNORDERED_ACCESS_VIEW_DESC v{};v.Format=r->GetDesc().Format;v.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;d->CreateUnorderedAccessView(r.Get(),nullptr,&v,cpu(n));}
  struct Pipe{ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> ps;};
  Pipe pipe(const wchar_t* name,UINT srvs,UINT uavs,UINT constants){
   D3D12_DESCRIPTOR_RANGE ranges[2]{};ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;ranges[0].NumDescriptors=srvs;ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV;ranges[1].NumDescriptors=uavs;
@@ -77,7 +78,7 @@ struct Fixture{
  void debugCheck(){ComPtr<ID3D12InfoQueue> info;check(d.As(&info));for(UINT64 i=0;i<info->GetNumStoredMessagesAllowedByRetrievalFilter();i++){SIZE_T n=0;check(info->GetMessage(i,nullptr,&n));std::vector<unsigned char> data(n);auto* m=(D3D12_MESSAGE*)data.data();check(info->GetMessage(i,m,&n));if(m->Severity==D3D12_MESSAGE_SEVERITY_ERROR||m->Severity==D3D12_MESSAGE_SEVERITY_CORRUPTION)throw std::runtime_error(m->pDescription);}}
 };
 int main(int argc,char** argv){try{
- req(argc==7||argc==8||argc==10||argc==11,"usage: fixture input-prefix weights output-prefix W H reset [pooled [dilation1 dilation2]]");bool pooled=argc>=8&&std::string(argv[7])=="pooled";req(argc==7||pooled,"unknown packing mode");UINT d1=argc>=10?std::stoul(argv[8]):1,d2=argc>=10?std::stoul(argv[9]):1;req(d1>=1&&d1<=8&&d2>=1&&d2<=8,"invalid dilation");const bool guarded=argc==11;const bool compact=guarded&&std::string(argv[10])=="guard-compact";req(!guarded||(pooled&&(std::string(argv[10])=="guard"||compact)),"invalid guard");const std::string in=argv[1],out=argv[3];UINT W=std::stoul(argv[4]),H=std::stoul(argv[5]);bool reset=std::stoul(argv[6])!=0;
+ req(argc==7||argc==8||argc==10||argc==11,"usage: fixture input-prefix weights output-prefix W H reset [pooled [dilation1 dilation2]]");bool pooled=argc>=8&&std::string(argv[7])=="pooled";req(argc==7||pooled,"unknown packing mode");UINT d1=argc>=10?std::stoul(argv[8]):1,d2=argc>=10?std::stoul(argv[9]):1;req(d1>=1&&d1<=8&&d2>=1&&d2<=8,"invalid dilation");const bool guarded=argc==11;const bool textureHandoff=guarded&&std::string(argv[10])=="guard-compact-texture";const bool compact=guarded&&(std::string(argv[10])=="guard-compact"||textureHandoff);req(!guarded||(pooled&&(std::string(argv[10])=="guard"||compact)),"invalid guard");const std::string in=argv[1],out=argv[3];UINT W=std::stoul(argv[4]),H=std::stoul(argv[5]);bool reset=std::stoul(argv[6])!=0;
  req(W>=4&&H>=4&&W<=128&&H<=128,"fixture bounds");const UINT pixels=W*H,Ch=11,N=16,B=2,F=2,lp=(W/F)*(H/F),size=lp*N,count=1107;
  Fixture t;
  auto color=t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-color.f32",pixels*4),4);
@@ -133,8 +134,52 @@ int main(int argc,char** argv){try{
    t.transition(linearResult,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
  };
  compose(1,params.exposure,lr);compose(0,params.exposure,lb);compose(1,0,li);
+ Res tr,to,ti,ts;
+ if(textureHandoff){
+   // Test-only extra output. Production would use direct texture output instead
+   // of the baseline linear buffer; this fixture retains both for parity.
+   D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT_R32G32B32A32_FLOAT};
+   check(t.d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
+   req((support.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)&&(support.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD)&&
+       (support.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE),"texture output unsupported");
+   auto desc=color->GetDesc();desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+   auto texture=t.resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   req(!Same(texture.Get(),color.Get()),"aliased output");
+   auto converted=ffxApiGetResourceDX12(texture.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
+   req(converted.resource==texture.Get()&&converted.state==FFX_API_RESOURCE_STATE_COMPUTE_READ&&
+       converted.description.width==W&&converted.description.height==H&&
+       converted.description.format==FFX_API_SURFACE_FORMAT_R32G32B32A32_FLOAT,"invalid FFX output descriptor");
+   // Preserve the original FFX descriptor and never invoke its original command list.
+   const auto originalColor=current.color;
+   auto candidate=current;candidate.color=converted;
+   req(candidate.color.resource!=originalColor.resource&&current.color.resource==color.Get()&&
+       candidate.commandList==current.commandList&&candidate.output.resource==current.output.resource,"descriptor changed");
+   auto texComp=t.pipe(L"runway-linear-texture.hlsl",3,1,5);
+   auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
+   t.uavTex(texture,14);t.srvTex(texture,15);t.uav(linearResult,16);t.srvTex(color,17);
+   auto makeReadback=[&](){return t.buffer(UINT64(pixels)*16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);};
+   tr=makeReadback();to=makeReadback();ti=makeReadback();ts=makeReadback();
+   UINT dims[]={W,H};
+   auto consume=[&](UINT srv,Res readback){
+     t.bind(consumer,srv,16);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W+7)/8,(H+7)/8,1);
+     t.transition(linearResult,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+     t.l->CopyResource(readback.Get(),linearResult.Get());
+     t.transition(linearResult,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   };
+   auto handoff=[&](UINT enabled,float exp,Res readback){
+     ComposeConstants c{W,H,lp*Ch,enabled,exp};
+     t.bind(texComp,10,14);t.l->SetComputeRoot32BitConstants(2,5,&c,0);t.l->Dispatch((W+7)/8,(H+7)/8,1);
+     t.transition(texture,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+     consume(15,readback);
+     t.transition(texture,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   };
+   handoff(1,params.exposure,tr);handoff(0,params.exposure,to);handoff(1,0,ti);
+   consume(17,ts);
+   // The texture is referenced by recorded commands until completion.
+   t.keep.push_back(texture);
+ }
  t.transition(result,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
  t.bind(cnn,6,8);dispatch(4,dep,0,0,0,0,pixels*3);t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(br.Get(),result.Get());
- t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.save(lr,out+"-linear.f32");t.save(lb,out+"-linear-off.f32");t.save(li,out+"-linear-invalid.f32");t.debugCheck();
- std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" pooled="<<pooled<<" feature_bytes="<<packed->GetDesc().Width<<" compact="<<compact<<" scratch_bytes="<<scratch->GetDesc().Width<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";return 0;
+ t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.save(lr,out+"-linear.f32");t.save(lb,out+"-linear-off.f32");t.save(li,out+"-linear-invalid.f32");if(textureHandoff){t.save(tr,out+"-texture.f32");t.save(to,out+"-texture-off.f32");t.save(ti,out+"-texture-invalid.f32");t.save(ts,out+"-original.f32");}t.debugCheck();
+ std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" pooled="<<pooled<<" feature_bytes="<<packed->GetDesc().Width<<" compact="<<compact<<" scratch_bytes="<<scratch->GetDesc().Width<<" texture_handoff="<<textureHandoff<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
