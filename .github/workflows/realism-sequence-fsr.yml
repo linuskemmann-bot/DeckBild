@@ -10,6 +10,9 @@ on:
       - 'experiments/realism-lite/d3d12/runway-fsr-provider.h'
       - 'experiments/realism-lite/d3d12/runway-ffx-fixture.cpp'
       - 'experiments/realism-lite/d3d12/runway-scene-lease.h'
+      - 'experiments/realism-lite/d3d12/runway-host-slot.h'
+      - 'experiments/realism-lite/d3d12/standalone-fsr-test.py'
+      - 'experiments/realism-lite/d3d12/package-standalone-fsr.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +20,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: experiments/realism-lite/d3d12
@@ -86,6 +89,23 @@ jobs:
         run: |
           python sequence-fsr-verify.py factory build/runway-ffx.exe build/fsr-consumer.exe build/direct-fsr.exe ../../../ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll build/evidence
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package standalone FSR compatibility probe
+        run: |
+          python package-standalone-fsr.py build/evidence build/direct-fsr.exe build/standalone-fsr
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/standalone-fsr/standalone-fsr-test.py --software-check --sdk-dir ../../../ffx-sdk/Kits/FidelityFX/signedbin --out build/standalone-smoke
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path build/standalone-fsr -DestinationPath build/DeckBild-FSR-compatibility.zip
+          $h=(Get-FileHash build/DeckBild-FSR-compatibility.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$h  DeckBild-FSR-compatibility.zip" | Set-Content -Encoding ascii build/DeckBild-FSR-compatibility.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deckbild-standalone-fsr-compatibility
+          path: |
+            experiments/realism-lite/d3d12/build/DeckBild-FSR-compatibility.zip
+            experiments/realism-lite/d3d12/build/DeckBild-FSR-compatibility.sha256
+            experiments/realism-lite/d3d12/build/standalone-smoke/report.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
