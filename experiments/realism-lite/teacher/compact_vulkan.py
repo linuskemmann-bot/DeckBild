@@ -1,4 +1,4 @@
-"""Phase 11: frozen qualified model, baseline vs compact vs pixel composition.
+"""Phase 11: frozen qualified model, baseline vs compact vs pixel composition vs fused residual.
 Actual Vulkan readbacks against independent PyTorch; optional serialized timestamps.
 No runtime approval or physical performance inferred from software execution.
 """
@@ -33,7 +33,7 @@ def main():
         with torch.no_grad():ref=model(torch.from_numpy(f.transpose(2,0,1)[None].copy()),torch.from_numpy(x.transpose(2,0,1)[None].copy())).numpy()[0].transpose(1,2,0)
         protected=(f[...,10]==0)|(x.max(-1)>=.98)|(x.max(-1)<=.005)
         base=None;measurements={}
-        for mode in (1,2,3):
+        for mode in (1,2,3,4):
             prefix=p.out/f"{tag}-mode{mode}"
             env=os.environ.copy();env.pop("DECKBILD_CNN_TIMING",None)
             if (h,w)==(800,1280):env["DECKBILD_CNN_TIMING"]="1"
@@ -47,15 +47,17 @@ def main():
             if mode==1:base=on.copy()
             diff=float(np.max(np.abs(on-base)))
             if mode==2:assert np.array_equal(on,base)
-            if mode==3:assert diff<=2e-6
+            if mode in (3,4):assert diff<=2e-6
             logical=int(re.search(r"logical_buffer_bytes=(\d+)",r.stdout).group(1))
             lp=(w//2)*(h//2);expected=4*(w*h*17+1107+lp*16*(3 if mode==1 else 2))
             assert logical==expected
             invocation=int(re.search(r"compose_invocations=(\d+)",r.stdout).group(1))
-            assert invocation==w*h*(1 if mode==3 else 3)
+            assert invocation==w*h*(1 if mode>=3 else 3)
+            dispatches=int(re.search(r"active_dispatches=(\d+)",r.stdout).group(1))
+            assert dispatches==(5 if mode==4 else 7)
             times=[float(v) for v in re.findall(r"cnn_timing_ms=([0-9.eE+-]+)",r.stdout)]
             if (h,w)==(800,1280):assert len(times)==20 and all(t>0 and np.isfinite(t) for t in times)
-            measurements[str(mode)]={"cpu_max_error":error,"baseline_max_error":diff,"protected_exact":True,"off_exact":True,"logical_bytes":logical,"compose_invocations":invocation,"timestamp_samples_ms":times,"median_ms":float(np.median(times)) if times else None,"p95_ms":float(np.percentile(times,95,method="higher")) if times else None}
+            measurements[str(mode)]={"cpu_max_error":error,"baseline_max_error":diff,"protected_exact":True,"off_exact":True,"logical_bytes":logical,"compose_invocations":invocation,"active_dispatches":dispatches,"timestamp_samples_ms":times,"median_ms":float(np.median(times)) if times else None,"p95_ms":float(np.percentile(times,95,method="higher")) if times else None}
         results.append({"shape":[h,w],"protected_pixels":int(protected.sum()),"modes":measurements})
     report={"runtime_approved":False,"physical_gpu_measurement":False,"model_sha256":HASH,"full_feature_buffer_only":True,"cases":results}
     (p.out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
