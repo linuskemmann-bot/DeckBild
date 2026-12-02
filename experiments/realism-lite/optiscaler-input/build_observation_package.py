@@ -5,6 +5,7 @@ pinned independently; preserve the managed library transaction and rollback.
 """
 import argparse
 import ast
+import copy
 import hashlib
 import json
 import re
@@ -72,6 +73,48 @@ def observer(review):
             raise ValueError("not a Windows x64 DLL")
         return dll, expected
 
+LOG_HELPER = '''OBSERVATION_LOG = {"LogToFile": "true", "LogLevel": "2", "SingleFile": "true", "LogFileName": "DeckBildFSRObservation.log"}
+
+
+def observation_log(data, previous=None, enable=False):
+    """Edit only existing unique [Log] keys; retain local old values for rollback."""
+    conf = configparser.RawConfigParser(strict=False)
+    conf.optionxform = str
+    text = data.decode("utf-8-sig")
+    conf.read_string(text)
+    sections = []
+    active = False
+    hits = {key: 0 for key in OBSERVATION_LOG}
+    for line in text.splitlines():
+        header = re.fullmatch(r"\\s*\\[([^\\]]+)\\]\\s*", line)
+        if header:
+            active = header[1] == "Log"
+            if active: sections.append(header[1])
+        elif active:
+            for key in hits:
+                if re.match(r"^\\s*" + re.escape(key) + r"\\s*=", line): hits[key] += 1
+    if len(sections) != 1 or any(n != 1 for n in hits.values()):
+        raise ValueError("FSR-Diagnose: unbekannte oder mehrdeutige Logging-Vorlage.")
+    current = {key: conf.get("Log", key) for key in OBSERVATION_LOG}
+    if previous is not None:
+        if not isinstance(previous, dict) or set(previous) != set(OBSERVATION_LOG) or not all(isinstance(v, str) and len(v) <= 1024 and "\\n" not in v and "\\r" not in v for v in previous.values()):
+            raise ValueError("FSR-Diagnose: ungültiger Logging-Rücksetzzustand.")
+        if any(current[k] not in (previous[k], OBSERVATION_LOG[k]) for k in current):
+            raise ValueError("FSR-Diagnose: Logging wurde extern geändert; keine Überschreibung.")
+    if enable:
+        saved = current if previous is None else previous
+        values = OBSERVATION_LOG
+    elif previous is not None:
+        saved = None
+        values = previous
+    else:
+        return data, None
+    encoded = ini.set_values(text, [("Log", k, v) for k, v in values.items()]).encode("utf-8")
+    return (b"\\xef\\xbb\\xbf" if data.startswith(b"\\xef\\xbb\\xbf") else b"") + encoded, saved
+
+
+'''
+
 def backend(src):
     # Reuse the previous managed library route, not its native present effect.
     src = once(src, 'or (scale not in SCALE and scale != "stock"):', 'or scale not in ' + SCALES + ':')
@@ -93,20 +136,41 @@ def backend(src):
         raise ValueError("active flag survived")
     if src.count('launch = "DECKBILD_REALISM_INSPECT=1 " + launch') != 1:
         raise ValueError("missing single passive launch")
-    # Apply logging values to the managed profile template only; the stable
-    # library's template remains immutable. Upstream truncates its log at open.
-    anchor = '            template = (source_dir / "OptiScaler.ini").read_bytes()'
-    src = once(src, anchor, anchor + '''
+    src = once(src, 'def atomic(path, data):', LOG_HELPER + 'def atomic(path, data):')
+    src = once(src, '        original = state.get("original", options)', '''        original = state.get("original", options)
+        previous_observation = state.get("observation_log_before")
+        if previous_observation is not None:
+            old_ini = target / "OptiScaler.ini"
+            if not old_ini.is_file() or old_ini.is_symlink():
+                raise ValueError("FSR-Diagnose: Rücksetzdatei fehlt oder wurde ersetzt.")
+            observation_log(old_ini.read_bytes(), previous_observation)
+        if realism_version is not None:
+            obs_log = target / "DeckBildFSRObservation.log"
+            if obs_log.is_symlink() or (obs_log.exists() and not obs_log.is_file()):
+                raise ValueError("FSR-Diagnose: unsicheres Logziel.")''')
+    src = once(src, '            template = (source_dir / "OptiScaler.ini").read_bytes()', '''            template = (source_dir / "OptiScaler.ini").read_bytes()
             if realism_version is not None:
-                import re as observation_re
-                for key, value in ((b"LogToFile", b"true"), (b"LogLevel", b"2"),
-                                   (b"LogFileName", b"DeckBildFSRObservation.log")):
-                    template, count = observation_re.subn(
-                        rb"(?mi)^([ \\t]*" + key + rb"[ \\t]*=)[^\\r\\n]*",
-                        lambda m: m.group(1) + value, template)
-                    if count != 1:
-                        raise ValueError("FSR-Diagnose: unbekannte Logging-Vorlage.")
-'''.rstrip())
+                observation_log(template, enable=True)''')
+    src = once(src, '        if native_realism:\n            pending["native_realism"] = True\n        atomic(path, json.dumps(pending).encode())', '''        if native_realism:
+            pending["native_realism"] = True
+        if previous_observation is not None:
+            pending["observation_log_before"] = previous_observation
+        atomic(path, json.dumps(pending).encode())''')
+    src = once(src, '        atomic(conf, restore_menu(data, remembered_menu, menu_keys(template)))\n        pending["files_ready"] = True', '''        data = restore_menu(data, remembered_menu, menu_keys(template))
+        if realism_version is not None or previous_observation is not None:
+            data, saved = observation_log(data, previous_observation, enable=realism_version is not None)
+            if saved is not None:
+                pending["observation_log_before"] = saved
+                atomic(path, json.dumps(pending).encode())
+        atomic(conf, data)
+        if realism_version is None:
+            pending.pop("observation_log_before", None)
+        pending["files_ready"] = True''')
+    src = once(src, '            pending["files_ready"] = True\n            atomic(path, json.dumps(pending).encode())\n            return pending\n        if (', '''            pending.pop("observation_log_before", None)
+            pending["files_ready"] = True
+            atomic(path, json.dumps(pending).encode())
+            return pending
+        if (''')
     ast.parse(src)
     return src
 
@@ -156,9 +220,19 @@ def build(base, review, output):
             "No device or runtime approval. Do not treat this as an updater release.\n").encode()
         changes[root+"main.py"] = backend(old.read(root+"main.py").decode("utf-8-sig")).encode()
         changes[root+"dist/index.js"] = ui(old.read(root+"dist/index.js").decode("utf-8-sig")).encode()
+        for name in ("py_modules/deckyscaler/domain/library.py", "py_modules/deckyscaler/application/patcher.py"):
+            path = root+name
+            src = old.read(path).decode("utf-8-sig")
+            src = once(src, "realism-0.9.5-f9194ecbebf2", ident)
+            src = once(src, "f9194ecbebf2d9899581dcae3f7d043704c9ac2ad3b84a732d6fa887e88942ea", digest)
+            if name.endswith("library.py"):
+                src = once(src, "https://github.com/linuskemmann-bot/DeckBild/actions/runs/46839336767", "https://github.com/linuskemmann-bot/DeckBild/actions/runs/"+RUN)
+            changes[path] = src.encode()
         for name in ("package.json","plugin.json"):
             path = root+name
             meta = json.loads(old.read(path))
+            if "version" not in meta and name == "plugin.json":
+                continue
             if meta.get("version") != "0.3.73":
                 raise ValueError("unexpected package version")
             meta["version"] = VERSION
@@ -168,7 +242,7 @@ def build(base, review, output):
         target = output / ("DeckBild-"+VERSION+"-FSR-observation-CI.zip")
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as new:
             for name, info in original.items():
-                new.writestr(info, changes[name] if name in changes else old.read(info))
+                new.writestr(copy.copy(info), changes[name] if name in changes else old.read(info))
         with zipfile.ZipFile(target) as new:
             assert set(entries(new,"DeckBild")) == set(original)
             assert {k for k in original if old.read(k) != new.read(k)} == set(changes)
