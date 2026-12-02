@@ -1,0 +1,42 @@
+{
+  "run": 46854561341,
+  "artifact": 15588759379,
+  "artifact_sha256": "07189e45758c6d6f08818288078e1397d02cc85ac70a1de59fdac7e7a0162e5a",
+  "software_vulkan_only": true,
+  "runtime_approved": false,
+  "candidate": "risk-cap0.1-edge0",
+  "model_sha256": "d178ce803441e47c7f4778505d00903c21ad4a2c2e2855f185c943fdbc9877e1",
+  "full_feature_buffer_only": true,
+  "cases": [
+    {
+      "shape": [
+        24,
+        32
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true,
+      "protected_exact": true,
+      "protected_pixels": 86
+    },
+    {
+      "shape": [
+        65,
+        101
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true,
+      "protected_exact": true,
+      "protected_pixels": 265
+    },
+    {
+      "shape": [
+        160,
+        256
+      ],
+      "max_error": 5.960464477539063e-8,
+      "off_exact": true,
+      "protected_exact": true,
+      "protected_pixels": 670
+    }
+  ]
+}
