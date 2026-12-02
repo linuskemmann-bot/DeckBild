@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: linuskemmann-bot/DeckBild-Lab
-          ref: 31681027b1c1b083f109988c0510ab8c7f7b182c
+          ref: ae43cd7d7448a16436b0031ca8112b301d763cfb
           path: lab-source
           persist-credentials: false
       - name: Fetch exact published bases
@@ -65,7 +65,7 @@ jobs:
           set -euo pipefail
           export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE/lab-source"
           cd /tmp
-          python3 -m unittest -v test_fixed_measurement test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/out/lab-tests.log"
+          python3 -m unittest -v test_native_route test_fixed_measurement test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/out/lab-tests.log"
       - name: Existing DeckBild regression and actual updater gate
         run: |
           set -euo pipefail
