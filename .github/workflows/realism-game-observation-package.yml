@@ -1,0 +1,108 @@
+name: DeckBild passive FSR game observation package
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths:
+      - '.github/workflows/realism-game-observation-package.yml'
+      - 'experiments/realism-lite/optiscaler-input/build_observation_package.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: realism-game-observation-package
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PIN_RUN: '46920950725'
+      PIN_HOST: 78f6e2aa6cbcafa3eb6068f12ce20a832c81af16
+      PIN_ARTIFACT: '15628935559'
+      PIN_REVIEW_SHA: f161555936d70bd343c56cb23dc1b6f0d8549f42ba730a7f4ade5d3b05c1a20a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Obtain exact successful passive review and regular base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PIN_RUN" | jq -e --arg sha "$PIN_HOST" '.head_sha==$sha and .conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PIN_ARTIFACT" | jq -e --arg sha "$PIN_HOST" --arg digest "sha256:$PIN_REVIEW_SHA" '.workflow_run.head_sha==$sha and .name=="passive-optiscaler-binding-review" and .expired==false and .digest==$digest'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PIN_ARTIFACT/zip" > /tmp/review.zip
+          echo "$PIN_REVIEW_SHA  /tmp/review.zip" | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.73/DeckBild-0.3.73.zip
+          echo '3e51a4743b183f9e1e5e281d30f1135c66e0534775a26ed068659a3131255cb7  /tmp/base.zip' | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors -o /tmp/upstream.7z https://github.com/optiscaler/OptiScaler/releases/download/v0.9.5/Optiscaler_0.9.5-final.20261116.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  /tmp/upstream.7z' | sha256sum -c
+          7z x /tmp/upstream.7z -o/tmp/stable
+      - name: Assemble passive-only candidate and verify changed paths
+        run: |
+          python3 experiments/realism-lite/optiscaler-input/build_observation_package.py /tmp/base.zip /tmp/review.zip out
+          node --check out/fixture/DeckBild/dist/index.js
+          python3 -m compileall -q out/fixture/DeckBild
+      - name: Exercise actual packaged profile and rollback, reject active/stock paths
+        run: |
+          set -euo pipefail
+          mapfile -t libs < <(find /tmp/stable -name OptiScaler.dll -type f)
+          test "${#libs[@]}" = 1
+          cp experiments/realism-lite/optiscaler-input/test_packaged_apply.py /tmp/observation-apply.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('/tmp/observation-apply.py')
+          s=p.read_text()
+          s=s.replace('"auto"','"fsr3"')
+          old='else:check(on["launch"].count("DECKBILD_REALISM_PREVIEW_SDR=1")==1,"launch contract")'
+          assert s.count(old)==1
+          s=s.replace(old,'''else:
+                  check(on["launch"].count("DECKBILD_REALISM_INSPECT=1")==1,"passive launch contract")
+                  check(all(k not in on["launch"] for k in ("DECKBILD_REALISM_PREVIEW_SDR=", "DECKBILD_REALISM_AUTO_MODEL=", "DECKBILD_REALISM_GPU_TIMING=", "DECKBILD_REALISM_NATIVE_STAGE=")),"active flag leaked")
+                  import configparser
+                  ini=configparser.ConfigParser(interpolation=None,strict=False)
+                  ini.read_string((target/"OptiScaler.ini").read_text(encoding="utf-8-sig"))
+                  hits=[sect for sect in ini.sections() if ini.has_option(sect,"LogToFile")]
+                  check(len(hits)==1,"missing logging section")
+                  sect=hits[0]
+                  check(ini.getboolean(sect,"LogToFile") and ini.getint(sect,"LogLevel")==2 and ini.get(sect,"LogFileName")=="DeckBildFSRObservation.log","dedicated session log not configured")
+          ''')
+          anchor='        normal=await h.apply("292030","fsr3","off",original)'
+          assert s.count(anchor)==1
+          s=s.replace(anchor,'''        for scale in ("stock","auto","fsr2","xess"):
+                      denied=await h.realism_apply("292030",scale,"off",original,True,True,True,True)
+                      check("error" in denied and not state_file.exists(),"unsupported route permitted")
+          '''+anchor)
+          p.write_text(s)
+          PY
+          python3 /tmp/observation-apply.py out/fixture/DeckBild "$(dirname "${libs[0]}")" 2>&1 | tee out/rollback-test.log
+      - name: Existing plugin regression suite and bounded report reducer
+        run: |
+          set -euo pipefail
+          export HOME="$(mktemp -d)"
+          (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
+          (cd experiments/realism-lite/optiscaler-input && python3 -m unittest -v test_game_observation) 2>&1 | tee out/reducer-tests.log
+          cp experiments/realism-lite/optiscaler-input/game_observation.py out/
+          cp /tmp/review.zip out/verified-observer-review.zip
+          cat > out/README.txt <<'EOF'
+          CI-only passive FSR integration candidate; no visible neural effect.
+          No gameplay, device, model execution, or update-channel approval.
+          Prior release 0.3.73 remains unchanged. Do not distribute raw logs.
+          Only a fresh single-session log may be reduced by game_observation.py.
+          Source: exact upstream 90d9568d576d93ebb2d6c1c207596d21e9900651 plus the
+          pinned review patch and headers in verified-observer-review.zip.
+          EOF
+          (cd out && sha256sum -c SHA256SUMS && sha256sum candidate.json game_observation.py verified-observer-review.zip rollback-test.log offline-tests.log reducer-tests.log README.txt >> SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-0.3.74-passive-observation-CI
+          path: |
+            out/*.zip
+            out/*.json
+            out/*.log
+            out/*.py
+            out/README.txt
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
