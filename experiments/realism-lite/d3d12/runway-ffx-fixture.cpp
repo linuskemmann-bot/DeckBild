@@ -27,9 +27,26 @@ struct Fixture{
  ComPtr<ID3D12DescriptorHeap> heap;UINT step=0;UINT64 signal=0;
  std::vector<Res> keep;
  Fixture(){
-  ComPtr<ID3D12Debug> debug;check(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)));debug->EnableDebugLayer();
-  ComPtr<IDXGIFactory4> f;check(CreateDXGIFactory1(IID_PPV_ARGS(&f)));ComPtr<IDXGIAdapter> a;check(f->EnumWarpAdapter(IID_PPV_ARGS(&a)));
-  check(D3D12CreateDevice(a.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&d)));
+  char physicalFlag[8]={};
+  const bool physical=GetEnvironmentVariableA("DECKBILD_FSR_PHYSICAL_AMD",physicalFlag,8)==1&&physicalFlag[0]=='1';
+  if(!physical){ComPtr<ID3D12Debug> debug;check(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)));debug->EnableDebugLayer();}
+  ComPtr<IDXGIFactory4> f;check(CreateDXGIFactory1(IID_PPV_ARGS(&f)));ComPtr<IDXGIAdapter> a;
+  if(physical){
+    for(UINT i=0;;i++){
+      ComPtr<IDXGIAdapter1> next;auto hr=f->EnumAdapters1(i,&next);if(hr==DXGI_ERROR_NOT_FOUND)break;check(hr);
+      DXGI_ADAPTER_DESC1 desc{};check(next->GetDesc1(&desc));
+      if(desc.VendorId!=0x1002||(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE))continue;
+      if(SUCCEEDED(D3D12CreateDevice(next.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&d)))){
+        check(next.As(&a));break;
+      }
+    }
+    req(bool(a)&&bool(d),"no AMD hardware adapter; no WARP fallback");
+  }else{
+    check(f->EnumWarpAdapter(IID_PPV_ARGS(&a)));
+    check(D3D12CreateDevice(a.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&d)));
+  }
+  DXGI_ADAPTER_DESC info{};check(a->GetDesc(&info));
+  std::cout<<"adapter_vendor="<<info.VendorId<<" adapter_device="<<info.DeviceId<<" physical_amd_requested="<<physical<<"\n";
   D3D12_COMMAND_QUEUE_DESC desc{};desc.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;check(d->CreateCommandQueue(&desc,IID_PPV_ARGS(&q)));
   check(d->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&al)));check(d->CreateCommandList(0,desc.Type,al.Get(),nullptr,IID_PPV_ARGS(&l)));
   check(d->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&upAl)));check(d->CreateCommandList(0,desc.Type,upAl.Get(),nullptr,IID_PPV_ARGS(&original)));check(original->Close());
@@ -79,7 +96,7 @@ struct Fixture{
  void wait(){HANDLE e=CreateEventW(nullptr,FALSE,FALSE,nullptr);req(e!=nullptr,"event");check(fence->SetEventOnCompletion(signal,e));auto w=WaitForSingleObject(e,30000);CloseHandle(e);req(w==WAIT_OBJECT_0,"timeout");check(d->GetDeviceRemovedReason());}
  void finish(){check(submit());wait();}
  void save(Res r,const std::string& name){void* p=nullptr;D3D12_RANGE range{0,SIZE_T(r->GetDesc().Width)};check(r->Map(0,&range,&p));std::ofstream f(name,std::ios::binary);f.write((char*)p,range.End);D3D12_RANGE no{0,0};r->Unmap(0,&no);req(bool(f),"save");}
- void debugCheck(){ComPtr<ID3D12InfoQueue> info;check(d.As(&info));for(UINT64 i=0;i<info->GetNumStoredMessagesAllowedByRetrievalFilter();i++){SIZE_T n=0;check(info->GetMessage(i,nullptr,&n));std::vector<unsigned char> data(n);auto* m=(D3D12_MESSAGE*)data.data();check(info->GetMessage(i,m,&n));if(m->Severity==D3D12_MESSAGE_SEVERITY_ERROR||m->Severity==D3D12_MESSAGE_SEVERITY_CORRUPTION)throw std::runtime_error(m->pDescription);}}
+ void debugCheck(){ComPtr<ID3D12InfoQueue> info;auto hr=d.As(&info);if(FAILED(hr)){char flag[8]={};req(GetEnvironmentVariableA("DECKBILD_FSR_PHYSICAL_AMD",flag,8)==1&&flag[0]=='1',"WARP debug layer missing");std::cout<<"physical_debug_layer_unavailable=1\n";return;}for(UINT64 i=0;i<info->GetNumStoredMessagesAllowedByRetrievalFilter();i++){SIZE_T n=0;check(info->GetMessage(i,nullptr,&n));std::vector<unsigned char> data(n);auto* m=(D3D12_MESSAGE*)data.data();check(info->GetMessage(i,m,&n));if(m->Severity==D3D12_MESSAGE_SEVERITY_ERROR||m->Severity==D3D12_MESSAGE_SEVERITY_CORRUPTION)throw std::runtime_error(m->pDescription);}}
 };
 #ifdef DECKBILD_FSR_DIRECT
 #include <filesystem>
