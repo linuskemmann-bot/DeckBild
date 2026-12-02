@@ -204,6 +204,16 @@ int main(int argc,char** argv){try{
      req(!bind(queuedOriginal,color.Get(),true,true,true),"aliased input admitted");
      auto bad=queuedOriginal;bad.commandList=t.l.Get();
      req(!bind(bad,queuedTexture.Get(),true,true,true),"wrong consumer admitted");
+     bad=queuedOriginal;bad.exposure=queuedOriginal.color;
+     req(!bind(bad,queuedTexture.Get(),true,true,true),"unowned exposure admitted");
+     bad=queuedOriginal;bad.reactive=queuedOriginal.depth;
+     req(!bind(bad,queuedTexture.Get(),true,true,true),"unowned reactive mask admitted");
+     bad=queuedOriginal;bad.transparencyAndComposition=queuedOriginal.depth;
+     req(!bind(bad,queuedTexture.Get(),true,true,true),"unowned composition mask admitted");
+     bad=queuedOriginal;bad.output.description.width++;
+     req(!bind(bad,queuedTexture.Get(),true,true,true),"stale output descriptor admitted");
+     bad=queuedOriginal;bad.upscaleSize.width--;
+     req(!bind(bad,queuedTexture.Get(),true,true,true),"wrong target extent admitted");
      req(bind(queuedOriginal,queuedTexture.Get(),true,true,true),"lease denied");
      ffxDispatchDescUpscale early{};req(!lease.Candidate(t.original.Get(),early)&&!lease.Retire(),"early lease use");
    }
@@ -237,7 +247,7 @@ int main(int argc,char** argv){try{
    check(hr);t.wait();
    req(lease.Retire()&&!lease.Pending()&&!lease.Retire(),"consumer retirement failed");
    t.save(queuedRead,out+"-queued-upscale.f32");
-   std::cout<<"queued_handoff=1 producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" no_intermediate_cpu_wait=1 early_denials=9\n";
+   std::cout<<"queued_handoff=1 producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" no_intermediate_cpu_wait=1 early_denials=14\n";
  }else t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.save(lr,out+"-linear.f32");t.save(lb,out+"-linear-off.f32");t.save(li,out+"-linear-invalid.f32");if(textureHandoff){t.save(tr,out+"-texture.f32");t.save(to,out+"-texture-off.f32");t.save(ti,out+"-texture-invalid.f32");t.save(ts,out+"-original.f32");}t.debugCheck();
  std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" pooled="<<pooled<<" feature_bytes="<<packed->GetDesc().Width<<" compact="<<compact<<" scratch_bytes="<<scratch->GetDesc().Width<<" texture_handoff="<<textureHandoff<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
