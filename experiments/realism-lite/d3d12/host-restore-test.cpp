@@ -2,6 +2,7 @@
 // Test-only runtime HLSL compiler; not part of DeckBild's shipped renderer.
 #include "runway-host-restore.h"
 #include <d3dcompiler.h>
+#include <d3d12sdklayers.h>
 #include <dxgi1_6.h>
 #include <iostream>
 #include <stdexcept>
