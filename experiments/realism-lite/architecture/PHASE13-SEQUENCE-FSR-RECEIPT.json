@@ -1,0 +1,232 @@
+{
+  "run_id": 46870568628,
+  "source_commit": "78492210690b87dcf0f8e4f1798426d07de11ed1",
+  "job_id": 143423316694,
+  "first_fixture_failure": 46870482352,
+  "artifacts": [
+    {
+      "id": 15596889643,
+      "name": "runway-sequence-fsr-evidence",
+      "digest": "sha256:01b19d37829b76611c7531ccff89f868924d9cd0afbfdb86d6a7d66378a13e33",
+      "size_in_bytes": 9005756
+    }
+  ],
+  "report": {
+    "runtime_approved": false,
+    "actual_game_route": false,
+    "physical_gpu_measurement": false,
+    "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+    "model_cases": [
+      {
+        "frame": 0,
+        "reset": true,
+        "history_valid": 0,
+        "cnn_max_error": 2.384185791015625e-7,
+        "linear": {
+          "max_error": 6.556510925292969e-7,
+          "changed_eligible": 5760,
+          "protected_exact": 384,
+          "off_exact": true,
+          "invalid_exposure_exact": true,
+          "alpha_exact": true,
+          "bounded_delta": true
+        }
+      },
+      {
+        "frame": 1,
+        "reset": false,
+        "history_valid": 5922,
+        "cnn_max_error": 2.384185791015625e-7,
+        "linear": {
+          "max_error": 5.960464477539062e-7,
+          "changed_eligible": 5760,
+          "protected_exact": 384,
+          "off_exact": true,
+          "invalid_exposure_exact": true,
+          "alpha_exact": true,
+          "bounded_delta": true
+        }
+      },
+      {
+        "frame": 2,
+        "reset": false,
+        "history_valid": 5922,
+        "cnn_max_error": 2.384185791015625e-7,
+        "linear": {
+          "max_error": 6.556510925292969e-7,
+          "changed_eligible": 5760,
+          "protected_exact": 384,
+          "off_exact": true,
+          "invalid_exposure_exact": true,
+          "alpha_exact": true,
+          "bounded_delta": true
+        }
+      },
+      {
+        "frame": 3,
+        "reset": true,
+        "history_valid": 0,
+        "cnn_max_error": 1.7881393432617188e-7,
+        "linear": {
+          "max_error": 4.76837158203125e-7,
+          "changed_eligible": 5760,
+          "protected_exact": 384,
+          "off_exact": true,
+          "invalid_exposure_exact": true,
+          "alpha_exact": true,
+          "bounded_delta": true
+        }
+      },
+      {
+        "frame": 4,
+        "reset": false,
+        "history_valid": 5922,
+        "cnn_max_error": 1.7881393432617188e-7,
+        "linear": {
+          "max_error": 4.172325134277344e-7,
+          "changed_eligible": 5760,
+          "protected_exact": 384,
+          "off_exact": true,
+          "invalid_exposure_exact": true,
+          "alpha_exact": true,
+          "bounded_delta": true
+        }
+      },
+      {
+        "frame": 5,
+        "reset": false,
+        "history_valid": 5922,
+        "cnn_max_error": 1.7881393432617188e-7,
+        "linear": {
+          "max_error": 4.76837158203125e-7,
+          "changed_eligible": 5760,
+          "protected_exact": 384,
+          "off_exact": true,
+          "invalid_exposure_exact": true,
+          "alpha_exact": true,
+          "bounded_delta": true
+        }
+      }
+    ],
+    "modes": {
+      "off": {
+        "one_context": true,
+        "frames": [
+          {
+            "frame": 0,
+            "reset": true,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 1,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 2,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 3,
+            "reset": true,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 4,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 5,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          }
+        ]
+      },
+      "on": {
+        "one_context": true,
+        "frames": [
+          {
+            "frame": 0,
+            "reset": true,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 1,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 2,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 3,
+            "reset": true,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 4,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          },
+          {
+            "frame": 5,
+            "reset": false,
+            "max_error": 0,
+            "bit_exact": true
+          }
+        ]
+      }
+    },
+    "status": "passed",
+    "changes": [
+      {
+        "frame": 0,
+        "changed_pixels": 23366,
+        "max_rgb_delta": 0.001571059226989746
+      },
+      {
+        "frame": 1,
+        "changed_pixels": 23100,
+        "max_rgb_delta": 0.019408881664276123
+      },
+      {
+        "frame": 2,
+        "changed_pixels": 23108,
+        "max_rgb_delta": 0.01953369379043579
+      },
+      {
+        "frame": 3,
+        "changed_pixels": 23406,
+        "max_rgb_delta": 0.0019038915634155273
+      },
+      {
+        "frame": 4,
+        "changed_pixels": 23122,
+        "max_rgb_delta": 0.01823502779006958
+      },
+      {
+        "frame": 5,
+        "changed_pixels": 23126,
+        "max_rgb_delta": 0.01834207773208618
+      }
+    ],
+    "frame_count_per_mode": 6,
+    "cpu_wait_between_frames": true,
+    "intermediate_cpu_wait": false
+  }
+}
