@@ -115,6 +115,24 @@ int main(){try{
  if(!p.output->LastGpuTime(timed,ms)||!timed||ms<=0)throw std::runtime_error("managed completed GPU timing missing");
  frame();
  if(!p.timing.lastSerial)throw std::runtime_error("managed timing was not reported");
+ // Stall the actual private correction queue behind a controlled fence.
+ // No real present or resource release until the fence is opened.
+ render();
+ ComPtr<ID3D12Fence> gate;OK(dev->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate)));
+ OK(queue->Wait(gate.Get(),1));
+ const auto before=p.submitted;
+ bool admitted=false,retained=false,latched=false,noExtra=false;
+ try {
+   RealismHost::PresentPreview(sc.Get(),queue.Get(),true,0,log);
+   admitted=p.output&&p.output->Pending()&&p.submitted==before+1;
+   for(unsigned j=0;j<realism::StartupGuard::BusyLimit;j++)
+     RealismHost::PresentPreview(sc.Get(),queue.Get(),true,0,log);
+   retained=p.output&&p.output->Pending();
+   latched=p.stopped&&p.guard.Stopped();noExtra=p.submitted==before+1;
+ }catch(...){gate->Signal(1);throw;}
+ OK(gate->Signal(1));wait();RealismHost::RetirePreview();
+ if(!admitted||!retained||!latched||!noExtra||p.output)throw std::runtime_error("managed pending watchdog lifetime contract");
+ std::cout<<"managed_pending_watchdog_actual=1 retained_until_fence=1 no_extra_submission=1\n";
  RealismHost::StopPreview(sc.Get());wait();RealismHost::RetirePreview();
  if(p.output||!p.stopped||!p.guard.Stopped())throw std::runtime_error("managed stop did not release resources");
  frame();if(p.output)throw std::runtime_error("managed rearmed after stop");
