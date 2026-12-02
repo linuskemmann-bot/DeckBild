@@ -33,6 +33,17 @@ def deck_main(s):
             # Keep draining previously persisted standalone receipts.
             if not automatic:
                 return {"upload_state": "pending", **self._observation_sync_status()}''')
+    # Only the internal rollback transaction can pin an existing regular library entry.
+    # Do not expose a generic version-selection RPC; ordinary apply stays unchanged.
+    sig="telemetry_version=None, realism_version=None):"
+    s=once(s,sig,"telemetry_version=None, realism_version=None, fixed_restore_entry=None):")
+    select='                entry = select_opti_entry([e for e in entries if e.channel != "realism"], appid, scale, fg, telemetry_version)'
+    s=once(s,select,'''                eligible = [e for e in entries if e.channel != "realism"]
+                if fixed_restore_entry is not None:
+                    eligible = [e for e in eligible if e.id == fixed_restore_entry]
+                    if len(eligible) != 1:
+                        raise ValueError("Rollback: ursprüngliche OptiScaler-Version nicht verfügbar.")
+                entry = select_opti_entry(eligible, appid, scale, fg, telemetry_version)''')
     return s
 def call_end(s,start):
     """Match the generated JS call, ignoring quoted parentheses."""
