@@ -32,7 +32,9 @@ class HostRecorder {
     ffxDispatchDescUpscale descriptor{};
     UINT flags=0;UINT64 native=0;
  };
- Snapshot previous_,pending_;
+ Snapshot previous_,pending_,spare_;
+ bool pooledPending_=false;
+ UINT64 reusedScratch_=0,reusedHistory_=0;
  enum class Route {Unset,ExternalHistory,OwnedHistory,LateHistory};
  Route route_=Route::Unset;
  static constexpr UINT N=16,Ch=11,Count=1107;
@@ -68,15 +70,23 @@ class HostRecorder {
     D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=r;
     b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=before;b.Transition.StateAfter=after;l->ResourceBarrier(1,&b);
  }
- Snapshot allocateHistory(const ffxDispatchDescUpscale& current,ID3D12CommandQueue* queue,UINT flags,UINT64 native){
+ Snapshot allocateHistory(const ffxDispatchDescUpscale& current,ID3D12CommandQueue* queue,UINT flags,UINT64 native,bool pool,bool& reused){
     Snapshot next;
     auto* c=static_cast<ID3D12Resource*>(current.color.resource);
     auto* z=static_cast<ID3D12Resource*>(current.depth.resource);
     auto cd=c->GetDesc(),zd=z->GetDesc();
     // Exact typed format, dimensions and samples; no inherited engine flags.
     cd.Flags=D3D12_RESOURCE_FLAG_NONE;zd.Flags=D3D12_RESOURCE_FLAG_NONE;
-    next.color=resource(cd,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
-    next.depth=resource(zd,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+    auto sameShape=[](ID3D12Resource* r,const D3D12_RESOURCE_DESC& d){
+       if(!r)return false;const auto a=r->GetDesc();
+       return a.Dimension==d.Dimension&&a.Width==d.Width&&a.Height==d.Height&&a.Format==d.Format&&
+          a.MipLevels==d.MipLevels&&a.DepthOrArraySize==d.DepthOrArraySize&&a.SampleDesc.Count==d.SampleDesc.Count;
+    };
+    reused=pool&&sameShape(spare_.color.Get(),cd)&&sameShape(spare_.depth.Get(),zd);
+    if(reused){next.color=spare_.color;next.depth=spare_.depth;}
+    else{spare_=Snapshot{};
+       next.color=resource(cd,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+       next.depth=resource(zd,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);}
     next.queue=queue;next.flags=flags;next.native=native;
     // Keep only owned resource handles and the scalar metadata consumed by Prepare.
     auto& d=next.descriptor;d.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
@@ -87,8 +97,9 @@ class HostRecorder {
     d.depth=ffxApiGetResourceDX12(next.depth.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
     return next;
  }
- static void copyHistory(ID3D12GraphicsCommandList* l,const ffxDispatchDescUpscale& current,const Snapshot& next) noexcept{
+ static void copyHistory(ID3D12GraphicsCommandList* l,const ffxDispatchDescUpscale& current,const Snapshot& next,bool reused) noexcept{
     auto copy=[&](ID3D12Resource* src,ID3D12Resource* dst){
+       if(reused)transition(l,dst,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
        transition(l,src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
        l->CopyResource(dst,src);
        transition(l,src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -107,6 +118,10 @@ class HostRecorder {
     D3D12_CPU_DESCRIPTOR_HANDLE cpu(UINT n)const noexcept{auto p=heap->GetCPUDescriptorHandleForHeapStart();p.ptr+=SIZE_T(n)*stride;return p;}
     D3D12_GPU_DESCRIPTOR_HANDLE gpu(UINT n)const noexcept{auto p=heap->GetGPUDescriptorHandleForHeapStart();p.ptr+=UINT64(n)*stride;return p;}
  };
+ // Only model-private buffers and descriptor heap are cached, never the color
+ // resource passed to FSR. Reuse is possible only after full slot retirement.
+ Scratch cached_;
+ UINT cachedW_=0,cachedH_=0;
  void srvTex(const Scratch& s,ID3D12Resource* r,UINT n){
     D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=r->GetDesc().Format;v.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Texture2D.MipLevels=1;
     d_->CreateShaderResourceView(r,&v,s.cpu(n));
@@ -124,7 +139,11 @@ class HostRecorder {
  }
  // From here no allocations, exceptions, queue calls, or fallible setup.
  // The returned descriptor changes exactly one field, the scene color.
- void record(ID3D12GraphicsCommandList* l,const Scratch& s,Parameters params,bool enabled) noexcept{
+ void record(ID3D12GraphicsCommandList* l,const Scratch& s,Parameters params,bool enabled,bool reused) noexcept{
+    if(reused){
+       transition(l,s.packed.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+       transition(l,s.result.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    }
     const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
     UINT c[20];std::memcpy(c,&params,sizeof(c));float guard=1.f;std::memcpy(&c[18],&guard,4);
     bind(l,s,pack_,0,5);l->SetComputeRoot32BitConstants(2,20,c,0);l->Dispatch((W+15)/16,(H+15)/16,1);
@@ -175,7 +194,7 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
@@ -183,6 +202,7 @@ private:
        if(restore&&(!lateBound||!restore->Ready(list,generation)||!hostDependencies||hostDependencies->empty()||hostDependencies->size()>24))return false;
        Evidence proof=evidence;
        Snapshot capture;
+       bool historyReused=false;
        auto modelCurrent=current; // Never change the FSR reset or original input descriptor.
        const ffxDispatchDescUpscale* prior=&suppliedHistory;
        if(ownedHistory){
@@ -204,7 +224,7 @@ private:
              Texture(d_.Get(),previous_.descriptor.depth,w,h,DXGI_FORMAT_R32_FLOAT);
           auto action=PrivateHistory(havePrevious,compatible,previous_.native,nativeFrame,current.reset!=0,privateRecovery);
           if(action==HistoryAction::Deny)return false;
-          capture=allocateHistory(current,queue,flags,nativeFrame);
+          capture=allocateHistory(current,queue,flags,nativeFrame,poolPrivate,historyReused);
           // Model-local reset on first use, lost history, or resolution change.
           // FSR receives current.reset unchanged. Copy initializes the private
           // snapshot before the shader reads it; never sample stale history.
@@ -226,15 +246,20 @@ private:
        if(outputDesc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||outputDesc.Width!=current.upscaleSize.width||outputDesc.Height!=current.upscaleSize.height||outputDesc.SampleDesc.Count!=1)return false;
        auto* color=static_cast<ID3D12Resource*>(current.color.resource);auto* depth=static_cast<ID3D12Resource*>(current.depth.resource);auto* motion=static_cast<ID3D12Resource*>(current.motionVectors.resource);
        auto* oldColor=static_cast<ID3D12Resource*>(history.color.resource);auto* oldDepth=static_cast<ID3D12Resource*>(history.depth.resource);
+       const bool scratchReused=poolPrivate&&cached_.heap&&cachedW_==W&&cachedH_==H;
        Scratch s;
-       s.packed=buffer((UINT64(lp)*Ch+UINT64(pixels)*4)*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
-       s.work=buffer(UINT64(size)*2*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
-       s.result=buffer(UINT64(pixels)*3*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+       if(scratchReused)s=cached_;
+       else{
+          cached_=Scratch{};cachedW_=cachedH_=0;
+          s.packed=buffer((UINT64(lp)*Ch+UINT64(pixels)*4)*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+          s.work=buffer(UINT64(size)*2*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+          s.result=buffer(UINT64(pixels)*3*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+          D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=14;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+          Check(d_->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&s.heap)));s.stride=d_->GetDescriptorHandleIncrementSize(hd.Type);
+       }
        D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=W;desc.Height=H;desc.DepthOrArraySize=1;desc.MipLevels=1;
        desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;desc.SampleDesc.Count=1;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
        s.color=resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-       D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=14;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-       Check(d_->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&s.heap)));s.stride=d_->GetDescriptorHandleIncrementSize(hd.Type);
        srvTex(s,color,0);srvTex(s,depth,1);srvTex(s,motion,2);srvTex(s,oldColor,3);srvTex(s,oldDepth,4);uav(s,s.packed.Get(),5);
        srvBuf(s,s.packed.Get(),6);srvBuf(s,weights_.Get(),7);uav(s,s.work.Get(),8);uav(s,s.result.Get(),9);
        srvTex(s,color,10);srvBuf(s,s.packed.Get(),11);srvBuf(s,s.result.Get(),12);
@@ -259,8 +284,12 @@ private:
           if(!late_.Reserve(d_.Get(),list,generation,nativeFrame,proof,deps))return false;
        }else if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,proof,deps))return false;
        route_=selected;
-       if(ownedHistory){pending_=std::move(capture);copyHistory(list,current,pending_);}
-       record(list,s,params,corrected);
+       if(ownedHistory){pending_=std::move(capture);spare_=Snapshot{};copyHistory(list,current,pending_,historyReused);}
+       record(list,s,params,corrected,scratchReused);
+       pooledPending_=poolPrivate;
+       if(poolPrivate){cached_=s;cached_.color.Reset();cachedW_=W;cachedH_=H;}
+       if(scratchReused)++reusedScratch_;
+       if(historyReused)++reusedHistory_;
        candidate=next;return true;
     }catch(...){return false;}
  }
@@ -300,10 +329,10 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate);
  }
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
  bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
@@ -314,9 +343,14 @@ public:
  bool Retire(){
     if(route_==Route::LateHistory){if(!late_.Retire())return false;}
     else if(!slot_.Retire())return false;
-    if(route_==Route::OwnedHistory||route_==Route::LateHistory){previous_=std::move(pending_);pending_=Snapshot{};}
+    if(route_==Route::OwnedHistory||route_==Route::LateHistory){
+       if(pooledPending_)spare_=std::move(previous_);else spare_=Snapshot{};
+       previous_=std::move(pending_);pending_=Snapshot{};
+    }
     return true;
  }
+ UINT64 ReusedScratch()const noexcept{return reusedScratch_;}
+ UINT64 ReusedHistory()const noexcept{return reusedHistory_;}
  bool Busy()const noexcept{return slot_.Busy()||late_.Busy();}
 };
 }
