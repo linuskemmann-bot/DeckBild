@@ -2,7 +2,7 @@ name: Realism neural FSR with sealed host binding restoration
 on:
   push:
     branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-host-recorder.yml','experiments/realism-lite/d3d12/runway-host-recorder.h','experiments/realism-lite/d3d12/runway-ffx-input.h','experiments/realism-lite/d3d12/instrument-host-recorder.py','experiments/realism-lite/d3d12/runway-late-slot.h','experiments/realism-lite/d3d12/late-slot-test.cpp','experiments/realism-lite/d3d12/runway-host-restore.h','experiments/realism-lite/d3d12/runway-root-constants.h','experiments/realism-lite/d3d12/runway-render-plan.h','experiments/realism-lite/d3d12/render-plan-test.cpp','experiments/realism-lite/d3d12/private-recovery-verify.py','experiments/realism-lite/d3d12/instrument-target-geometry.py','experiments/realism-lite/d3d12/target-geometry-verify.py','experiments/realism-lite/d3d12/runway-fsr-provider.h']
+    paths: ['.github/workflows/realism-host-recorder.yml','experiments/realism-lite/d3d12/runway-host-recorder.h','experiments/realism-lite/d3d12/runway-ffx-input.h','experiments/realism-lite/d3d12/instrument-host-recorder.py','experiments/realism-lite/d3d12/runway-late-slot.h','experiments/realism-lite/d3d12/late-slot-test.cpp','experiments/realism-lite/d3d12/runway-host-restore.h','experiments/realism-lite/d3d12/runway-root-constants.h','experiments/realism-lite/d3d12/runway-render-plan.h','experiments/realism-lite/d3d12/render-plan-test.cpp','experiments/realism-lite/d3d12/private-recovery-verify.py','experiments/realism-lite/d3d12/instrument-target-geometry.py','experiments/realism-lite/d3d12/target-geometry-verify.py','experiments/realism-lite/d3d12/runway-fsr-provider.h','experiments/realism-lite/d3d12/runway-owner-dispatch.h','experiments/realism-lite/d3d12/instrument-half-motion.py','experiments/realism-lite/d3d12/half-motion-verify.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -135,6 +135,22 @@ jobs:
         run: |
           python experiments/realism-lite/d3d12/target-geometry-verify.py 'baseline/DeckBild Lab/fsr-preflight.exe' candidate ffx-sdk/Kits/FidelityFX/signedbin geometry
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build typed FP16 motion fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python experiments\realism-lite\d3d12\instrument-half-motion.py experiments\realism-lite\d3d12\geometry-fixture.cpp experiments\realism-lite\d3d12\half-motion-fixture.cpp
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include experiments\realism-lite\d3d12\half-motion-fixture.cpp /Fe:build\half-motion-fsr.exe /link d3d12.lib dxgi.lib
+          if errorlevel 1 exit /b 1
+          copy /y build\half-motion-fsr.exe candidate\half-motion-fsr.exe
+          if errorlevel 1 exit /b 1
+      - name: Actual FSR temporal sequence with typed FP16 motion
+        shell: pwsh
+        run: |
+          python experiments/realism-lite/d3d12/half-motion-verify.py 'baseline/DeckBild Lab/fsr-preflight.exe' candidate ffx-sdk/Kits/FidelityFX/signedbin half-motion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -144,5 +160,7 @@ jobs:
             recovery/*.txt
             geometry/*/*.txt
             geometry/geometry-receipt.json
+            half-motion/*.txt
+            half-motion/half-motion-receipt.json
             build/imports.txt
           if-no-files-found: warn
