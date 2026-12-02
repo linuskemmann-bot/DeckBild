@@ -77,7 +77,7 @@ struct Fixture{
  void debugCheck(){ComPtr<ID3D12InfoQueue> info;check(d.As(&info));for(UINT64 i=0;i<info->GetNumStoredMessagesAllowedByRetrievalFilter();i++){SIZE_T n=0;check(info->GetMessage(i,nullptr,&n));std::vector<unsigned char> data(n);auto* m=(D3D12_MESSAGE*)data.data();check(info->GetMessage(i,m,&n));if(m->Severity==D3D12_MESSAGE_SEVERITY_ERROR||m->Severity==D3D12_MESSAGE_SEVERITY_CORRUPTION)throw std::runtime_error(m->pDescription);}}
 };
 int main(int argc,char** argv){try{
- req(argc==7,"usage: fixture input-prefix weights output-prefix W H reset");const std::string in=argv[1],out=argv[3];UINT W=std::stoul(argv[4]),H=std::stoul(argv[5]);bool reset=std::stoul(argv[6])!=0;
+ req(argc==7||argc==8,"usage: fixture input-prefix weights output-prefix W H reset [pooled]");bool pooled=argc==8&&std::string(argv[7])=="pooled";req(argc==7||pooled,"unknown packing mode");const std::string in=argv[1],out=argv[3];UINT W=std::stoul(argv[4]),H=std::stoul(argv[5]);bool reset=std::stoul(argv[6])!=0;
  req(W>=4&&H>=4&&W<=128&&H<=128,"fixture bounds");const UINT pixels=W*H,Ch=11,N=16,B=2,F=2,lp=(W/F)*(H/F),size=lp*N,count=1107;
  Fixture t;
  auto color=t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-color.f32",pixels*4),4);
@@ -98,18 +98,18 @@ int main(int argc,char** argv){try{
  bad=current;bad.motionVectorScale.x=0;req(!accept(bad,previous,ev,flags,v),"invalid motion accepted");
  bad=current;bad.preExposure=0;req(!accept(bad,previous,ev,flags,v),"invalid exposure accepted");
  req(!accept(current,previous,ev,flags|FFX_UPSCALE_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS,v),"display motion accepted");
- auto packed=t.buffer(UINT64(pixels)*14*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+ auto packed=t.buffer((UINT64(pooled?lp:pixels)*Ch+UINT64(pixels)*3)*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
  auto scratch=t.buffer(UINT64(size)*3*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
  auto result=t.buffer(UINT64(pixels)*3*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
  auto weights=t.buffer(count*4,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
  auto k=read(argv[2],count);void* ptr=nullptr;D3D12_RANGE no{0,0};check(weights->Map(0,&no,&ptr));std::memcpy(ptr,k.data(),count*4);weights->Unmap(0,nullptr);
- auto pack=t.pipe(L"runway-scene-pack.hlsl",5,1,20),cnn=t.pipe(L"runway-cnn.hlsl",2,2,12);
+ auto pack=t.pipe(pooled?L"runway-scene-pool.hlsl":L"runway-scene-pack.hlsl",5,1,20),cnn=t.pipe(L"runway-cnn.hlsl",2,2,12);
  t.srvTex(color,0);t.srvTex(depth,1);t.srvTex(motion,2);t.srvTex(oldColor,3);t.srvTex(oldDepth,4);t.uav(packed,5);
  t.srvBuf(packed,6);t.srvBuf(weights,7);t.uav(scratch,8);t.uav(result,9);
- t.bind(pack,0,5);t.l->SetComputeRoot32BitConstants(2,20,&params,0);t.l->Dispatch((W+7)/8,(H+7)/8,1);
+ t.bind(pack,0,5);t.l->SetComputeRoot32BitConstants(2,20,&params,0);t.l->Dispatch(pooled?(W+15)/16:(W+7)/8,pooled?(H+15)/16:(H+7)/8,1);
  auto pr=t.buffer(packed->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
  t.transition(packed,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(pr.Get(),packed.Get());t.transition(packed,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
- t.bind(cnn,6,8);auto dispatch=[&](UINT m,UINT src,UINT aux,UINT dst,UINT off,UINT on,UINT n){UINT c[]={m,W,H,Ch,N,F,src,aux,dst,off,on,0};t.l->SetComputeRoot32BitConstants(2,12,c,0);t.l->Dispatch((n+127)/128,1,1);};
+ t.bind(cnn,6,8);auto dispatch=[&](UINT m,UINT src,UINT aux,UINT dst,UINT off,UINT on,UINT n){UINT c[]={m,W,H,Ch,N,F,src,aux,dst,off,on,pooled?1u:0u};t.l->SetComputeRoot32BitConstants(2,12,c,0);t.l->Dispatch((n+127)/128,1,1);};
  UINT active=0,other=size*2,dep=size,off=0;dispatch(0,0,0,active,off,1,size);t.sync(scratch);off+=N*Ch+N;
  for(UINT b=0;b<B;b++){dispatch(1,active,0,dep,off,1,size);t.sync(scratch);off+=N*9+N;dispatch(2,active,dep,other,off,1,size);t.sync(scratch);off+=N*N+N;std::swap(active,other);}
  dispatch(3,active,0,dep,off,1,lp*3);t.sync(scratch);off+=3*N+3;req(off==count,"weight ABI");dispatch(4,dep,0,0,0,1,pixels*3);
@@ -117,5 +117,5 @@ int main(int argc,char** argv){try{
  t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rr.Get(),result.Get());t.transition(result,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
  dispatch(4,dep,0,0,0,0,pixels*3);t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(br.Get(),result.Get());
  t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.debugCheck();
- std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";return 0;
+ std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" pooled="<<pooled<<" feature_bytes="<<packed->GetDesc().Width<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

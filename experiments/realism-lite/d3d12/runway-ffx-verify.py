@@ -52,8 +52,18 @@ def run(weights,exe,out):
         err=float(np.max(np.abs(gpu-f)));assert err<2e-5,(case,err)
         actual=np.fromfile(str(f1)+'-on.f32','<f4').reshape(h,w,3);off=np.fromfile(str(f1)+'-off.f32','<f4').reshape(h,w,3)
         ref=cnn(f,rgb,k);e=float(np.max(np.abs(actual-ref)));assert e<2e-5 and np.array_equal(off,source),(case,e)
-        results.append({'case':case,'shape':[h,w],'feature_max_error':err,'cnn_max_error':e,'history_valid':int(history.sum()),'mask_exact':True,'off_exact_proxy':True})
-    report={'runtime_approved':False,'backend':'D3D12 WARP','model_sha256':sha(weights),'cases':results,'live_game_route':False}
+        f2=out/(case+'-pooled')
+        subprocess.run([str(exe.resolve()),str(f0.resolve()),str(wf.resolve()),str(f2.resolve()),str(w),str(h),str(int(reset)),'pooled'],check=True,timeout=90)
+        pooled=np.fromfile(str(f2)+'-pack.f32','<f4');lh,lw=h//2,w//2
+        expected=f[:lh*2,:lw*2].reshape(lh,2,lw,2,11).mean((1,3))
+        actual_pool=pooled[:lh*lw*11].reshape(lh,lw,11)
+        actual_src=pooled[lh*lw*11:].reshape(h,w,3)
+        p_on=np.fromfile(str(f2)+'-on.f32','<f4').reshape(h,w,3);p_off=np.fromfile(str(f2)+'-off.f32','<f4').reshape(h,w,3)
+        pe=float(np.max(np.abs(actual_pool-expected)));oe=float(np.max(np.abs(p_on-actual)))
+        assert np.isfinite(pooled).all() and pe<2e-5 and oe<2e-5 and np.array_equal(actual_src,source) and np.array_equal(p_off,off)
+        assert np.array_equal(actual_pool[...,9:11],expected[...,9:11])
+        results.append({'pooled_feature_max_error':pe,'pooled_output_vs_original_max_error':oe,'packed_bytes_original':int(pack.nbytes),'packed_bytes_pooled':int(pooled.nbytes),'case':case,'shape':[h,w],'feature_max_error':err,'cnn_max_error':e,'history_valid':int(history.sum()),'mask_exact':True,'off_exact_proxy':True})
+    report={'runtime_approved':False,'backend':'D3D12 WARP','model_sha256':sha(weights),'cases':results,'live_game_route':False,'logical_800p_bytes':{'original_pack':1280*800*14*4,'pooled_pack':(640*400*11+1280*800*3)*4,'original_pack_scratch_output':1280*800*17*4+640*400*16*3*4,'pooled_pack_scratch_output':(640*400*11+1280*800*6+640*400*16*3)*4}}
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n');print('ffx_scene_actual_json='+json.dumps(report))
 if __name__=='__main__':
     a=argparse.ArgumentParser()

@@ -11,7 +11,7 @@ void main(uint3 id:SV_DispatchThreadID){
  if(mode==4){
    if(i>=full*3)return;
    uint pixel=i/3,c=i%3,px=pixel%W,py=pixel/W;
-   float orig=x[full*Ch+i];
+   float orig=x[(reserved==1?lp:full)*Ch+i];
    if(enabled!=1){outRgb[i]=orig;return;}
    float2 uv=(float2(px,py)+.5)*float2(lw,lh)/float2(W,H)-.5;
    int2 b=int2(floor(uv)),lim=int2(lw,lh)-1;float2 f=frac(uv);
@@ -30,9 +30,13 @@ void main(uint3 id:SV_DispatchThreadID){
    v=k[woff+N*Ch+c];
    for(uint j=0;j<Ch;j++){
      float z=0;
-     for(uint dy=0;dy<F;dy++)for(uint dx=0;dx<F;dx++)
-       z+=x[((py*F+dy)*W+px*F+dx)*Ch+j];
-     v+=(z/float(F*F))*k[woff+c*Ch+j];
+     if(reserved==1)z=x[pixel*Ch+j];
+     else{
+       for(uint dy=0;dy<F;dy++)for(uint dx=0;dx<F;dx++)
+         z+=x[((py*F+dy)*W+px*F+dx)*Ch+j];
+       z/=float(F*F);
+     }
+     v+=z*k[woff+c*Ch+j];
    }
    a[dst+i]=max(v,0.);return;
  }
