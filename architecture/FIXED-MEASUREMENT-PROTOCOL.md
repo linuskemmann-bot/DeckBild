@@ -24,6 +24,10 @@ State machine: idle -> preparing -> active (environment, isolated hardware, FSR,
 - Stop: freeze the run's observed interval, collect a bounded snapshot of complete valid samples, retain every completed and partial stage, write a durable report, then arrange automatic delivery. Do not require game exit to save currently available data. If a safe profile restoration needs the game closed, defer and track it; do not silently claim restoration. Never overwrite user edits made since the original profile snapshot. No automatic relaunch.
 - Restart: recover durable state and queued reports, finalize interrupted work explicitly, and reconcile any owned temporary profile/cleanup obligation before a new incompatible run. No silent rerun, no duplicate delivery.
 
+### Selected game-native upscaling (owner decision, 2026-12-02)
+
+Witcher 3's native FSR with DeckBild set to Spielstandard is the preferred real-game test route because the owner reports better visual quality than the forced OptiScaler FSR 3.1 path. This is a subjective user observation, not an objective benchmark or evidence of the game's exact FSR provider version. Never replace the native upscaler, modify DLLs/INI/Steam launch options, or silently disable FG in stock sessions. Preserve all selected profiles; the qualified adapter may only instrument an already explicitly applied compatible FSR 3.1/FG-off profile. All other profiles use non-invasive performance observation and explicitly report unavailable internal render telemetry. Isolated FSR hardware tests are independent synthetic evidence and must not be attributed to the native game renderer. Full native FSR motion/depth/dispatch access remains a distinct research integration gate.
+
 ## 3. Fixed investigations and required evidence
 
 Each protocol revision has stable stage IDs, fixed workload definitions and units. Availability can block a stage, not erase it or silently substitute a different workload. Keep separate synthetic and real gameplay evidence. A stage can be passed, partial, failed, blocked or cancelled; explicit reason and coverage accompany its data. Every run includes the same slots.
