@@ -11,7 +11,7 @@ void main(uint3 id:SV_DispatchThreadID){
  if(mode==4){
    if(i>=full*3)return;
    uint pixel=i/3,c=i%3,px=pixel%W,py=pixel/W;
-   float orig=x[(reserved==1?lp:full)*Ch+i];
+   float orig=x[(reserved!=0?lp:full)*Ch+i];
    if(enabled!=1){outRgb[i]=orig;return;}
    float2 uv=(float2(px,py)+.5)*float2(lw,lh)/float2(W,H)-.5;
    int2 b=int2(floor(uv)),lim=int2(lw,lh)-1;float2 f=frac(uv);
@@ -20,6 +20,15 @@ void main(uint3 id:SV_DispatchThreadID){
       int2 q=clamp(b+int2(x0,y),int2(0,0),lim);
       v+=a[src+(uint(q.y)*lw+uint(q.x))*3+c]*(x0==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
    }
+   if(aux==1){
+      if(reserved!=2||Ch!=11||x[lp*Ch+full*3+pixel]!=1.0){outRgb[i]=orig;return;}
+      uint base=lp*Ch+pixel*3;
+      float peak=max(x[base],max(x[base+1],x[base+2]));
+      float floorRGB=min(x[base],min(x[base+1],x[base+2]));
+      float strength=saturate((.98-peak)/.12)*saturate((peak-.005)/.035);
+      float cap=.1*(.25+.75*saturate(peak-floorRGB+.1));
+      v=clamp(v,-cap,cap)*strength;
+   } else if(aux!=0){outRgb[i]=orig;return;}
    outRgb[i]=clamp(orig+v,0.,1.);return;
  }
  uint width=mode==3?3:N;
@@ -30,7 +39,7 @@ void main(uint3 id:SV_DispatchThreadID){
    v=k[woff+N*Ch+c];
    for(uint j=0;j<Ch;j++){
      float z=0;
-     if(reserved==1)z=x[pixel*Ch+j];
+     if(reserved!=0)z=x[pixel*Ch+j];
      else{
        for(uint dy=0;dy<F;dy++)for(uint dx=0;dx<F;dx++)
          z+=x[((py*F+dy)*W+px*F+dx)*Ch+j];

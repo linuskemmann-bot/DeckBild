@@ -66,6 +66,8 @@ void main(uint3 id:SV_DispatchThreadID){
    float values[11];sampleFeatures(int2(q),values);
    uint s=lw*lh*11+(q.y*W+q.x)*3;
    packed[s]=values[0];packed[s+1]=values[1];packed[s+2]=values[2];
+   // Optional research guard plane uses exact per-pixel validity, including odd edges.
+   if(pad0==1.0)packed[lw*lh*11+W*H*3+q.y*W+q.x]=values[10];
    [unroll]for(uint c=0;c<11;c++)accum[c]+=values[c];
  }
  if(id.x<lw&&id.y<lh){
