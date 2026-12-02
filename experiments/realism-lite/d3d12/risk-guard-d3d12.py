@@ -54,7 +54,7 @@ def check_linear(prefix,raw,src,dst):
     limit=.5*np.maximum(raw[...,:3]/2,.02)+2e-6
     assert np.all(np.abs(v[mask,:3]-raw[mask,:3])<=limit[mask])
     return v,{'max_error':error,'changed_eligible':int(mask.sum()),'protected_exact':int((~mask).sum()),'off_exact':True,'invalid_exposure_exact':True,'alpha_exact':True,'bounded_delta':True}
-def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=False,queued=False):
+def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=False,queued=False,clean_fsr=False):
     out.mkdir(parents=True,exist_ok=False)
     assert sha(weights)==expected_sha
     with np.load(weights,allow_pickle=False) as z:k={n:z[n] for n in z.files}
@@ -63,14 +63,18 @@ def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=F
     names+=['out.weight','out.bias'];assert set(names)==set(k)
     wf=out/'weights.f32';np.concatenate([k[n].ravel() for n in names]).astype('<f4').tofile(wf)
     results=[]
-    for case,w,h,reset in [('fractional',32,24,False),('reset',31,23,True)]:
+    cases=[('fsr-clean',96,64,True)] if clean_fsr else [('fractional',32,24,False),('reset',31,23,True)]
+    for case,w,h,reset in cases:
         rng=np.random.default_rng(42);c=rng.uniform(.02,1.8,(h,w,3)).astype('f4');old=rng.uniform(.02,1.8,(h,w,3)).astype('f4')
         c[0,1]=[8.,.3,.1];c[0,2]=[-.02,.1,.4];c[0,3]=0.;c[0,4]=[.12,.23,.35]
+        if clean_fsr:c=np.maximum(c,0)
         rgba=np.concatenate([c*2,rng.uniform(.25,1,(h,w,1)).astype('f4')],-1)
         z=np.full((h,w),3,'f4');pz=z.copy();pz[:,w//2]=5;z[0,0]=0
         p=projection(.1,100,True)
         d=np.where(z>0,p.a+p.b/np.maximum(z,.1),np.nan).astype('f4');pd=(p.a+p.b/pz).astype('f4')
         m=np.zeros((h,w,2),'f4');m[...,0]=-.125;m[...,1]=.5;m[1,1]=np.nan
+        if clean_fsr:
+            d[0,0]=d[0,1];m[1,1]=0
         f0=out/case;f1=out/(case+'-actual')
         for n,v in [('color',rgba),('old-color',np.concatenate([old*.5,np.ones((h,w,1),'f4')],-1)),('depth',d),('old-depth',pd),('motion',m)]:v.astype('<f4').tofile(str(f0)+'-'+n+'.f32')
         zz,g=decode_depth(d,p);pp,pg=decode_depth(pd,p);mv,mg=normalize_motion(m,(-2,2),(.25,-.5))
