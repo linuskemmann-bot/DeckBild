@@ -10,8 +10,8 @@ int main(int argc,char** argv){try{
  uint32_t d1=argc>=13?std::stoul(argv[11]):1,d2=argc>=13?std::stoul(argv[12]):1;
  if((argc>=13&&B!=2)||d1<1||d1>8||d2<1||d2>8)throw std::runtime_error("unsupported dilation");
  uint32_t guard=argc==14?std::stoul(argv[13]):0;
- if(guard>3||(guard&&Ch!=11))throw std::runtime_error("unsupported guard");
- const bool compact=guard>=2,pixelCompose=guard==3;
+ if(guard>4||(guard&&Ch!=11)||(guard==4&&(N!=16||B!=2||F!=2)))throw std::runtime_error("unsupported guard");
+ const bool compact=guard>=2,pixelCompose=guard>=3,fused=guard==4;
  const uint32_t planes=compact?2:3;
  uint32_t full=W*H,lp=(W/F)*(H/F),size=lp*N;
  uint32_t count=N*Ch+N+B*(N*9+N+N*N+N)+3*N+3;
@@ -44,13 +44,20 @@ int main(int argc,char** argv){try{
  auto execute=[&](bool on,bool save=true){
    VK(vkResetCommandPool(c.dev,c.pool,0));VK(vkBeginCommandBuffer(c.cmd,&begin));
    if(timing){vkCmdResetQueryPool(c.cmd,qp,0,2);vkCmdWriteTimestamp(c.cmd,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,qp,0);}
-   uint32_t active=0,other=compact?0:size*2,depth=size,off=0;
+   uint32_t active=0,other=fused?size:compact?0:size*2,depth=size,off=0;
    if(on){
      dispatch(0,0,0,active,off,1,size);sync();off+=N*Ch+N;
      for(uint32_t b=0;b<B;b++){
-       dispatch(1,active,b==0?d1:d2,depth,off,1,size);sync();off+=N*9+N;
-       dispatch(2,active,depth,other,off,1,size);sync();off+=N*N+N;std::swap(active,other);
+       if(fused){
+         dispatch(6,active,b==0?d1:d2,other,off,1,size);sync();
+         off+=N*9+N+N*N+N;
+       }else{
+         dispatch(1,active,b==0?d1:d2,depth,off,1,size);sync();off+=N*9+N;
+         dispatch(2,active,depth,other,off,1,size);sync();off+=N*N+N;
+       }
+       std::swap(active,other);
      }
+     if(fused&&active==depth)throw std::runtime_error("fused head aliases active plane");
      dispatch(3,active,0,depth,off,1,lp*3);sync();off+=3*N+3;
      if(off!=count)throw std::runtime_error("weight ABI");
    }
@@ -74,5 +81,5 @@ int main(int argc,char** argv){try{
    for(int i=0;i<20;i++)std::cout<<"cnn_timing_ms="<<execute(true,false)<<"\n";
    vkDestroyQueryPool(c.dev,qp,nullptr);
  }
- std::cout<<"scene_cnn_dispatch=passed parameters="<<count<<" logical_buffer_bytes="<<bytes<<" scratch_planes="<<planes<<" compose_invocations="<<full*(pixelCompose?1:3)<<" dimensions="<<W<<"x"<<H<<"\n";return 0;
+ std::cout<<"scene_cnn_dispatch=passed parameters="<<count<<" logical_buffer_bytes="<<bytes<<" active_dispatches="<<(fused?B+3:2*B+3)<<" scratch_planes="<<planes<<" compose_invocations="<<full*(pixelCompose?1:3)<<" dimensions="<<W<<"x"<<H<<"\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
