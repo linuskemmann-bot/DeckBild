@@ -17,7 +17,18 @@ HOOK='''    if (evalResult == NVSDK_NGX_Result_Success)
 def instrument(src):
     if src.count(INCLUDE)!=1 or src.count(ANCHOR)!=1 or 'RealismInput' in src:
         raise ValueError('unexpected upstream layout')
-    return src.replace(INCLUDE,INCLUDE+'\n#include "RealismInput.h"',1).replace(ANCHOR,HOOK,1)
+    before='    auto evalResult = NVSDK_NGX_D3D12_EvaluateFeature((ID3D12GraphicsCommandList*) dispatchDesc->commandList, handle,'
+    if src.count(before)!=1:raise ValueError('unexpected pre-evaluate route')
+    route='''    if (RealismInput::Enabled())
+    {
+        const auto routeFlags = _initParams[*context].flags;
+        RealismInput::InspectRouteBefore(*dispatchDesc,
+            (routeFlags & FFX_UPSCALE_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS) != 0,
+            (routeFlags & FFX_UPSCALE_ENABLE_MOTION_VECTORS_JITTER_CANCELLATION) != 0,
+            [](const char* msg) { LOG_INFO("DeckBild Realism route: {}", msg); });
+    }
+'''
+    return src.replace(INCLUDE,INCLUDE+'\n#include "RealismInput.h"',1).replace(before,route+before,1).replace(ANCHOR,HOOK,1)
 
 def replace_once(src,anchor,replacement):
     if src.count(anchor)!=1:raise ValueError('unexpected host layout: '+anchor)
