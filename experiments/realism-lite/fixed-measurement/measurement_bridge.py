@@ -40,22 +40,22 @@ def log_slice(target,started_ns,baseline=None,baseline_only=False):
     """Bounded prefix of a live append-only observer log. Never export raw bytes."""
     from game_observation import MAX_BYTES,reduce
     target=Path(target)
-    check(target.resolve(strict=True)==target,"observation_missing")
+    check(target.resolve(strict=True)==target,"observation_log_unsafe")
     dfd=os.open(target,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
     try:
         try:fd=os.open("DeckBildFSRObservation.log",os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=dfd)
         except FileNotFoundError:
             if baseline_only:return None
-            raise ValueError("observation_missing")
+            raise ValueError("observation_log_missing")
         with os.fdopen(fd,"rb") as f:
             before=os.fstat(f.fileno())
-            check(stat.S_ISREG(before.st_mode) and before.st_uid==os.fstat(dfd).st_uid and before.st_nlink==1 and before.st_size<=MAX_BYTES,"observation_missing")
+            check(stat.S_ISREG(before.st_mode) and before.st_uid==os.fstat(dfd).st_uid and before.st_nlink==1 and before.st_size<=MAX_BYTES,"observation_log_unsafe")
             ident=[before.st_dev,before.st_ino]
             if baseline_only:return {"identity":ident,"offset":before.st_size}
-            check(started_ns<=before.st_mtime_ns<=time.time_ns(),"observation_missing")
+            check(started_ns<=before.st_mtime_ns<=time.time_ns(),"observation_log_stale")
             offset=0
             if baseline is not None:
-                check(ident==baseline["identity"] and before.st_size>=baseline["offset"],"observation_missing")
+                check(ident==baseline["identity"] and before.st_size>=baseline["offset"],"observation_log_changed")
                 offset=baseline["offset"]
             partial=False
             if offset:
@@ -64,11 +64,11 @@ def log_slice(target,started_ns,baseline=None,baseline_only=False):
             raw=f.read(before.st_size-offset)
             after=os.fstat(f.fileno())
             latest=os.stat("DeckBildFSRObservation.log",dir_fd=dfd,follow_symlinks=False)
-            check(len(raw)==before.st_size-offset and [after.st_dev,after.st_ino]==ident==[latest.st_dev,latest.st_ino] and after.st_size>=before.st_size and latest.st_size>=before.st_size,"observation_missing")
+            check(len(raw)==before.st_size-offset and [after.st_dev,after.st_ino]==ident==[latest.st_dev,latest.st_ino] and after.st_size>=before.st_size and latest.st_size>=before.st_size,"observation_log_changed")
             if partial:raw=raw.partition(b"\n")[2]
             if not raw.endswith(b"\n"):raw=raw.rpartition(b"\n")[0]+b"\n"
             result=reduce(raw)
-            check(bool(result["samples"]["actual_fsr_before_dispatch"]),"observation_missing")
+            check(bool(result["samples"]["actual_fsr_before_dispatch"]),"observation_backend_missing")
             return result
     finally:os.close(dfd)
 
@@ -169,7 +169,15 @@ class SessionBridge:
             try:
                 started=max(current["started_ns"],p["observation_started_ns"])
                 report=log_slice(target,started,current.get("baseline")) if op=="snapshot" or current.get("live_attach") else capture(target,started)
-            except (OSError,ValueError):raise ValueError("observation_missing")
+            except FileNotFoundError:raise ValueError("observation_log_missing")
+            except OSError:raise ValueError("observation_log_unsafe")
+            except ValueError as e:
+                code=str(e)
+                if code in {"observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing"}:raise
+                if code.startswith("Kein FSR-Backend"):raise ValueError("observation_backend_missing")
+                if code.startswith("Diagnoselog nicht vollständig"):raise ValueError("observation_log_incomplete")
+                if code.startswith("Kein frisches"):raise ValueError("observation_log_invalid")
+                raise ValueError("observation_missing")
             from observation_sync import encode
             encode(report) # exact upload allowlist; never export raw log
             current.update(phase="collected",report=report)
@@ -197,7 +205,7 @@ class SessionBridge:
             result=await self.plugin._run(self.invoke,r)
             body={"ok":True,"result":result}
         except Exception as e:
-            codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","peer_invalid","request_limit"}
+            codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","peer_invalid","request_limit"}
             code=str(e) if isinstance(e,ValueError) and str(e) in codes else "bridge_failed"
             body={"ok":False,"error":code}
         try:
