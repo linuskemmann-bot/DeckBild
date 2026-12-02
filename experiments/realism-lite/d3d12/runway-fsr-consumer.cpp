@@ -28,7 +28,7 @@ struct Provider {
    for(size_t i=0;i<count;i++){
      if(!names[i]||!ids[i])continue;
      std::cout<<"available_provider="<<names[i]<<" id="<<ids[i]<<"\n";
-     if(std::string(names[i])=="3.1.5"){version=ids[i];name=names[i];}
+     if(std::string(names[i])=="3.1.6"){version=ids[i];name=names[i];}
    }
    return version!=0;
  }
