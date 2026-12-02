@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "clip_id": "courtyard-19400",
+  "shape": [
+    4,
+    112,
+    192
+  ],
+  "encoding": "Blender scene-linear RGB, no shoulder or sRGB",
+  "projection": "orthographic; not native FFX perspective device depth",
+  "motion": "current-to-previous pixels",
+  "stage": "synthetic pre-UI",
+  "source_file": "source.npz",
+  "source_sha256": "2fec831b42668702ca6ae4e61bb27654e301894585825b6afed209827835b3b1",
+  "teacher_file": "teacher.npz",
+  "teacher_sha256": "681b079b68c5ab5640b1670d3a454eeaaa77b3735ab6a619a9702b1ad92c0bcc",
+  "prior_dataset_sha256": "230cc840d7618859835f12e72e48454fc6a0a742ce419c6e67f71277d154f9e2",
+  "prior_clip_sha256": "1fb369208383d5d85c2135fe8c960e5772073c6b5db819fd62f85e9b6add0836",
+  "comparison": {
+    "source_proxy_max_delta": 2.5033950805664062e-06,
+    "target_proxy_max_delta": 1.2516975402832031e-06,
+    "geometry_exact": true,
+    "motion_exact": true,
+    "depth_exact": false,
+    "exact_proxy_match": false
+  },
+  "frames": [
+    {
+      "frame": 0,
+      "reset": true,
+      "input_exr_sha256": "9ee386366cfb92010523aa48fb8d44165bda9c276781709ef98500efad47ddcc",
+      "target_exr_sha256": "d84727ab959ffe34cb3affbbb130658f9de12d30434a5321f19be57cbec3013f",
+      "manifest_sha256": "9e67e8a94cd2f2b7e2971c9c6abd4b696395d36ba06ff0a0a77b620c76f51574"
+    },
+    {
+      "frame": 1,
+      "reset": false,
+      "input_exr_sha256": "2f202d04ffd4f762a6c26b102e59f4c09b16668320ea5da356ee252938ff5ccf",
+      "target_exr_sha256": "a0169dfb5a4d388699f45a77107e170b75772a13a7752ead4edcd3b6b68c6c03",
+      "manifest_sha256": "d5bb47b6ffe052e0f3284f57125b4b3fc62647ca8cbbe2c618eb415c611ca029"
+    },
+    {
+      "frame": 2,
+      "reset": false,
+      "input_exr_sha256": "a549d0f38f63d5b88488911a6a56f091c9491aa07f00ad715f4f71f5abd58bc1",
+      "target_exr_sha256": "ed3b9e76f8e551922f3bcdef756f9ffc92581438d10735a6b13f4cad57a1f3bc",
+      "manifest_sha256": "8f2b337dc36fffbae237a38be31955b5bcd885605dde908380770ba7c372cffc"
+    },
+    {
+      "frame": 3,
+      "reset": false,
+      "input_exr_sha256": "0516a7dcb6eb78cfe8fdb1158ac0564af8efbc7354563320ddf0d69293d8e1bc",
+      "target_exr_sha256": "2ea555c86604dd872e8ea85d2b51d2c8f4f005bdf5feed8992ba2f26262db96e",
+      "manifest_sha256": "fe3cf483a0b893196c444affc82823160f0d746c35153b386dc1d072871b287f"
+    }
+  ],
+  "native_provider_input": false,
+  "external_reference_executed": false
+}

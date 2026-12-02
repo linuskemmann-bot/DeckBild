@@ -1,0 +1,9 @@
+{
+  "README.md": "9183a38490fe7949d768c0ccd45c1ae03cb9d2434da9f8aee8ec8ab11f608110",
+  "pooled-d3d12.json": "8e610b77d7b0add68b55a632c5170891f675ac48def8367a7eda5894ca7a2ab3",
+  "raw-replay.json": "437383a28d0bcf4105836ce593b0d5ee08a9df5d0b079cb73230353a1b46714a",
+  "raw/raw-replay.json": "caa07ec7d938706e3acbe6d44043f5d437c5429b87963cb07bbdb18764319378",
+  "raw/source.npz": "2fec831b42668702ca6ae4e61bb27654e301894585825b6afed209827835b3b1",
+  "raw/teacher.npz": "681b079b68c5ab5640b1670d3a454eeaaa77b3735ab6a619a9702b1ad92c0bcc",
+  "reference-replay.json": "72f5c763ee51fcb0a09eb020505ee0fde07a2848464c4b028483d6d9c308cc21"
+}
