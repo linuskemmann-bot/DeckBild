@@ -129,7 +129,9 @@ def build(deck,lab_base,lab_source,out):
     with zipfile.ZipFile(lab_base) as z:
         prefix="DeckBild Lab/"
         changes={prefix+"main.py":(lab_source/"main.py").read_bytes(),
-                 prefix+"dist/index.js":lab_ui(z.read(prefix+"dist/index.js").decode(),lab_source).encode()}
+                 prefix+"dist/index.js":lab_ui(z.read(prefix+"dist/index.js").decode(),lab_source).encode(),
+                 prefix+"worker.py":(lab_source/"worker.py").read_bytes(),
+                 prefix+"worker_lifecycle.py":(lab_source/"worker_lifecycle.py").read_bytes()}
         for name in ("plugin.json","package.json"):changes[prefix+name]=manifest(z.read(prefix+name),"0.4.29","0.4.31")
     added={prefix+n:(lab_source/n).read_bytes() for n in ("fixed_measurement.py","fixed_report.py","observation_sync.py","game_observation.py","native_route.py")}
     pack(lab_base,out/"DeckBild-Lab-0.4.31.zip","DeckBild Lab",changes,added)
