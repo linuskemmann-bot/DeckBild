@@ -1,0 +1,108 @@
+name: Realism compact playable candidate actual D3D12 review
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-rgb-fast-review.yml'
+      - 'experiments/realism-lite/d3d12/rgb-fast*'
+      - 'experiments/realism-lite/teacher/render-rgb-fast-holdout.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - run: |
+          python render-rgb-fast-holdout.py fresh test
+          for p in fresh/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rgb-fast-fresh-scenes
+          path: |
+            experiments/realism-lite/teacher/fresh/**/pair.npz
+            experiments/realism-lite/teacher/fresh/**/manifest.json
+          if-no-files-found: error
+  compare:
+    needs: render
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/d3d12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rgb-fast-fresh-scenes
+          path: experiments/realism-lite/d3d12/fresh
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir build
+          fetch() { python ../architecture/restore-pinned-artifact.py "$2" "build/$1.zip"; echo "$3  build/$1.zip" | sha256sum -c; }
+          fetch candidate 15495050844 af91755cfb786c70ba5a6e5d7df4c02eee434c292e13300c5c9cba4043905306
+          fetch scenes 15494866960 0cb81c94479c5e71a239814783aded292a5465fa5f00bb05577d845c1e6a64c3
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15582057015/zip" > build/rgb.zip
+          echo '2c179e2e9aa06c1094bdc2366d8cc23d69957b96338b22cdf5f822a18505f4f1  build/rgb.zip' | sha256sum -c
+          python -m pip install numpy==2.2.6 pillow==11.3.0
+          python candidate-verify.py prepare build/candidate --candidate build/candidate.zip --scenes build/scenes.zip
+          python rgb-fast-compare.py prepare build/rgb.zip fresh build/evidence
+      - shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT embed-compile.cpp /Fe:build\embed-compile.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          build\embed-compile.exe --axial
+          if errorlevel 1 exit /b 1
+          python embed-kernel.py
+          if errorlevel 1 exit /b 1
+          python embed-candidate.py
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT rgb-fast-compile.cpp /Fe:build\rgb-detail-compile.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          build\rgb-detail-compile.exe
+          if errorlevel 1 exit /b 1
+          python rgb-fast-embed.py
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild /DREALISM_NATIVE_ONLY rgb-detail-fixture.cpp /Fe:build\rgb-detail-baseline.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Ibuild /DREALISM_NATIVE_ONLY /DREALISM_RGB_DETAIL_RESEARCH rgb-detail-fixture.cpp /Fe:build\rgb-detail-candidate.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          build\rgb-detail-baseline.exe build/evidence 4 baseline
+          if errorlevel 1 exit /b 1
+          build\rgb-detail-candidate.exe build/evidence 4 detail
+          if errorlevel 1 exit /b 1
+          python rgb-fast-compare.py verify build/rgb.zip fresh build/evidence
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rgb-fast-actual-d3d12-evidence
+          path: |
+            experiments/realism-lite/d3d12/build/evidence/*.json
+            experiments/realism-lite/d3d12/build/evidence/*.png
+            experiments/realism-lite/d3d12/build/evidence/*.rgba16f
+            experiments/realism-lite/d3d12/build/evidence/*.rgba8
+            experiments/realism-lite/d3d12/build/rgb_detail_*.dxbc
+          if-no-files-found: error
