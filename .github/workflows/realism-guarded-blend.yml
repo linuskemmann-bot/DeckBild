@@ -1,0 +1,56 @@
+name: Runway guarded weight interpolation
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-guarded-blend.yml','experiments/realism-lite/teacher/guarded_blend.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir light prior refine finetune fresh
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"; echo "$3  $1.zip" | sha256sum -c; python -m zipfile -e "$1.zip" "$1"; }
+          fetch dataset 15584124962 6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e
+          fetch light/validation 15589596934 3013241f7c7169eb8849a848a0896c7d7e6af17001c68726b11f6f0b9f20af48
+          fetch light/test 15589596950 76b41f2e9faf5465d779025fd48ff7c78d70a2eabe8a76bfd16a0dd54a24d31d
+          fetch weights 15592291682 b963a630074480c3fcc1b763e4a3d1ddd53f879efdaad967c1598f4b2c8e215c
+          fetch prior/moving-light-0 15589173824 9d05484144e04fc6eeebd99a58d88f7091a163f1480c373f090bd592792ca82a
+          fetch prior/moving-light-1 15589768082 81eb01379f0b44aafc93c0ae4e362c2723ec8a979d426cf99a24586fad5f8fab
+          fetch prior/moving-light-2 15590051881 b14987aa25c220f7d0590f2e9a150114133b1ed5412ccd17fcaf5584b6a29976
+          fetch prior/moving-light-3 15590920070 0320d55d04ce456b6a7c40f4328a28dd0a8af7af9ddde2d2b7ae21d6e0e03979
+          fetch refine/refine-light-0 15590672170 7b0f7b11ac19e7cae56621f0ed667c64a0995bc166897716fbafd2bc868b726e
+          fetch refine/refine-light-1 15591102358 107ddf8ae22d0e7390c58dbcdfc05d9ae2ed9dfc12199a74ec1ed060c3d51aa2
+          fetch refine/refine-light-2 15590413440 10ab1eefbed4fa03340749b43d2a8bd52a6e1da0c6df54baf440dd7291c2b74f
+          fetch refine/refine-light-3 15589938867 4e11a2778e18299fc1fb1f1d9d723ae301891ffba4c2746a2926bd57230378ce
+          fetch finetune/finetune-light-0 15591471595 152959a53c39afa660ef6da05ed496540239ba54c1b300da6bad1e098843519b
+          fetch finetune/finetune-light-1 15591596492 35b94a4882be320980e789bf560da33b6b5fb9ed645d41c755cce842a8e38b25
+          fetch finetune/finetune-light-2 15591836140 48c8b0272931218f813d450c5b18f3402c7b44c9d12ca812aaf9fc61ee98d9f1
+          fetch finetune/finetune-light-3 15592170678 7d01e5e889d7ce53097472af10c17207ca85a4a57b822e9e657e4bb79e7482ad
+          fetch fresh/blend-light-0 15590848038 557449a9ec2832f9fd582cd2c44e26675036a57cb0b1fed2a1d6f41aa46aa5cc
+          fetch fresh/blend-light-1 15592582139 6c54baa1d3e0dd0ba3093bbad0c36c5fb18eeda81eb8ccf783118feb7ef6c689
+      - run: |
+          python -m pip install numpy==1.26.4 scipy==1.13.1 'OpenEXR>=3.3,<4'
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python guarded_blend.py dataset light prior refine finetune fresh weights result
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runway-guarded-blend
+          path: experiments/realism-lite/teacher/result/
+          if-no-files-found: error
