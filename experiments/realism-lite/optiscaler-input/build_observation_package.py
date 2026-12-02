@@ -171,10 +171,49 @@ def backend(src):
             atomic(path, json.dumps(pending).encode())
             return pending
         if (''')
+    src = once(src, '            state["phase"] = "done"\n            atomic(self._file(appid), json.dumps(state).encode())', '''            state["phase"] = "done"
+            if state.get("observation_log_before") is not None:
+                import time
+                state["observation_started_ns"] = time.time_ns()
+            atomic(self._file(appid), json.dumps(state).encode())''')
+    src = once(src, '    async def diagnostics(self, appid):', '''    def _observation_export(self, appid):
+        from realism_pin import ID
+        from game_observation_export import capture
+        state = self._read(appid)
+        if (appid != "292030" or state.get("phase") != "done" or state.get("files_ready") is not True
+                or state.get("opti_version") != ID or state.get("scale") not in ("fsr3", "fsr4")
+                or state.get("fg") != "off" or state.get("observation_log_before") is None):
+            raise ValueError("Keine abgeschlossene Witcher-FSR-Diagnose aktiv.")
+        patcher, game, target = self._game(appid)
+        if (str(target) != state.get("target") or state.get("opti_proxy") != "dxgi.dll"
+                or not patcher._patched_as(target, ID, "dxgi.dll")):
+            raise ValueError("FSR-Diagnoseprofil nicht mehr eindeutig.")
+        return capture(target, state.get("observation_started_ns"))
+
+    async def observation_export(self, appid):
+        try:
+            return await self._run(self._observation_export, appid)
+        except (ValueError, OSError):
+            return {"error": "Kein gültiger frischer FSR-Bericht. Spiel mit aktiver Diagnose starten, kurz spielen, vollständig schließen und erneut versuchen."}
+
+    async def diagnostics(self, appid):''')
+    src = once(src, '            if obs_log.is_symlink() or (obs_log.exists() and not obs_log.is_file()):', '''            if obs_log.is_symlink() or (obs_log.exists() and (not obs_log.is_file()
+                    or obs_log.stat().st_nlink != 1 or obs_log.stat().st_uid != target.stat().st_uid)):''')
     ast.parse(src)
     return src
 
 def ui(src):
+    src = once(src, '    "realism_apply",\n', '    "realism_apply",\n    "observation_export",\n')
+    src = once(src, '          id !== "292030"\n            ? note("Experimentell · zunächst The Witcher 3.", "info")', '''          id === "292030" && String(profile.opti_version || "").startsWith("realism-") && profile.phase === "done" &&
+            button("FSR-Spielbericht kopieren", () => action("Lese FSR-Spielbericht …", async () => {
+              const result = await rpc.observation_export(id);
+              const value = JSON.stringify(result);
+              try { await navigator.clipboard.writeText(value); }
+              catch { throw Error("Zwischenablage nicht verfügbar. Bericht bleibt lokal; erneut versuchen."); }
+              setMessage("Strukturierter FSR-Spielbericht kopiert · keine Rohlogs oder Pfade.");
+            }), !!busy || !gameStopped, "primary", "component"),
+          id !== "292030"
+            ? note("Experimentell · zunächst The Witcher 3.", "info")''')
     src = once(src, '"Realism ausschalten" : "Realism-Test aktivieren"',
                '"FSR-Diagnose ausschalten" : "FSR-Diagnose aktivieren"')
     src = once(src, '"Ändere Realism-Testprofil …"', '"Ändere FSR-Diagnoseprofil …"')
@@ -237,15 +276,20 @@ def build(base, review, output):
                 raise ValueError("unexpected package version")
             meta["version"] = VERSION
             changes[path] = (json.dumps(meta, indent=2)+"\n").encode()
-        if not set(changes) <= set(original):
-            raise ValueError("missing base files")
+        additions = {root+"py_modules/"+name: (Path(__file__).resolve().parent/name).read_bytes()
+                     for name in ("game_observation.py", "game_observation_export.py")}
+        if not set(changes) <= set(original) or set(additions) & set(original):
+            raise ValueError("unexpected base paths")
         target = output / ("DeckBild-"+VERSION+"-FSR-observation-CI.zip")
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as new:
             for name, info in original.items():
                 new.writestr(copy.copy(info), changes[name] if name in changes else old.read(info))
+            for name, data in additions.items():
+                new.writestr(name, data)
         with zipfile.ZipFile(target) as new:
-            assert set(entries(new,"DeckBild")) == set(original)
+            assert set(entries(new,"DeckBild")) == set(original) | set(additions)
             assert {k for k in original if old.read(k) != new.read(k)} == set(changes)
+            assert all(new.read(n) == data for n, data in additions.items())
             assert sha(new.read(root+"realism/OptiScaler.dll")) == digest
             for name in new.namelist():
                 if name.endswith(".py"):
