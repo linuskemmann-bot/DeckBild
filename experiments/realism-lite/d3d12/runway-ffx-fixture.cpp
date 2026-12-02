@@ -15,6 +15,7 @@
 #include <string>
 #include "runway-ffx-input.h"
 #include "runway-scene-lease.h"
+#include "runway-host-slot.h"
 using namespace realism::runway;
 using Res=ComPtr<ID3D12Resource>;
 void check(HRESULT h){if(FAILED(h))throw std::runtime_error("D3D12 HRESULT "+std::to_string(unsigned(h)));}
@@ -110,6 +111,7 @@ int main(int argc,char** argv){try{
  req(provider->select(t.d.Get()),"FSR 3.1.6 not available");
  ctx=provider->create(t.d.Get(),W,H);
 #endif
+ HostSlot hostSlot;
  Res historyColor,historyDepth;UINT historyFrame=UINT_MAX;
  for(UINT frame=0;frame<frames;frame++){
  const auto in=frames==1?inputBase:inputBase+"-"+std::to_string(frame);
@@ -299,6 +301,18 @@ int main(int argc,char** argv){try{
      // This is an owned fixture simulating host-list recording, not a game hook.
      candidate=queuedOriginal;candidate.color=ffxApiGetResourceDX12(queuedTexture.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
      req(candidate.commandList==t.l.Get()&&queuedOriginal.color.resource==color.Get()&&candidate.color.resource!=color.Get(),"same-list candidate");
+     std::vector<ComPtr<IUnknown>> deps;
+     auto retain=[&](IUnknown* v){req(v!=nullptr,"host slot missing dependency");ComPtr<IUnknown> p=v;deps.push_back(p);};
+     for(auto& r:t.keep)retain(r.Get());
+     for(auto* r:{color.Get(),depth.Get(),motion.Get(),oldColor.Get(),oldDepth.Get(),packed.Get(),scratch.Get(),result.Get(),weights.Get(),queuedTexture.Get(),queuedTarget.Get(),queuedBuffer.Get(),queuedRead.Get()})retain(r);
+     retain(t.heap.Get());retain(t.al.Get());
+     for(auto* p:{&pack,&cnn,&texComp,&consumer}){retain(p->root.Get());retain(p->ps.Get());}
+     auto reserve=[&](const Evidence& evidence,UINT64 generation,UINT64 nativeFrame){return hostSlot.Reserve(t.d.Get(),t.q.Get(),t.l.Get(),t.fence.Get(),generation,nativeFrame,t.signal+1,evidence,deps);};
+     auto missing=ev;missing.ownership=false;
+     req(!reserve(missing,frame+1,frame),"unproven host owner accepted");
+     if(frame)req(!reserve(ev,frame,frame-1),"stale host generation accepted");
+     req(reserve(ev,frame+1,frame),"host slot denied");
+     req(!reserve(ev,frame+2,frame+1)&&!hostSlot.Retire(),"premature host slot reuse");
    }else{
    auto producer=t.l;
    hr=t.submit();
@@ -330,7 +344,14 @@ int main(int argc,char** argv){try{
    t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W*2+7)/8,(H*2+7)/8,1);
    t.transition(queuedBuffer,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
    t.l->CopyResource(queuedRead.Get(),queuedBuffer.Get());
-   if(sameList){t.finish();}
+   if(sameList){
+     hr=t.submit();
+     req(hostSlot.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"host receipt rejected");
+     req(!hostSlot.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"duplicate receipt accepted");
+     check(hr);t.wait();
+     req(hostSlot.Retire()&&!hostSlot.Busy()&&!hostSlot.Retire(),"host slot retirement failed");
+     std::cout<<"host_slot_frame="<<frame<<" exact_owner_receipt=1 retired=1\n";
+   }
    else{
    req(!lease.Retire(),"retired before consumer submission");
    hr=t.submit();req(lease.ConsumerSubmitted(t.q.Get(),t.l.Get(),t.fence.Get(),t.signal,hr),"consumer receipt rejected");
