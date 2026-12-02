@@ -81,6 +81,22 @@ def main():
             err=float(np.max(np.abs(x-y)));assert np.isfinite(y).all() and np.any(y[...,:3]>0) and err<=2e-5
             rows.append({'frame':i,'reset':bool(reset),'max_error':err,'bit_exact':x.tobytes()==y.tobytes()})
         report['modes'][mode]={'one_context':True,'frames':rows};save()
+    same={}
+    for mode in ('off','on'):
+        prefix=p.out/f'same-{mode}'
+        d=invoke([p.direct_exe.resolve(),p.out/'frame',wf,prefix,W,H,1,'pooled',1,4,'guard-compact-texture-queued',p.loader.resolve(),'same-'+mode,6])
+        assert d.count('create_rc=0')==1 and 'sequence_contexts=1 completed_frames=6 final_fence=6' in d
+        rows=[]
+        for i in range(6):
+            reset=int(i in (0,3))
+            assert f'same_list_fsr=1 frame={i} reset={reset} on={int(mode=="on")} fence={i+1} submissions=1 intermediate_cpu_wait=0' in d
+            assert f'sequence_frame={i} reset={reset} consumer_fence={i+1} gpu_history={int(i>0)} history_reuploads={0 if i>0 else 2}' in d
+            x=(p.out/f'ref-{mode}-{i}.f32').read_bytes()
+            y=(p.out/f'same-{mode}-{i}-queued-upscale.f32').read_bytes()
+            assert x==y
+            rows.append({'frame':i,'bit_exact':True})
+        same[mode]={'one_context':True,'submissions_per_frame':1,'frames':rows}
+    report['same_list']=same;save()
     # No weights or historical inputs may be opened by the true bypass.
     missing=p.out/'intentionally-absent-weights.f32';assert not missing.exists()
     for i in range(6):
