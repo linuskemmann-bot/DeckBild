@@ -10,11 +10,18 @@ def replace(s,a,b,n=1):
 fsr=root/"upscalers/fsr31/FSR31Feature_Dx12.cpp"
 track=root/"resource_tracking/ResTrack_dx12.cpp"
 header=root/"inputs/RealismSubmitObserve.h"
-if header.exists():raise ValueError("already instrumented")
+metadata=root/"inputs/RealismInput.h"
+if header.exists() or metadata.exists():raise ValueError("already instrumented")
 s=fsr.read_text(encoding="utf-8-sig")
-s=replace(s,'#include "FSR31Feature_Dx12.h"','#include "FSR31Feature_Dx12.h"\n#include "../../inputs/RealismSubmitObserve.h"')
+s=replace(s,'#include "FSR31Feature_Dx12.h"','#include "FSR31Feature_Dx12.h"\n#include "../../inputs/RealismSubmitObserve.h"\n#include "../../inputs/RealismInput.h"')
 a='    auto result = FfxApiProxy::D3D12_Dispatch(&_context, &params.header);'
-s=replace(s,a,a+'''
+s=replace(s,a,'''    if (RealismSubmitObserve::Enabled())
+        RealismInput::InspectBackend(params, Device, InCommandList,
+            static_cast<unsigned long long>(_frameCount),
+            State::Instance().activeFgOutput == FGOutput::NoFG &&
+            State::Instance().currentFG == nullptr && !Config::Instance()->FGEnabled.value_or_default(),
+            [](const char* msg) { LOG_INFO("DeckBild Realism backend: {}", msg); });
+'''+a+'''
     // Observe an already successful upstream dispatch. No descriptor alteration.
     if (result == FFX_API_RETURN_OK &&
         State::Instance().activeFgOutput == FGOutput::NoFG &&
@@ -32,6 +39,7 @@ t=replace(t,'    return o_Close(This);','''    auto result = o_Close(This);
     return result;''')
 t=replace(t,'void ResTrack_Dx12::ReleaseDeviceHooks()\n{','void ResTrack_Dx12::ReleaseDeviceHooks()\n{\n    RealismSubmitObserve::Invalidate();')
 header.write_bytes((here/header.name).read_bytes())
+metadata.write_bytes((here/metadata.name).read_bytes())
 fsr.write_text(s,encoding="utf-8")
 track.write_text(t,encoding="utf-8")
 print("Instrumented existing FSR, Close, ExecuteCommandLists paths; no active renderer")
