@@ -24,7 +24,7 @@ def main():
     with np.load(path,allow_pickle=False) as z:k=np.concatenate([z[n].ravel() for n in names]).astype("<f4")
     assert k.size==1107
     wf=p.out/"weights.f32";k.tofile(wf);model=Guard(restore(path,(1,4)),.1,False);results=[]
-    for h,w in ((24,32),(65,101),(160,256),(800,1280)):
+    for h,w in ((7,9),(22,30),(24,32),(65,101),(160,256),(800,1280)):
         rng=np.random.default_rng(42);x=rng.uniform(.03,.85,(h,w,3)).astype("f4")
         f=rng.random((h,w,11),dtype=np.float32);x[0]=1;x[1]=0
         f[...,10]=1;f[:,0,10]=0;f[...,:3]=x
@@ -32,7 +32,7 @@ def main():
         np.concatenate([f.ravel(),x.ravel()]).astype("<f4").tofile(inp)
         with torch.no_grad():ref=model(torch.from_numpy(f.transpose(2,0,1)[None].copy()),torch.from_numpy(x.transpose(2,0,1)[None].copy())).numpy()[0].transpose(1,2,0)
         protected=(f[...,10]==0)|(x.max(-1)>=.98)|(x.max(-1)<=.005)
-        base=None;measurements={}
+        base=None;pixel_base=None;measurements={}
         for mode in (1,2,3,4):
             prefix=p.out/f"{tag}-mode{mode}"
             env=os.environ.copy();env.pop("DECKBILD_CNN_TIMING",None)
@@ -48,6 +48,8 @@ def main():
             diff=float(np.max(np.abs(on-base)))
             if mode==2:assert np.array_equal(on,base)
             if mode in (3,4):assert diff<=2e-6
+            if mode==3:pixel_base=on.copy()
+            if mode==4:assert float(np.max(np.abs(on-pixel_base)))<=2e-6
             logical=int(re.search(r"logical_buffer_bytes=(\d+)",r.stdout).group(1))
             lp=(w//2)*(h//2);expected=4*(w*h*17+1107+lp*16*(3 if mode==1 else 2))
             assert logical==expected
@@ -58,7 +60,7 @@ def main():
             times=[float(v) for v in re.findall(r"cnn_timing_ms=([0-9.eE+-]+)",r.stdout)]
             if (h,w)==(800,1280):assert len(times)==20 and all(t>0 and np.isfinite(t) for t in times)
             measurements[str(mode)]={"cpu_max_error":error,"baseline_max_error":diff,"protected_exact":True,"off_exact":True,"logical_bytes":logical,"compose_invocations":invocation,"active_dispatches":dispatches,"timestamp_samples_ms":times,"median_ms":float(np.median(times)) if times else None,"p95_ms":float(np.percentile(times,95,method="higher")) if times else None}
-        results.append({"shape":[h,w],"protected_pixels":int(protected.sum()),"modes":measurements})
+        results.append({"shape":[h,w],"tail_lanes":((w//2)*(h//2)+7)//8*128-(w//2)*(h//2)*16,"protected_pixels":int(protected.sum()),"modes":measurements})
     report={"runtime_approved":False,"physical_gpu_measurement":False,"model_sha256":HASH,"full_feature_buffer_only":True,"cases":results}
     (p.out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
     print("compact_vulkan_json="+json.dumps(report))
