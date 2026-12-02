@@ -48,7 +48,9 @@ public:
     void Close(ID3D12GraphicsCommandList* l,HRESULT hr,UINT64 now) noexcept {
         std::scoped_lock lock(lock_);expire(now);
         if(phase_==Phase::Empty||Identity(l).Get()!=list_.Get())return;
-        if(phase_!=Phase::Armed||FAILED(hr)){clear();return;}
+        if(FAILED(hr)){clear();return;}
+        // Upstream may chain its two existing Close detours around one call.
+        // Do not infer reset/list-generation evidence from this observation.
         phase_=Phase::Closed;
     }
     Receipt Execute(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* lists,UINT64 now) noexcept {
