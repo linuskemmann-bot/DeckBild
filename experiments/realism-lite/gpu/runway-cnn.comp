@@ -24,6 +24,17 @@ void main(){
       ivec2 q=clamp(b+ivec2(x0,y),ivec2(0),lim);
       v+=a[s.src+(uint(q.y)*lw+uint(q.x))*3+c]*(x0==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
    }
+   // Frozen phase-9 guard (cap=.1, edge=off). Full feature layout only.
+   // Source RGB and geometry validity; no teacher, material ID or quality hints.
+   if(s.aux==1){
+      if(s.Ch!=11||x[pixel*s.Ch+10]!=1.0){outRgb[i]=orig;return;}
+      uint base=full*s.Ch+pixel*3;
+      float peak=max(x[base],max(x[base+1],x[base+2]));
+      float floorRGB=min(x[base],min(x[base+1],x[base+2]));
+      float strength=clamp((.98-peak)/.12,0.,1.)*clamp((peak-.005)/.035,0.,1.);
+      float cap=.1*(.25+.75*clamp(peak-floorRGB+.1,0.,1.));
+      v=clamp(v,-cap,cap)*strength;
+   } else if(s.aux!=0){outRgb[i]=orig;return;}
    outRgb[i]=clamp(orig+v,0.,1.);return;
  }
  uint width=s.mode==3?3:s.N;

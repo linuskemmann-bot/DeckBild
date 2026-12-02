@@ -3,12 +3,14 @@
 #include "dispatch-test.cpp"
 #undef main
 int main(int argc,char** argv){try{
- if(argc!=11&&argc!=13)throw std::runtime_error("usage: scene-cnn shader input weights output W H channels width blocks factor [dilation1 dilation2]");
+ if(argc!=11&&argc!=13&&argc!=14)throw std::runtime_error("usage: scene-cnn shader input weights output W H channels width blocks factor [dilation1 dilation2 [guard]]");
  const std::string shader=argv[1],out=argv[4];
  uint32_t W=std::stoul(argv[5]),H=std::stoul(argv[6]),Ch=std::stoul(argv[7]),N=std::stoul(argv[8]),B=std::stoul(argv[9]),F=std::stoul(argv[10]);
  if(W<4||H<4||W>1280||H>800||(Ch!=3&&Ch!=11)||(N!=16&&N!=32)||B<1||B>3||(F!=2&&F!=4))throw std::runtime_error("unsupported shape");
- uint32_t d1=argc==13?std::stoul(argv[11]):1,d2=argc==13?std::stoul(argv[12]):1;
- if((argc==13&&B!=2)||d1<1||d1>8||d2<1||d2>8)throw std::runtime_error("unsupported dilation");
+ uint32_t d1=argc>=13?std::stoul(argv[11]):1,d2=argc>=13?std::stoul(argv[12]):1;
+ if((argc>=13&&B!=2)||d1<1||d1>8||d2<1||d2>8)throw std::runtime_error("unsupported dilation");
+ uint32_t guard=argc==14?std::stoul(argv[13]):0;
+ if(guard>1||(guard&&Ch!=11))throw std::runtime_error("unsupported guard");
  uint32_t full=W*H,lp=(W/F)*(H/F),size=lp*N;
  uint32_t count=N*Ch+N+B*(N*9+N+N*N+N)+3*N+3;
  uint64_t bytes=4ull*(uint64_t(full)*(Ch+6)+count+3ull*size);
@@ -37,7 +39,7 @@ int main(int argc,char** argv){try{
      dispatch(3,active,0,depth,off,1,lp*3);sync();off+=3*N+3;
      if(off!=count)throw std::runtime_error("weight ABI");
    }
-   dispatch(4,depth,0,0,0,on?1:0,full*3);
+   dispatch(4,depth,guard,0,0,on?1:0,full*3);
    VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};host.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);
    VK(vkEndCommandBuffer(c.cmd));VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};sub.commandBufferCount=1;sub.pCommandBuffers=&c.cmd;VK(vkQueueSubmit(c.queue,1,&sub,VK_NULL_HANDLE));VK(vkQueueWaitIdle(c.queue));
    c.save(result,out+(on?"-on.f32":"-off.f32"));
