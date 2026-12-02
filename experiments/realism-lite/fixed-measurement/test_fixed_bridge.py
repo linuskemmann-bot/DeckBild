@@ -111,6 +111,27 @@ class FixedBridgeTests(Observation):
         self.assertTrue(self.running)
         self.assertFalse(self.profile.exists())
         self.assertEqual({p.name:p.read_bytes() for p in self.target.iterdir() if p.is_file()},before)
+    def test_stock_no_steam_options_dependency(self):
+        with patch.object(self.plugin,"_apply",side_effect=AssertionError("stock must never patch")):
+            p=self.call("prepare",before=None,consent=True)
+            self.assertTrue(p["no_options"]);self.assertIsNone(p["launch"])
+            self.assertEqual(p,self.call("prepare",before=None,consent=True))
+            self.call("confirm",options=None)
+            self.call("arm",options=None)
+            self.running=True
+            self.assertTrue(self.call("probe")["running"])
+            self.assertEqual(self.call("release")["phase"],"released")
+        self.assertFalse(self.profile.exists());self.assertTrue(self.running)
+    def test_managed_preflight_has_no_side_effects(self):
+        old_launch=self.apply("fsr3","off",self.original)
+        before=self.plugin._read(self.appid)
+        with patch.object(self.plugin,"_apply",side_effect=AssertionError("preflight must not patch")):
+            p=self.call("prepare",before=None,consent=True)
+            self.assertEqual(p["phase"],"needs_options")
+            self.assertFalse(self.bridge.active())
+        self.assertEqual(self.plugin._read(self.appid),before)
+        p=self.call("prepare",before=old_launch,consent=True)
+        self.assertIn("DECKBILD_REALISM_INSPECT=1",p["launch"])
     def test_stock_live_attach_no_modification(self):
         self.running=True
         with patch.object(self.plugin,"_apply",side_effect=AssertionError("live stock must never patch")):
@@ -141,5 +162,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())
