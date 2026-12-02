@@ -1,0 +1,41 @@
+name: Runway residual representation diagnostic
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-residual-diagnostic.yml'
+      - 'experiments/realism-lite/teacher/residual_diagnostic.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir fresh
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"; echo "$3  $1.zip" | sha256sum -c; python -m zipfile -e "$1.zip" "$1"; }
+          fetch fresh/quality-ladder-train 15588212459 f4ab8ff5df4d2026800b78ce899955d666c8ef63cfc967c0e8be7a3687db7d0f
+          fetch fresh/quality-ladder-validation 15588630351 2991a98798c6294808e3ec965ca70f91a69f61b751c0ece7977ce2f7f8771f6f
+      - run: |
+          python -m pip install numpy==1.26.4 scipy==1.13.1 'OpenEXR>=3.3,<4'
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python residual_diagnostic.py fresh result
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runway-residual-diagnostic
+          path: experiments/realism-lite/teacher/result/
+          if-no-files-found: error
