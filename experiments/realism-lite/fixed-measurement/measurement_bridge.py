@@ -36,6 +36,42 @@ def save_json(path,value):
         os.replace(name,path)
     finally:Path(name).unlink(missing_ok=True)
 
+def log_slice(target,started_ns,baseline=None,baseline_only=False):
+    """Bounded prefix of a live append-only observer log. Never export raw bytes."""
+    from game_observation import MAX_BYTES,reduce
+    target=Path(target)
+    check(target.resolve(strict=True)==target,"observation_missing")
+    dfd=os.open(target,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        try:fd=os.open("DeckBildFSRObservation.log",os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=dfd)
+        except FileNotFoundError:
+            if baseline_only:return None
+            raise ValueError("observation_missing")
+        with os.fdopen(fd,"rb") as f:
+            before=os.fstat(f.fileno())
+            check(stat.S_ISREG(before.st_mode) and before.st_uid==os.fstat(dfd).st_uid and before.st_nlink==1 and before.st_size<=MAX_BYTES,"observation_missing")
+            ident=[before.st_dev,before.st_ino]
+            if baseline_only:return {"identity":ident,"offset":before.st_size}
+            check(started_ns<=before.st_mtime_ns<=time.time_ns(),"observation_missing")
+            offset=0
+            if baseline is not None:
+                check(ident==baseline["identity"] and before.st_size>=baseline["offset"],"observation_missing")
+                offset=baseline["offset"]
+            partial=False
+            if offset:
+                f.seek(offset-1);partial=f.read(1)!=b"\n"
+            f.seek(offset)
+            raw=f.read(before.st_size-offset)
+            after=os.fstat(f.fileno())
+            latest=os.stat("DeckBildFSRObservation.log",dir_fd=dfd,follow_symlinks=False)
+            check(len(raw)==before.st_size-offset and [after.st_dev,after.st_ino]==ident==[latest.st_dev,latest.st_ino] and after.st_size>=before.st_size and latest.st_size>=before.st_size,"observation_missing")
+            if partial:raw=raw.partition(b"\n")[2]
+            if not raw.endswith(b"\n"):raw=raw.rpartition(b"\n")[0]+b"\n"
+            result=reduce(raw)
+            check(bool(result["samples"]["actual_fsr_before_dispatch"]),"observation_missing")
+            return result
+    finally:os.close(dfd)
+
 class SessionBridge:
     def __init__(self,plugin,settings,runtime):
         self.plugin=plugin;self.settings=Path(settings);self.runtime=runtime
@@ -66,6 +102,16 @@ class SessionBridge:
         if op in ("confirm","arm"):fields.add("options")
         check(set(r)==fields,"invalid_request")
         current=self.state()
+        if op=="attach":
+            check(not current,"session_busy")
+            check(bool(self.runtime.processes(APP)),"game_not_observed")
+            p,target=self.profile()
+            started=time.time_ns()
+            baseline=log_slice(target,started,baseline_only=True)
+            record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
+                    "launch_sha":digest(p["launch"]),"live_attach":True,"baseline":baseline}
+            save_json(self.record,record)
+            return {"phase":"armed"}
         if op=="prepare":
             before=r["before"]
             check(r["consent"] is True and type(before) is str and len(before.encode())<=16384 and "\0" not in before,"invalid_consent")
@@ -114,13 +160,15 @@ class SessionBridge:
             if running and not current.get("seen_running"):
                 current["seen_running"]=True;save_json(self.record,current)
             return {"running":running,"seen_running":current.get("seen_running",False)}
-        if op=="collect":
+        if op in ("collect","snapshot"):
             if current.get("phase")=="collected":return {"report":current["report"]}
             check(current.get("phase")=="armed" and current.get("seen_running") is True,"game_not_observed")
-            check(not self.runtime.processes(APP),"game_running")
-            p,target=self.profile(current) # also positively enforces fully stopped
+            if op=="collect":check(not self.runtime.processes(APP),"game_running")
+            p,target=self.profile(current)
             from game_observation_export import capture
-            try:report=capture(target,max(current["started_ns"],p["observation_started_ns"]))
+            try:
+                started=max(current["started_ns"],p["observation_started_ns"])
+                report=log_slice(target,started,current.get("baseline")) if op=="snapshot" or current.get("live_attach") else capture(target,started)
             except (OSError,ValueError):raise ValueError("observation_missing")
             from observation_sync import encode
             encode(report) # exact upload allowlist; never export raw log
