@@ -6,6 +6,7 @@
 #include "runway-ffx-input.h"
 #include "runway-host-slot.h"
 #include "runway-late-slot.h"
+#include "runway-host-restore.h"
 #include <d3dcompiler.h>
 #include <cstring>
 #include <stdexcept>
@@ -172,11 +173,13 @@ private:
     UINT64 generation,UINT64 nativeFrame,UINT64 signal,const Evidence& evidence,
     UINT flags,UINT previousFlags,float scaleX,float scaleY,float jitterX,float jitterY,
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool ownedHistory,bool exactComputeRead,bool lateBound=false) noexcept{
+    bool ownedHistory,bool exactComputeRead,bool lateBound=false,
+    const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
     try{
+       if(restore&&(!lateBound||!restore->Ready(list,generation)||!hostDependencies||hostDependencies->empty()||hostDependencies->size()>24))return false;
        Evidence proof=evidence;
        Snapshot capture;
        const ffxDispatchDescUpscale* prior=&suppliedHistory;
@@ -239,6 +242,10 @@ private:
        }
        retain(s.heap.Get());for(auto* p:{&pack_,&cnn_,&compose_}){retain(p->root.Get());retain(p->pso.Get());}
        if(ownedHistory){retain(capture.color.Get());retain(capture.depth.Get());}
+       if(restore){
+          for(const auto& r:*hostDependencies){if(!r)return false;retain(r.Get());}
+          if(!restore->Retain(deps))return false;
+       }
        // All fallible allocation and descriptor validation precede the first
        // GPU command. A denied reserve cannot partially modify the host list.
        if(lateBound){
@@ -277,6 +284,18 @@ public:
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
       scaleX,scaleY,jitterX,jitterY,ownerRestoreProof,typedHalf,corrected,candidate,true,exactComputeRead,true);
+ }
+ // Actual owner supplies a sealed state snapshot and all resources referenced
+ // by its descriptor tables and root GPU addresses. The owner calls Replay
+ // after FSR, before resuming its own commands; never claim automatic rollback.
+ bool TryRecordHistoryLateRestorable(const ffxDispatchDescUpscale& current,
+    ID3D12GraphicsCommandList* list,UINT64 generation,UINT64 nativeFrame,const Evidence& evidence,
+    UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
+    const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
+    bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate) noexcept{
+    ffxDispatchDescUpscale empty{};
+    return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies);
  }
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
  bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
