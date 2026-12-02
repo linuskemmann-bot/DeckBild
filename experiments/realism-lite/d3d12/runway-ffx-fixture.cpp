@@ -32,7 +32,7 @@ struct Fixture{
   check(d->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&al)));check(d->CreateCommandList(0,desc.Type,al.Get(),nullptr,IID_PPV_ARGS(&l)));
   check(d->CreateCommandAllocator(desc.Type,IID_PPV_ARGS(&upAl)));check(d->CreateCommandList(0,desc.Type,upAl.Get(),nullptr,IID_PPV_ARGS(&original)));check(original->Close());
   check(d->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)));
-  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=10;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=14;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   check(d->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));step=d->GetDescriptorHandleIncrementSize(hd.Type);
  }
  Res resource(D3D12_RESOURCE_DESC desc,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state){
@@ -114,8 +114,26 @@ int main(int argc,char** argv){try{
  for(UINT b=0;b<B;b++){dispatch(1,active,0,dep,off,1,size);t.sync(scratch);off+=N*9+N;dispatch(2,active,dep,other,off,1,size);t.sync(scratch);off+=N*N+N;std::swap(active,other);}
  dispatch(3,active,0,dep,off,1,lp*3);t.sync(scratch);off+=3*N+3;req(off==count,"weight ABI");dispatch(4,dep,0,0,0,1,pixels*3);
  auto rr=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);auto br=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
- t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rr.Get(),result.Get());t.transition(result,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
- dispatch(4,dep,0,0,0,0,pixels*3);t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(br.Get(),result.Get());
- t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.debugCheck();
+ t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rr.Get(),result.Get());t.transition(result,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+ // The CNN's display-domain correction is carried back to original scene-linear
+ // RGBA on the same owned list. Readbacks only in this research fixture.
+ auto comp=t.pipe(L"scene-linear-compose.hlsl",3,1,5);
+ auto linearResult=t.buffer(UINT64(pixels)*16,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+ auto lr=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ auto lb=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ auto li=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ t.srvTex(color,10);t.srvBuf(packed,11);t.srvBuf(result,12);t.uav(linearResult,13);
+ struct ComposeConstants{UINT width,height,sourceOffset,enabled;float exposure;};
+ static_assert(sizeof(ComposeConstants)==20);
+ auto compose=[&](UINT enabled,float exp,Res readback){
+   ComposeConstants c{W,H,(pooled?lp:pixels)*Ch,enabled,exp};
+   t.bind(comp,10,13);t.l->SetComputeRoot32BitConstants(2,5,&c,0);t.l->Dispatch((W+7)/8,(H+7)/8,1);
+   t.transition(linearResult,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(readback.Get(),linearResult.Get());
+   t.transition(linearResult,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+ };
+ compose(1,params.exposure,lr);compose(0,params.exposure,lb);compose(1,0,li);
+ t.transition(result,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+ t.bind(cnn,6,8);dispatch(4,dep,0,0,0,0,pixels*3);t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(br.Get(),result.Get());
+ t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.save(lr,out+"-linear.f32");t.save(lb,out+"-linear-off.f32");t.save(li,out+"-linear-invalid.f32");t.debugCheck();
  std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" pooled="<<pooled<<" feature_bytes="<<packed->GetDesc().Width<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
