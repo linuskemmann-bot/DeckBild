@@ -1,0 +1,45 @@
+name: Runway v4 preserve raw reference pilot
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-runway-v4-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15586143879/zip" > /tmp/raw.zip
+          echo '7cf7c995251641d7afe8b7f46226d46c210d9e7a18b1ab9e325fec02ebe1f702  /tmp/raw.zip' | sha256sum -c
+          python - <<'PY'
+          import hashlib,json,pathlib,zipfile
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-runway-v4')
+          q=p/'raw';q.mkdir()
+          with zipfile.ZipFile('/tmp/raw.zip') as z:
+              assert z.testzip() is None and set(z.namelist())=={'source.npz','teacher.npz','raw-replay.json'}
+              z.extractall(q)
+          m=json.loads((q/'raw-replay.json').read_text())
+          assert m['external_reference_executed'] is False and m['comparison']['exact_proxy_match'] is False
+          for n in ('source','teacher'):
+              assert hashlib.sha256((q/m[n+'_file']).read_bytes()).hexdigest()==m[n+'_sha256']
+          files={str(f.relative_to(p)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob('*')) if f.is_file()}
+          (p/'SHA256SUMS.json').write_text(json.dumps(files,indent=2,sort_keys=True)+'\n')
+          print('verified_files',len(files))
+          PY
+          branch=checkpoint/realism-runway-v4-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then echo 'Checkpoint exists; refusing overwrite'; exit 1; fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-runway-v4
+          git commit -m "Archive frozen raw reference pilot and verified efficiency reports"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD

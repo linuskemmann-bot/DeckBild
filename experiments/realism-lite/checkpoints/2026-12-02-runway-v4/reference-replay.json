@@ -1,0 +1,833 @@
+{
+  "run": 46845038162,
+  "artifact": 15586500961,
+  "artifact_sha256": "6071a24e4561d6002b6fd992d033ba4e256855fd9939714ddd28e709e3e191ce",
+  "schema": 1,
+  "replay_sha256": "aeb2d0fc212e1c8249c5fc757225b27ef91810f396380694a7f026b2a51c55fe",
+  "reference_kind": "synthetic_control",
+  "reference_provenance": {
+    "kind": "synthetic_control",
+    "implementation": "identity replay control, NOT NVIDIA or community DLSS",
+    "version": "1",
+    "hardware": "CPU",
+    "driver": "not applicable",
+    "precision": "FP32",
+    "settings": "identity",
+    "license_basis": "original CC0 corpus",
+    "input_conversion": "none; exact proxy color",
+    "binary_or_model_sha256": "d5927297a0fe7b49b454afebbb5c83547a618bcdc2a1d1dbecb22e77002d5cd0",
+    "encoding": "fixed shoulder + sRGB; source and target same transform",
+    "stage": "synthetic pre-UI",
+    "aligned": true,
+    "replay_sha256": "aeb2d0fc212e1c8249c5fc757225b27ef91810f396380694a7f026b2a51c55fe",
+    "clips": [
+      {
+        "clip_id": "cloister-19500",
+        "file": "cloister-19500.npy",
+        "input_sha256": "8626b9107452d1ddf757e6a475290a6ba17f36a9aeca691e6cdc35a03d25c928",
+        "sha256": "f1b38d7d267ceb5770d8bd51dd424731f15be50d09f2bf1d7e819a3ed5810e0c"
+      },
+      {
+        "clip_id": "cloister-19501",
+        "file": "cloister-19501.npy",
+        "input_sha256": "96b203dcc9becd9fe72f6817005acb2f275a4553ea54e5688e5864dc0d5fe1f3",
+        "sha256": "36a9f915e4c7497a7af364c8ffd8233f212001695085d42e6d115f7752e59528"
+      },
+      {
+        "clip_id": "courtyard-19400",
+        "file": "courtyard-19400.npy",
+        "input_sha256": "4959033086baf737becd941c36ea1c0958ac995088f7643c0c1d45c0b9bac1a8",
+        "sha256": "4339f823ddc74456317a50faacde3ff9d1842dcd50fb80486ee2f637da96c7b1"
+      },
+      {
+        "clip_id": "courtyard-19401",
+        "file": "courtyard-19401.npy",
+        "input_sha256": "0491f346d07dd9aab6c26db74858ff8607d4d65db6fcaa9a43c5d0977f3afc21",
+        "sha256": "77ed116f960ca7d4d411895e5870a9ad4b6b6c1a4c8016e219990c48ecece035"
+      },
+      {
+        "clip_id": "forge-19200",
+        "file": "forge-19200.npy",
+        "input_sha256": "5340feef73a71276f375ec8a4454258222088105536bf88eb65d5dbe05e65c0b",
+        "sha256": "0ee71e657e04f72c029e3c75d8e256543a8c78631ee3359a1040a54774470867"
+      },
+      {
+        "clip_id": "forge-19201",
+        "file": "forge-19201.npy",
+        "input_sha256": "a9f42a98ded4380fa199b5bf39b641284116dca13f4a1a09749d31a081c3f906",
+        "sha256": "fd8c22b8948b34b0e8f2e74fd79c79f45b82e779b955e7ae116f665a091cf959"
+      },
+      {
+        "clip_id": "forge-19202",
+        "file": "forge-19202.npy",
+        "input_sha256": "e21cf1d6b54b35a1ed4144c6ce3e405685971bf1fd7bb1f6a7d98046f0b9a4c9",
+        "sha256": "f0df83ca66a691a1281074d3b4e39beead6766a394c9775d25d973b1d5ebabba"
+      },
+      {
+        "clip_id": "gallery-19300",
+        "file": "gallery-19300.npy",
+        "input_sha256": "99682d24bc8bf3912cc4d0a02889576ee2e33eaf177e08da8fbd7ccc2a6df7cf",
+        "sha256": "8a7abb2b309c7b0a8beadc43876f332800b250e8cc10f68d881f29a2d1b1fd7f"
+      },
+      {
+        "clip_id": "gallery-19301",
+        "file": "gallery-19301.npy",
+        "input_sha256": "fcd4ec0b2f7f28fa0e9494e62db379db3b790a8ae61aa64ee8d6894a46e3e90c",
+        "sha256": "98af3c670b764c908e5a06cdf00ef2b3c5642bf0f5dbab8d03d2aa68533683f4"
+      },
+      {
+        "clip_id": "studio-19100",
+        "file": "studio-19100.npy",
+        "input_sha256": "d19a5d3251d024ece9ea18539b1ca3652e0dc5d78e8b5e04853722a0860c9b66",
+        "sha256": "013adc67353e4c5986fb249b7cd1823e6c70b3f58b7c21f2fabc4240148e35d6"
+      },
+      {
+        "clip_id": "studio-19101",
+        "file": "studio-19101.npy",
+        "input_sha256": "9fcf514b60dd820ddf6d5800af8ca1f2fb35a75c465730707f2b1ae3b31099dd",
+        "sha256": "8d48a2795ba51ebba5fe2c37b4b1ffa6fb33869fefaf575667a188249a29d4d0"
+      },
+      {
+        "clip_id": "studio-19102",
+        "file": "studio-19102.npy",
+        "input_sha256": "4ec82a77b567b801c3032c513e0ac5d58005724396dfd23c8adf1192e69489cc",
+        "sha256": "c227bfa46b92d8d98b09463fee65acffa91977f89cfb8c789a027f064789fc87"
+      }
+    ]
+  },
+  "external_reference_executed": false,
+  "selected_interval": 2,
+  "selected_threshold": 0.1,
+  "blind": {
+    "cloister-19500": {
+      "identity": {
+        "mae": 0.029056793078780174,
+        "identity_mae": 0.029056793078780174,
+        "temporal_residual_mae": 0.007349565314749877,
+        "materials": {
+          "stone": {
+            "pixels": 74424,
+            "mae": 0.03107616864144802,
+            "identity_mae": 0.03107616864144802
+          },
+          "wood": {
+            "pixels": 7596,
+            "mae": 0.013300290331244469,
+            "identity_mae": 0.013300290331244469
+          },
+          "metal": {
+            "pixels": 1728,
+            "mae": 0.027159448713064194,
+            "identity_mae": 0.027159448713064194
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.01700875163078308,
+            "identity_mae": 0.01700875163078308
+          }
+        },
+        "reference_mae": 0
+      },
+      "models": {
+        "rgb_control": {
+          "mae": 0.02880108542740345,
+          "identity_mae": 0.029056793078780174,
+          "temporal_residual_mae": 0.007279693149030209,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.031154116615653038,
+              "identity_mae": 0.03107616864144802
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.011739611625671387,
+              "identity_mae": 0.013300290331244469
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.020774833858013153,
+              "identity_mae": 0.027159448713064194
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.014844401739537716,
+              "identity_mae": 0.01700875163078308
+            }
+          },
+          "reference_mae": 0.006737451534718275
+        },
+        "scene_compact": {
+          "mae": 0.02900095097720623,
+          "identity_mae": 0.029056793078780174,
+          "temporal_residual_mae": 0.007526086488117774,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.031251415610313416,
+              "identity_mae": 0.03107616864144802
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.01286509819328785,
+              "identity_mae": 0.013300290331244469
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.021999578922986984,
+              "identity_mae": 0.027159448713064194
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.014529071748256683,
+              "identity_mae": 0.01700875163078308
+            }
+          },
+          "reference_mae": 0.00667068175971508
+        },
+        "scene_context": {
+          "mae": 0.029700569808483124,
+          "identity_mae": 0.029056793078780174,
+          "temporal_residual_mae": 0.007525828822205464,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.03213166445493698,
+              "identity_mae": 0.03107616864144802
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.012397225014865398,
+              "identity_mae": 0.013300290331244469
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.020984141156077385,
+              "identity_mae": 0.027159448713064194
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.014518302865326405,
+              "identity_mae": 0.01700875163078308
+            }
+          },
+          "reference_mae": 0.007642094045877457
+        },
+        "scene_teacher": {
+          "mae": 0.030064666643738747,
+          "identity_mae": 0.029056793078780174,
+          "temporal_residual_mae": 0.007426917863388856,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.03259528428316116,
+              "identity_mae": 0.03107616864144802
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.011900043115019798,
+              "identity_mae": 0.013300290331244469
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.021691620349884033,
+              "identity_mae": 0.027159448713064194
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.014239374548196793,
+              "identity_mae": 0.01700875163078308
+            }
+          },
+          "reference_mae": 0.010636766441166401
+        }
+      },
+      "reuse": {
+        "mae": 0.02908911183476448,
+        "identity_mae": 0.029056793078780174,
+        "temporal_residual_mae": 0.007544233153263728,
+        "materials": {
+          "stone": {
+            "pixels": 74424,
+            "mae": 0.03135739266872406,
+            "identity_mae": 0.03107616864144802
+          },
+          "wood": {
+            "pixels": 7596,
+            "mae": 0.012747027911245823,
+            "identity_mae": 0.013300290331244469
+          },
+          "metal": {
+            "pixels": 1728,
+            "mae": 0.022238565608859062,
+            "identity_mae": 0.027159448713064194
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.014608269557356834,
+            "identity_mae": 0.01700875163078308
+          }
+        },
+        "reference_mae": 0.006532312836498022,
+        "calls": 2,
+        "frames": 4,
+        "reuse_fraction": [
+          0,
+          0.9632626488095238,
+          0,
+          0.9636346726190477
+        ],
+        "mae_increase": 0.00008816085755825043,
+        "temporal_increase": 0.000018146665145954075
+      }
+    },
+    "cloister-19501": {
+      "identity": {
+        "mae": 0.027464788407087326,
+        "identity_mae": 0.027464788407087326,
+        "temporal_residual_mae": 0.007348513230681419,
+        "materials": {
+          "stone": {
+            "pixels": 74424,
+            "mae": 0.02846905216574669,
+            "identity_mae": 0.02846905216574669
+          },
+          "wood": {
+            "pixels": 7596,
+            "mae": 0.017935484647750854,
+            "identity_mae": 0.017935484647750854
+          },
+          "metal": {
+            "pixels": 1728,
+            "mae": 0.04124296084046364,
+            "identity_mae": 0.04124296084046364
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.015928005799651146,
+            "identity_mae": 0.015928005799651146
+          }
+        },
+        "reference_mae": 0
+      },
+      "models": {
+        "rgb_control": {
+          "mae": 0.027654027566313744,
+          "identity_mae": 0.027464788407087326,
+          "temporal_residual_mae": 0.007256561579803626,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.029022302478551865,
+              "identity_mae": 0.02846905216574669
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.016880683600902557,
+              "identity_mae": 0.017935484647750854
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.035031452775001526,
+              "identity_mae": 0.04124296084046364
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.013215601444244385,
+              "identity_mae": 0.015928005799651146
+            }
+          },
+          "reference_mae": 0.005691345781087875
+        },
+        "scene_compact": {
+          "mae": 0.02936306595802307,
+          "identity_mae": 0.027464788407087326,
+          "temporal_residual_mae": 0.007528190966695547,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.03082357905805111,
+              "identity_mae": 0.02846905216574669
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.01810547709465027,
+              "identity_mae": 0.017935484647750854
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.037210457026958466,
+              "identity_mae": 0.04124296084046364
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.013161527924239635,
+              "identity_mae": 0.015928005799651146
+            }
+          },
+          "reference_mae": 0.007489111740142107
+        },
+        "scene_context": {
+          "mae": 0.028604157269001007,
+          "identity_mae": 0.027464788407087326,
+          "temporal_residual_mae": 0.007504701459159453,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.030052995309233665,
+              "identity_mae": 0.02846905216574669
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.017524341121315956,
+              "identity_mae": 0.017935484647750854
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.03587208688259125,
+              "identity_mae": 0.04124296084046364
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.012631853111088276,
+              "identity_mae": 0.015928005799651146
+            }
+          },
+          "reference_mae": 0.006678177509456873
+        },
+        "scene_teacher": {
+          "mae": 0.02748854272067547,
+          "identity_mae": 0.027464788407087326,
+          "temporal_residual_mae": 0.007358467361579339,
+          "materials": {
+            "stone": {
+              "pixels": 74424,
+              "mae": 0.028808312490582466,
+              "identity_mae": 0.02846905216574669
+            },
+            "wood": {
+              "pixels": 7596,
+              "mae": 0.01717493310570717,
+              "identity_mae": 0.017935484647750854
+            },
+            "metal": {
+              "pixels": 1728,
+              "mae": 0.036616355180740356,
+              "identity_mae": 0.04124296084046364
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.011768413707613945,
+              "identity_mae": 0.015928005799651146
+            }
+          },
+          "reference_mae": 0.007389212027192116
+        }
+      },
+      "reuse": {
+        "mae": 0.02919628471136093,
+        "identity_mae": 0.027464788407087326,
+        "temporal_residual_mae": 0.007506719169517358,
+        "materials": {
+          "stone": {
+            "pixels": 74424,
+            "mae": 0.03063683770596981,
+            "identity_mae": 0.02846905216574669
+          },
+          "wood": {
+            "pixels": 7596,
+            "mae": 0.017977949231863022,
+            "identity_mae": 0.017935484647750854
+          },
+          "metal": {
+            "pixels": 1728,
+            "mae": 0.03736405819654465,
+            "identity_mae": 0.04124296084046364
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.013274052180349827,
+            "identity_mae": 0.015928005799651146
+          }
+        },
+        "reference_mae": 0.007066717371344566,
+        "calls": 2,
+        "frames": 4,
+        "reuse_fraction": [
+          0,
+          0.9596819196428571,
+          0,
+          0.9605654761904762
+        ],
+        "mae_increase": -0.0001667812466621399,
+        "temporal_increase": -0.00002147179717818925
+      }
+    },
+    "courtyard-19400": {
+      "identity": {
+        "mae": 0.014828515239059925,
+        "identity_mae": 0.014828515239059925,
+        "temporal_residual_mae": 0.005757269604752461,
+        "materials": {
+          "stone": {
+            "pixels": 72408,
+            "mae": 0.01587572693824768,
+            "identity_mae": 0.01587572693824768
+          },
+          "wood": {
+            "pixels": 8316,
+            "mae": 0.006684528198093176,
+            "identity_mae": 0.006684528198093176
+          },
+          "metal": {
+            "pixels": 3024,
+            "mae": 0.011282154358923435,
+            "identity_mae": 0.011282154358923435
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.015985142439603806,
+            "identity_mae": 0.015985142439603806
+          }
+        },
+        "reference_mae": 0
+      },
+      "models": {
+        "rgb_control": {
+          "mae": 0.013978838920593262,
+          "identity_mae": 0.014828515239059925,
+          "temporal_residual_mae": 0.005597852636128664,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.01531670056283474,
+              "identity_mae": 0.01587572693824768
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.005891839973628521,
+              "identity_mae": 0.006684528198093176
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.005110220052301884,
+              "identity_mae": 0.011282154358923435
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.012743540108203888,
+              "identity_mae": 0.015985142439603806
+            }
+          },
+          "reference_mae": 0.005849434062838554
+        },
+        "scene_compact": {
+          "mae": 0.01390650775283575,
+          "identity_mae": 0.014828515239059925,
+          "temporal_residual_mae": 0.005831076142688592,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.01510106585919857,
+              "identity_mae": 0.01587572693824768
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.006807350087910891,
+              "identity_mae": 0.006684528198093176
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.00576341338455677,
+              "identity_mae": 0.011282154358923435
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.012656859122216702,
+              "identity_mae": 0.015985142439603806
+            }
+          },
+          "reference_mae": 0.005775266792625189
+        },
+        "scene_context": {
+          "mae": 0.013785035349428654,
+          "identity_mae": 0.014828515239059925,
+          "temporal_residual_mae": 0.0058174522904058295,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.014759010635316372,
+              "identity_mae": 0.01587572693824768
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.008158241398632526,
+              "identity_mae": 0.006684528198093176
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.00617435434833169,
+              "identity_mae": 0.011282154358923435
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.01346916425973177,
+              "identity_mae": 0.015985142439603806
+            }
+          },
+          "reference_mae": 0.005611868109554052
+        },
+        "scene_teacher": {
+          "mae": 0.01354413665831089,
+          "identity_mae": 0.014828515239059925,
+          "temporal_residual_mae": 0.005677018314599991,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.014554193243384361,
+              "identity_mae": 0.01587572693824768
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.0072804782539606094,
+              "identity_mae": 0.006684528198093176
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.007483058609068394,
+              "identity_mae": 0.011282154358923435
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.012345400638878345,
+              "identity_mae": 0.015985142439603806
+            }
+          },
+          "reference_mae": 0.005535838194191456
+        }
+      },
+      "reuse": {
+        "mae": 0.01387222670018673,
+        "identity_mae": 0.014828515239059925,
+        "temporal_residual_mae": 0.00586291557798783,
+        "materials": {
+          "stone": {
+            "pixels": 72408,
+            "mae": 0.01506725512444973,
+            "identity_mae": 0.01587572693824768
+          },
+          "wood": {
+            "pixels": 8316,
+            "mae": 0.006773187313228846,
+            "identity_mae": 0.006684528198093176
+          },
+          "metal": {
+            "pixels": 3024,
+            "mae": 0.005516461096704006,
+            "identity_mae": 0.011282154358923435
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.01289069652557373,
+            "identity_mae": 0.015985142439603806
+          }
+        },
+        "reference_mae": 0.005449338816106319,
+        "calls": 2,
+        "frames": 4,
+        "reuse_fraction": [
+          0,
+          0.9576822916666666,
+          0,
+          0.9565662202380952
+        ],
+        "mae_increase": -0.00003428105264902115,
+        "temporal_increase": 0.00003183943529923815
+      }
+    },
+    "courtyard-19401": {
+      "identity": {
+        "mae": 0.01721210591495037,
+        "identity_mae": 0.01721210591495037,
+        "temporal_residual_mae": 0.006669697817414999,
+        "materials": {
+          "stone": {
+            "pixels": 72408,
+            "mae": 0.018356649205088615,
+            "identity_mae": 0.018356649205088615
+          },
+          "wood": {
+            "pixels": 8316,
+            "mae": 0.00805046409368515,
+            "identity_mae": 0.00805046409368515
+          },
+          "metal": {
+            "pixels": 3024,
+            "mae": 0.013998961076140404,
+            "identity_mae": 0.013998961076140404
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.01854843460023403,
+            "identity_mae": 0.01854843460023403
+          }
+        },
+        "reference_mae": 0
+      },
+      "models": {
+        "rgb_control": {
+          "mae": 0.019276421517133713,
+          "identity_mae": 0.01721210591495037,
+          "temporal_residual_mae": 0.006554093987991412,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.021041663363575935,
+              "identity_mae": 0.018356649205088615
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.008929763920605183,
+              "identity_mae": 0.00805046409368515
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.007149477489292622,
+              "identity_mae": 0.013998961076140404
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.017026443034410477,
+              "identity_mae": 0.01854843460023403
+            }
+          },
+          "reference_mae": 0.0085701709613204
+        },
+        "scene_compact": {
+          "mae": 0.0185693372040987,
+          "identity_mae": 0.01721210591495037,
+          "temporal_residual_mae": 0.006748569197952747,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.02013203874230385,
+              "identity_mae": 0.018356649205088615
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.01000476535409689,
+              "identity_mae": 0.00805046409368515
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.0065345061011612415,
+              "identity_mae": 0.013998961076140404
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.016128581017255783,
+              "identity_mae": 0.01854843460023403
+            }
+          },
+          "reference_mae": 0.007904212921857834
+        },
+        "scene_context": {
+          "mae": 0.018803616985678673,
+          "identity_mae": 0.01721210591495037,
+          "temporal_residual_mae": 0.006792825957139333,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.02044442854821682,
+              "identity_mae": 0.018356649205088615
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.009816783480346203,
+              "identity_mae": 0.00805046409368515
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.006687411107122898,
+              "identity_mae": 0.013998961076140404
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.015525966882705688,
+              "identity_mae": 0.01854843460023403
+            }
+          },
+          "reference_mae": 0.0082379300147295
+        },
+        "scene_teacher": {
+          "mae": 0.018702927976846695,
+          "identity_mae": 0.01721210591495037,
+          "temporal_residual_mae": 0.006684598823388417,
+          "materials": {
+            "stone": {
+              "pixels": 72408,
+              "mae": 0.02043757028877735,
+              "identity_mae": 0.018356649205088615
+            },
+            "wood": {
+              "pixels": 8316,
+              "mae": 0.00892404280602932,
+              "identity_mae": 0.00805046409368515
+            },
+            "metal": {
+              "pixels": 3024,
+              "mae": 0.007290862035006285,
+              "identity_mae": 0.013998961076140404
+            },
+            "cloth": {
+              "pixels": 2268,
+              "mae": 0.014394881203770638,
+              "identity_mae": 0.01854843460023403
+            }
+          },
+          "reference_mae": 0.009261634200811386
+        }
+      },
+      "reuse": {
+        "mae": 0.018524402752518654,
+        "identity_mae": 0.01721210591495037,
+        "temporal_residual_mae": 0.006757873576134443,
+        "materials": {
+          "stone": {
+            "pixels": 72408,
+            "mae": 0.020092152059078217,
+            "identity_mae": 0.018356649205088615
+          },
+          "wood": {
+            "pixels": 8316,
+            "mae": 0.009835132397711277,
+            "identity_mae": 0.00805046409368515
+          },
+          "metal": {
+            "pixels": 3024,
+            "mae": 0.006657682359218597,
+            "identity_mae": 0.013998961076140404
+          },
+          "cloth": {
+            "pixels": 2268,
+            "mae": 0.016155477613210678,
+            "identity_mae": 0.01854843460023403
+          }
+        },
+        "reference_mae": 0.007581776008009911,
+        "calls": 2,
+        "frames": 4,
+        "reuse_fraction": [
+          0,
+          0.9625186011904762,
+          0,
+          0.9623790922619048
+        ],
+        "mae_increase": -0.00004493445158004761,
+        "temporal_increase": 0.000009304378181695938
+      }
+    }
+  },
+  "runtime_approved": false,
+  "timing_claim": false
+}
