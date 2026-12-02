@@ -1,0 +1,17 @@
+# DLSS 5 reference comparison protocol (planned, not executed)
+Goal: maximize reproducible visual improvement per millisecond on the Steam Deck, not parameter count. Continue the existing scene-input and runtime foundation first.
+## Reference provenance
+Official NVIDIA SDK/driver on supported RTX hardware is the primary reference if access and permitted evaluation are available. An independently licensed community AMD implementation is a secondary reference, not an official port. Pin source commit, binary/model hash, settings, driver, hardware, precision, working resolution and exact frame input. Use legitimately obtained software and data; check terms before collecting outputs for training, never redistribute proprietary weights. No reference outputs collected or used yet.
+Public references:
+- https://research.nvidia.com/labs/adlr/DLSS5/ (2026-09-01; current color, motion, temporal state, artistic controls)
+- https://www.nvidia.com/en-us/geforce/news/where-winds-meet-dlss-5-3d-guided-neural-rendering-out-now/ (October model approximately 118M parameters)
+- https://github.com/shakhbazian/OptiScaler-RDNA2NR (community HIP/RDNA2 implementation; not verified on Deck)
+- https://github.com/Skynizz/optiscaler-dlss5/blob/main/docs/comparison.md (community measurement precedent; independent evidence needed)
+## Controlled inputs
+Freeze lawful, original synthetic sequences, matching color encoding, pre-exposure, motion convention, jitter, resolution, reset, frame order and history warmup. Keep native renderer, reference and our model aligned; capture before HUD when possible. Include materials (skin/cloth/metal/stone/wood), high contrast, reflections, low light, slow/fast camera motion, occlusion, transparent objects and stable geometry. Hold scene families out of fitting and evaluation. Official reference may require a supported game/engine integration instead of arbitrary still images.
+## Measurement
+Compare identity, conventional high-quality render, official output and community output (separate provenance), our baseline and each candidate. Keep reference similarity separate from photometric correctness and artistic intent; reference is not ground truth. Report masked linear-light/luminance error, perceptual distance where valid, temporal reprojection residual on verified visibility, edge/identity preservation and observer review. Preserve UI and original geometry. Measure actual end-to-end correction GPU median/P95, total game frametime and peak owned memory; do not infer Deck timing from desktop or WARP.
+## Ablations
+Controlled paired variation of motion (zero/sign/scale), history reset/length, exposure, material contrast, illumination and input resolution. Reset and replay the identical sequence for each experiment. Compare our full model vs no-history, no-depth, RGB-only, reduced feature widths, lower precision and cheaper resolution. A black-box input/output comparison cannot uniquely identify hidden layers or operation-level costs. Use implementation-specific profiling only with accessible, permitted source and supported hardware. Start with most visible changes, select a Pareto frontier by validation, then blind test.
+## Gate
+No training on reference output until permission and exact aligned captures are confirmed. If unavailable, use black-box permitted comparison and independently authored high-quality render targets. No automatic release. Do not mix unofficial port quality with official reference claims.
