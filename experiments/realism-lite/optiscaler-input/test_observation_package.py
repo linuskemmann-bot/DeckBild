@@ -2,7 +2,8 @@
 Real passive DLL, simulated original support files and installer provisioning.
 No game launch, no device/runtime approval.
 """
-import sys,unittest,shutil,configparser
+import sys,unittest,shutil,configparser,json,os
+from test_game_observation import A,B,L,S
 from pathlib import Path
 from unittest.mock import patch
 
@@ -52,11 +53,40 @@ class Observation(TransitionTests):
         conf=self.target/'OptiScaler.ini';conf.write_text(conf.read_text().replace('LogLevel=2','LogLevel=4'))
         with self.assertRaisesRegex(ValueError,'extern geändert'):self.plugin._apply(self.appid,'fsr3','off',a['launch'])
         self.assertEqual(self.read_log()['LogLevel'],'4')
+    def test_export(self):
+        orig=self.apply('fsr3','off',self.original)
+        with self.assertRaises(ValueError):self.plugin._observation_export(self.appid)
+        log=self.target/'DeckBildFSRObservation.log'
+        log.write_text(A+'\n')
+        a=self.activate('fsr3',orig)
+        with self.assertRaises(ValueError):self.plugin._observation_export(self.appid)
+        log.write_text('/home/private/path\n'+'\n'.join((A,B,L,S))+'\n')
+        report=self.plugin._observation_export(self.appid)
+        self.assertEqual(len(report['samples']['actual_fsr_before_dispatch']),1)
+        self.assertNotIn('/home',json.dumps(report))
+        self.assertFalse(report['execution'])
+        self.assertFalse(report['runtime_approved'])
+        with self.assertRaises(ValueError):self.plugin._observation_export('42')
+        off=self.apply('fsr3','off',a['launch'])
+        with self.assertRaises(ValueError):self.plugin._observation_export(self.appid)
+        # Session log deliberately survives reset; it is not an owned patched file.
+        before=log.read_bytes()
+        state=self.plugin._reset(self.appid,off)
+        self.plugin._finish(self.appid,state['restore_to'])
+        self.assertEqual(log.read_bytes(),before)
+        self.assertEqual({p.name for p in self.target.iterdir()},{'game.exe','libxess.dll','DeckBildFSRObservation.log'})
+    def test_hardlink_activation(self):
+        orig=self.apply('fsr3','off',self.original)
+        other=self.target/'original.log';other.write_bytes(b'preserve')
+        os.link(other,self.target/'DeckBildFSRObservation.log')
+        with self.assertRaisesRegex(ValueError,'unsicheres Logziel'):
+            self.plugin._apply(self.appid,'fsr3','off',orig,None,ID)
+        self.assertEqual(other.read_bytes(),b'preserve')
     def test_duplicate(self):
         sample=INI+b'\n[Log]\nLogToFile=false\nLogLevel=1\nLogLevel=2\nSingleFile=false\nLogFileName=original.log\n'
         with self.assertRaises(ValueError):main.observation_log(sample,enable=True)
 
 if __name__=='__main__':
-    suite=unittest.TestSuite(Observation(n) for n in ('test_roundtrip','test_reject','test_external_change','test_duplicate'))
+    suite=unittest.TestSuite(Observation(n) for n in ('test_roundtrip','test_reject','test_external_change','test_duplicate','test_export','test_hardlink_activation'))
     result=unittest.TextTestRunner(verbosity=2).run(suite)
     sys.exit(not result.wasSuccessful())
