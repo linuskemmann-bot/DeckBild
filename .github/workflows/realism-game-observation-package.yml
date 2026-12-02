@@ -58,15 +58,15 @@ jobs:
           old='else:check(on["launch"].count("DECKBILD_REALISM_PREVIEW_SDR=1")==1,"launch contract")'
           assert s.count(old)==1
           s=s.replace(old,'''else:
-                  check(on["launch"].count("DECKBILD_REALISM_INSPECT=1")==1,"passive launch contract")
-                  check(all(k not in on["launch"] for k in ("DECKBILD_REALISM_PREVIEW_SDR=", "DECKBILD_REALISM_AUTO_MODEL=", "DECKBILD_REALISM_GPU_TIMING=", "DECKBILD_REALISM_NATIVE_STAGE=")),"active flag leaked")
-                  import configparser
-                  ini=configparser.ConfigParser(interpolation=None,strict=False)
-                  ini.read_string((target/"OptiScaler.ini").read_text(encoding="utf-8-sig"))
-                  hits=[sect for sect in ini.sections() if ini.has_option(sect,"LogToFile")]
-                  check(len(hits)==1,"missing logging section")
-                  sect=hits[0]
-                  check(ini.getboolean(sect,"LogToFile") and ini.getint(sect,"LogLevel")==2 and ini.get(sect,"LogFileName")=="DeckBildFSRObservation.log","dedicated session log not configured")
+                      check(on["launch"].count("DECKBILD_REALISM_INSPECT=1")==1,"passive launch contract")
+                      check(all(k not in on["launch"] for k in ("DECKBILD_REALISM_PREVIEW_SDR=", "DECKBILD_REALISM_AUTO_MODEL=", "DECKBILD_REALISM_GPU_TIMING=", "DECKBILD_REALISM_NATIVE_STAGE=")),"active flag leaked")
+                      import configparser
+                      ini=configparser.ConfigParser(interpolation=None,strict=False)
+                      ini.read_string((target/"OptiScaler.ini").read_text(encoding="utf-8-sig"))
+                      hits=[sect for sect in ini.sections() if ini.has_option(sect,"LogToFile")]
+                      check(len(hits)==1,"missing logging section")
+                      sect=hits[0]
+                      check(ini.getboolean(sect,"LogToFile") and ini.getint(sect,"LogLevel")==2 and ini.get(sect,"LogFileName")=="DeckBildFSRObservation.log","dedicated session log not configured")
           ''')
           anchor='        normal=await h.apply("292030","fsr3","off",original)'
           assert s.count(anchor)==1
