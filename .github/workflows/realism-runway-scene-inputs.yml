@@ -1,0 +1,39 @@
+name: Runway canonical perspective and fractional scene inputs
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-runway-scene-inputs.yml'
+      - 'experiments/realism-lite/teacher/scene_inputs.py'
+      - 'experiments/realism-lite/teacher/test_scene_inputs.py'
+      - 'experiments/realism-lite/teacher/verify_scene_inputs.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15584124962/zip" > dataset.zip
+          echo '6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e  dataset.zip' | sha256sum -c
+          python -m zipfile -e dataset.zip dataset
+      - run: |
+          python -m pip install numpy==1.26.4
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m unittest -v test_scene_inputs test_runway_factory test_sequence_dataset test_prepare_tensors
+          python verify_scene_inputs.py dataset
