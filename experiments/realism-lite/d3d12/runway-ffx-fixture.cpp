@@ -109,6 +109,7 @@ int main(int argc,char** argv){try{
  req(provider->select(t.d.Get()),"FSR 3.1.6 not available");
  ctx=provider->create(t.d.Get(),W,H);
 #endif
+ Res historyColor,historyDepth;UINT historyFrame=UINT_MAX;
  for(UINT frame=0;frame<frames;frame++){
  const auto in=frames==1?inputBase:inputBase+"-"+std::to_string(frame);
  const auto out=frames==1?outputBase:outputBase+"-"+std::to_string(frame);
@@ -121,10 +122,12 @@ int main(int argc,char** argv){try{
  auto color=t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-color.f32",pixels*4),4);
  auto depth=t.tex(W,H,DXGI_FORMAT_R32_FLOAT,read(in+"-depth.f32",pixels),1);
  auto motion=t.tex(W,H,DXGI_FORMAT_R32G32_FLOAT,read(in+"-motion.f32",pixels*2),2);
- auto oldColor=t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-old-color.f32",pixels*4),4);
- auto oldDepth=t.tex(W,H,DXGI_FORMAT_R32_FLOAT,read(in+"-old-depth.f32",pixels),1);
+ const bool gpuHistory=frames>1&&frame>0;
+ if(gpuHistory)req(historyColor&&historyDepth&&historyFrame+1==frame&&t.fence->GetCompletedValue()>=2*frame,"history not retired");
+ Res oldColor=gpuHistory?historyColor:t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-old-color.f32",pixels*4),4);
+ Res oldDepth=gpuHistory?historyDepth:t.tex(W,H,DXGI_FORMAT_R32_FLOAT,read(in+"-old-depth.f32",pixels),1);
  auto make=[&](Res c,Res d){ffxDispatchDescUpscale v{};v.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;v.commandList=t.original.Get();v.renderSize={W,H};v.upscaleSize={W,H};v.color=ffxApiGetResourceDX12(c.Get());v.depth=ffxApiGetResourceDX12(d.Get());v.motionVectors=ffxApiGetResourceDX12(motion.Get());v.preExposure=1;v.cameraNear=.1f;v.cameraFar=100.f;v.viewSpaceToMetersFactor=1;v.motionVectorScale={2.f,2.f};return v;};
- auto current=make(color,depth),previous=make(oldColor,oldDepth);current.preExposure=2;previous.preExposure=.5f;current.reset=reset;
+ auto current=make(color,depth),previous=make(oldColor,oldDepth);current.preExposure=2;previous.preExposure=gpuHistory?2.f:.5f;current.reset=reset;
  Evidence ev{true,true,true,true,true,true,true,true,true,true};Parameters params{};const UINT flags=FFX_UPSCALE_ENABLE_DEPTH_INVERTED;
  auto accept=[&](const ffxDispatchDescUpscale& c,const ffxDispatchDescUpscale& p,const Evidence& e,UINT f,Parameters& v){return Prepare(t.d.Get(),c,p,t.l.Get(),e,f,flags,true,-2,2,.25f,-.5f,v);};
  req(accept(current,previous,ev,flags,params),"valid FFX descriptor denied");
@@ -299,7 +302,10 @@ int main(int argc,char** argv){try{
    req(lease.Retire()&&!lease.Pending()&&!lease.Retire(),"consumer retirement failed");
    t.save(queuedRead,out+"-queued-upscale.f32");
 #ifdef DECKBILD_FSR_DIRECT
-   if(direct){req(!pr&&!rr&&!br&&!linearResult&&!lr&&!lb&&!li&&!tr&&!to&&!ti&&!ts,"diagnostic allocation in direct route");t.debugCheck();std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";if(frames>1)std::cout<<"sequence_frame="<<frame<<" reset="<<reset<<" consumer_fence="<<t.signal<<"\n";
+   if(direct){req(!pr&&!rr&&!br&&!linearResult&&!lr&&!lb&&!li&&!tr&&!to&&!ti&&!ts,"diagnostic allocation in direct route");t.debugCheck();std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";if(frames>1){
+       historyColor=color;historyDepth=depth;historyFrame=frame;
+       std::cout<<"sequence_frame="<<frame<<" reset="<<reset<<" consumer_fence="<<t.signal<<" gpu_history="<<gpuHistory<<" history_reuploads="<<(gpuHistory?0:2)<<"\n";
+     }
      continue;}
 #endif
    std::cout<<"queued_handoff=1 producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" no_intermediate_cpu_wait=1 early_denials=14\n";
