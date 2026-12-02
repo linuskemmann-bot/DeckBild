@@ -5,6 +5,7 @@
 #pragma once
 #include <windows.h>
 #include <d3d12.h>
+#include <ffx_upscale.h>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -35,6 +36,48 @@ inline bool Enabled() noexcept {
     return GetEnvironmentVariableA("SteamAppId",app,32)==6&&
         app[0]=='2'&&app[1]=='9'&&app[2]=='2'&&app[3]=='0'&&app[4]=='3'&&app[5]=='0'&&
         GetEnvironmentVariableA("DECKBILD_REALISM_INSPECT",opt,8)==1&&opt[0]=='1';
+}
+// Independent throttling for the before-evaluation route. Descriptors are
+// declarations, not actual GPU state/ownership or temporal-history evidence.
+inline std::atomic<unsigned long long> routeLast{0};
+template<class Dispatch,class Log>
+void InspectRouteBefore(const Dispatch& d,bool displayMotion,bool jitterMotion,Log log) noexcept {
+    if(!Enabled())return;
+    const auto now=GetTickCount64();auto old=routeLast.load(std::memory_order_relaxed);
+    if(now-old<5000||!routeLast.compare_exchange_strong(old,now,std::memory_order_relaxed))return;
+    const unsigned w=d.renderSize.width,h=d.renderSize.height;
+    const auto color=Describe(static_cast<ID3D12Resource*>(d.color.resource));
+    const auto depth=Describe(static_cast<ID3D12Resource*>(d.depth.resource));
+    const auto motion=Describe(static_cast<ID3D12Resource*>(d.motionVectors.resource));
+    const auto output=Describe(static_cast<ID3D12Resource*>(d.output.resource));
+    auto exact=[&](const Texture& t,unsigned f){
+        return t.present&&t.texture2d&&t.shaderReadable&&t.width==w&&t.height==h&&
+               t.mips==1&&t.arraySize==1&&t.samples==1&&t.format==f;
+    };
+    const bool distinct=d.color.resource&&d.depth.resource&&d.motionVectors.resource&&d.output.resource&&
+        d.color.resource!=d.depth.resource&&d.color.resource!=d.motionVectors.resource&&
+        d.depth.resource!=d.motionVectors.resource&&d.output.resource!=d.color.resource&&
+        d.output.resource!=d.depth.resource&&d.output.resource!=d.motionVectors.resource;
+    const bool validExtent=w>=4&&h>=4&&w<=1280&&h<=800;
+    const bool expOK=std::isfinite(d.preExposure)&&d.preExposure>=1.f/1024&&d.preExposure<=1024;
+    const bool mvOK=std::isfinite(d.motionVectorScale.x)&&std::isfinite(d.motionVectorScale.y)&&
+        d.motionVectorScale.x!=0&&d.motionVectorScale.y!=0;
+    const bool plain=d.header.pNext==nullptr;
+    const bool declaredRead=d.color.state==FFX_API_RESOURCE_STATE_COMPUTE_READ&&
+        d.depth.state==FFX_API_RESOURCE_STATE_COMPUTE_READ&&d.motionVectors.state==FFX_API_RESOURCE_STATE_COMPUTE_READ;
+    const bool shapeCandidate=validExtent&&exact(color,DXGI_FORMAT_R32G32B32A32_FLOAT)&&
+        exact(depth,DXGI_FORMAT_R32_FLOAT)&&exact(motion,DXGI_FORMAT_R32G32_FLOAT)&&
+        !displayMotion&&expOK&&mvOK&&distinct&&plain&&declaredRead&&d.commandList;
+    char text[1024]={};
+    int n=snprintf(text,sizeof(text),
+      "stage=before_evaluate render=%ux%u target=%ux%u output=%ux%u color_fmt=%u depth_fmt=%u motion_fmt=%u output_fmt=%u extent_ok=%u color_exact=%u depth_exact=%u motion_exact=%u states_declared_read=%u distinct_ptrs=%u no_extension_chain=%u mv_display=%u mv_jittered=%u exposure_valid=%u motion_scale_nonzero=%u reset=%u shape_candidate=%u actual_states_verified=0 ownership_verified=0 history_verified=0 pre_ui_verified=0 execution=0",
+      w,h,d.upscaleSize.width,d.upscaleSize.height,output.width,output.height,
+      color.format,depth.format,motion.format,output.format,unsigned(validExtent),
+      unsigned(exact(color,DXGI_FORMAT_R32G32B32A32_FLOAT)),unsigned(exact(depth,DXGI_FORMAT_R32_FLOAT)),
+      unsigned(exact(motion,DXGI_FORMAT_R32G32_FLOAT)),unsigned(declaredRead),unsigned(distinct),
+      unsigned(plain),unsigned(displayMotion),unsigned(jitterMotion),unsigned(expOK),unsigned(mvOK),
+      unsigned(d.reset!=0),unsigned(shapeCandidate));
+    if(n>0&&n<static_cast<int>(sizeof(text)))try{log(text);}catch(...){}
 }
 template<class Dispatch,class Log>
 void Inspect(const Dispatch& d,bool hdrFlag,bool reverseDepth,bool displayMotion,bool jitterMotion,Log log) noexcept {
