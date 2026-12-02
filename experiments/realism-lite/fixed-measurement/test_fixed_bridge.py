@@ -1,0 +1,74 @@
+"""Actual packaged DeckBild transaction through the new local fixed-session bridge."""
+import sys,unittest,asyncio,json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+# Reuse the exact successful disposable packaged profile fixture, including real DLL.
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"optiscaler-input"))
+from test_observation_package import Observation,main,A,B,L,S
+from measurement_bridge import SessionBridge
+D="DeckBild Realism context: stage=fsr_context_details feature_frame=12 provider=3.1.6 context_flags=8 dispatch_flags=0 camera_finite=1 camera=100,0.1,1,1 color_shape=1,1,1,3 depth_shape=1,1,1,3 motion_shape=1,1,1,3 output_shape=1,1,1,3 output_scaling=0 custom_exposure=0 sharpening=0 overlay_possible=0 execution=0"
+RUN="a"*32
+class FixedBridgeTests(Observation):
+    def setUp(self):
+        super().setUp()
+        self.running=False;self.settings=self.home/"DeckBild";self.settings.mkdir()
+        self.bridge=SessionBridge(self.plugin,self.settings,SimpleNamespace(processes=lambda app:[1] if self.running else []))
+    def call(self,op,**kw):return self.bridge.invoke(dict(schema=1,run=RUN,op=op,**kw))
+    def test_exact_transaction(self):
+        with self.assertRaises(ValueError):self.call("prepare",before=self.original,consent=False)
+        self.assertFalse(self.profile.exists())
+        self.running=True
+        with self.assertRaises(ValueError):self.call("prepare",before=self.original,consent=True)
+        self.running=False
+        p=self.call("prepare",before=self.original,consent=True)
+        launch=p["launch"];self.assertIn("DECKBILD_REALISM_INSPECT=1",launch)
+        self.assertEqual(self.plugin._read(self.appid)["phase"],"apply")
+        self.assertEqual(self.call("prepare",before=self.original,consent=True)["launch"],launch)
+        with self.assertRaises(ValueError):self.call("confirm",options="wrong")
+        self.call("confirm",options=launch)
+        self.assertEqual(self.plugin._read(self.appid)["phase"],"done")
+        log=self.target/"DeckBildFSRObservation.log";log.write_text(A+"\n")
+        self.call("arm",options=launch)
+        with self.assertRaises(ValueError):self.call("collect")
+        self.running=True;self.assertTrue(self.call("probe")["running"])
+        self.running=False;self.assertFalse(self.call("probe")["running"])
+        with self.assertRaises(ValueError):self.call("collect")
+        log.write_text("\n".join((A,B,L,S,D))+"\n")
+        report=self.call("collect")["report"]
+        self.assertTrue(report["full_sample_coverage"])
+        self.assertFalse(report["execution"])
+        self.assertEqual(report,self.call("collect")["report"])
+        self.call("release")
+        self.assertFalse(self.bridge.active())
+        self.assertTrue(self.plugin._read(self.appid)["fixed_measurement_managed"])
+        with patch.object(self.plugin,"_observation_box") as box,patch.object(self.plugin,"_observation_export",side_effect=AssertionError("duplicate")):
+            box.return_value.pending.return_value=[];box.return_value.send_one.return_value="idle"
+            with patch.object(self.plugin,"_observation_sync_status",return_value={}),patch.object(main.runtime,"processes",return_value=[]):
+                self.assertEqual(self.plugin._observation_submit(self.appid,True)["upload_state"],"idle")
+        reset=self.plugin._reset(self.appid,launch);self.plugin._finish(self.appid,reset["restore_to"])
+        self.assertFalse(self.profile.exists())
+        self.assertEqual((self.target/"libxess.dll").read_bytes(),b"original runtime")
+    def test_local_socket(self):
+        async def exercise():
+            self.plugin.lock=asyncio.Lock()
+            await self.bridge.start()
+            try:
+                self.assertEqual(self.bridge.path.stat().st_mode&0o777,0o600)
+                reader,writer=await asyncio.open_unix_connection(str(self.bridge.path))
+                writer.write(json.dumps(dict(schema=1,run=RUN,op="prepare",before=self.original,consent=False)).encode()+b"\n")
+                await writer.drain();r=json.loads(await reader.readline());writer.close();await writer.wait_closed()
+                self.assertEqual(r,{"ok":False,"error":"invalid_consent"})
+                self.assertFalse(self.profile.exists())
+            finally:await self.bridge.stop()
+            self.assertFalse(self.bridge.path.exists())
+        asyncio.run(exercise())
+    def test_unsafe_socket(self):
+        self.bridge.path.symlink_to(self.home/"outside")
+        async def exercise():
+            with self.assertRaises(ValueError):await self.bridge.start()
+        asyncio.run(exercise())
+        self.assertTrue(self.bridge.path.is_symlink())
+if __name__=="__main__":
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_local_socket","test_unsafe_socket")))
+    sys.exit(not result.wasSuccessful())
