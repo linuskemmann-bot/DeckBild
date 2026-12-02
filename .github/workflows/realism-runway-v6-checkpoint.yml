@@ -1,0 +1,75 @@
+name: Runway v6 durable quality-ladder and linear-output archive
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-runway-v6-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/runway-v6
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/runway-v6/$1.zip"; echo "$3  /tmp/runway-v6/$1.zip" | sha256sum -c; }
+          fetch render-train 15588212459 f4ab8ff5df4d2026800b78ce899955d666c8ef63cfc967c0e8be7a3687db7d0f
+          fetch render-validation 15588630351 2991a98798c6294808e3ec965ca70f91a69f61b751c0ece7977ce2f7f8771f6f
+          fetch render-test 15587153011 b7b129ca0554b073f2c670acc70271b86f0114b2e488ff233705dd1c85220288
+          fetch models 15586899178 9885b31b87a0a37bafdb318a0e666b1dfbcd1ed300fcd236fe64433f9d355775
+          fetch linear 15586594854 342d365f86bea57f4547a69ebf001e7a7868b7061fcedf93f83b8971e8151890
+          fetch diagnostic 15588032158 97ac22b1de3fe4e4dba0a9decccf2f5f4581912a6cdaf0fa59ba58b780b56657
+          PYTHONPATH=experiments/realism-lite/teacher python - <<'PY'
+          import json,pathlib,zipfile,numpy as np
+          from sequence_dataset import sha
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-runway-v6')
+          for path in sorted(pathlib.Path('/tmp/runway-v6').glob('*.zip')):
+              folder=p/path.stem;folder.mkdir()
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  for info in z.infolist():
+                      if info.is_dir():continue
+                      rel=pathlib.PurePosixPath(info.filename)
+                      assert not rel.is_absolute() and '..' not in rel.parts and '\\' not in info.filename and info.file_size<32*1024*1024
+                      dst=folder.joinpath(*rel.parts);assert not dst.exists()
+                      dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(z.read(info))
+          families=[]
+          for split,count in [('train',3),('validation',2),('test',2)]:
+              paths=list((p/('render-'+split)).rglob('manifest.json'));assert len(paths)==count
+              group=set()
+              for q in paths:
+                  m=json.loads(q.read_text());assert m['split']==split and m['schema']==2 and m['license']=='CC0-1.0'
+                  group.add(m['asset_id'].rsplit('-',1)[0])
+                  for n in ('low','medium','target'):
+                      a=m['files'][n];assert sha(q.parent/a['file'])==a['sha256']
+              assert not any(group&g for g in families);families.append(group)
+          f=json.loads((p/'models'/'frozen.json').read_text());b=json.loads((p/'models'/'blind.json').read_text())
+          assert f['selected'] is None and not b['independent_gate_pass']
+          for n in ('uniform','adaptive','adaptive_zero'):
+              q=p/'models'/(n+'.npz');assert sha(q)==f['models'][n]['sha256']
+              with np.load(q,allow_pickle=False) as z:assert sum(z[k].size for k in z.files)==1107 and all(np.isfinite(z[k]).all() for k in z.files)
+          r=json.loads((p/'linear'/'report.json').read_text());assert not r['runtime_approved'] and len(r['cases'])==2 and all(x['scene_linear']['off_exact'] and x['scene_linear_pooled_exact'] for x in r['cases'])
+          d=json.loads((p/'diagnostic'/'report.json').read_text());assert d['target_informed'] and not d['deployable'] and len(d['rows'])==10
+          files={str(f.relative_to(p)):sha(f) for f in sorted(p.rglob('*')) if f.is_file()}
+          (p/'SHA256SUMS.json').write_text(json.dumps(files,indent=2,sort_keys=True)+'\n')
+          print('runway_v6_verified_files',len(files),'scenes',7,'models',3)
+          PY
+          branch=checkpoint/realism-runway-v6-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then echo 'Checkpoint exists; refusing overwrite'; exit 1; fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-runway-v6
+          git commit -m "Archive 21 quality-ladder renders, three frozen models and scene-linear evidence"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD

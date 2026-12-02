@@ -1,0 +1,69 @@
+{
+  "run": 46849128313,
+  "artifact": 15586594854,
+  "artifact_sha256": "342d365f86bea57f4547a69ebf001e7a7868b7061fcedf93f83b8971e8151890",
+  "runtime_approved": false,
+  "backend": "D3D12 WARP",
+  "model_sha256": "3399d4ee021b5b92f944be1c53bfca0ec3bf06de57748cd5f8e74a3573250369",
+  "cases": [
+    {
+      "scene_linear": {
+        "max_error": 4.76837158203125e-7,
+        "changed_eligible": 220,
+        "protected_exact": 548,
+        "off_exact": true,
+        "invalid_exposure_exact": true,
+        "alpha_exact": true,
+        "bounded_delta": true
+      },
+      "scene_linear_pooled_exact": true,
+      "pooled_feature_max_error": 1.7881393432617188e-7,
+      "pooled_output_vs_original_max_error": 0,
+      "packed_bytes_original": 43008,
+      "packed_bytes_pooled": 17664,
+      "case": "fractional",
+      "shape": [
+        24,
+        32
+      ],
+      "feature_max_error": 2.384185791015625e-7,
+      "cnn_max_error": 2.980232238769531e-7,
+      "history_valid": 665,
+      "mask_exact": true,
+      "off_exact_proxy": true
+    },
+    {
+      "scene_linear": {
+        "max_error": 4.76837158203125e-7,
+        "changed_eligible": 207,
+        "protected_exact": 506,
+        "off_exact": true,
+        "invalid_exposure_exact": true,
+        "alpha_exact": true,
+        "bounded_delta": true
+      },
+      "scene_linear_pooled_exact": true,
+      "pooled_feature_max_error": 1.7881393432617188e-7,
+      "pooled_output_vs_original_max_error": 0,
+      "packed_bytes_original": 39928,
+      "packed_bytes_pooled": 15816,
+      "case": "reset",
+      "shape": [
+        23,
+        31
+      ],
+      "feature_max_error": 2.384185791015625e-7,
+      "cnn_max_error": 2.980232238769531e-7,
+      "history_valid": 0,
+      "mask_exact": true,
+      "off_exact_proxy": true
+    }
+  ],
+  "live_game_route": false,
+  "logical_800p_bytes": {
+    "original_pack": 57344000,
+    "pooled_pack": 23552000,
+    "original_pack_scratch_output": 118784000,
+    "pooled_pack_scratch_output": 84992000
+  }
+}
