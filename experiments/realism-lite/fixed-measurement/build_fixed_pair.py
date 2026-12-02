@@ -131,7 +131,7 @@ def build(deck,lab_base,lab_source,out):
         changes={prefix+"main.py":(lab_source/"main.py").read_bytes(),
                  prefix+"dist/index.js":lab_ui(z.read(prefix+"dist/index.js").decode(),lab_source).encode()}
         for name in ("plugin.json","package.json"):changes[prefix+name]=manifest(z.read(prefix+name),"0.4.29","0.4.31")
-    added={prefix+n:(lab_source/n).read_bytes() for n in ("fixed_measurement.py","fixed_report.py","observation_sync.py","game_observation.py")}
+    added={prefix+n:(lab_source/n).read_bytes() for n in ("fixed_measurement.py","fixed_report.py","observation_sync.py","game_observation.py","native_route.py")}
     pack(lab_base,out/"DeckBild-Lab-0.4.31.zip","DeckBild Lab",changes,added)
     (out/"SHA256SUMS").write_text("".join(sha(p.read_bytes())+"  "+p.name+"\n" for p in sorted(out.glob("*.zip"))))
     print("Fixed protocol pair built; not device-qualified or released")
