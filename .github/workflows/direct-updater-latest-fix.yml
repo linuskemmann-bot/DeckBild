@@ -14,23 +14,28 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: nukeador/deckyup
-          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
-          path: upstream
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Apply exact prior case fix and scoped latest-release discovery
+      - name: Fetch exact previously qualified 0.2.6 fix and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46415680583" | jq -e '.conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15375949673/zip" >/tmp/base.zip
+          echo '7e6e2f858c2b554e4ae2aaf1317291874973f8552470251b96b18c526d707971  /tmp/base.zip' | sha256sum -c
+          mkdir base upstream
+          unzip -q /tmp/base.zip -d base
+          (cd base && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import tarfile
+          with tarfile.open('base/Direct-Updater-Fix-source.tar.gz') as t:
+              t.extractall('upstream', filter='data')
+          PY
+      - name: Apply exact locally tested change and execute regressions
         run: |
           set -euo pipefail
           P=experiments/realism-lite/updater-fix
-          python3 "$P/patch_updater.py" upstream
+          test "$(git hash-object "$P/patch_latest_fallback.py")" = 2cbfc0f5f87bc8de76f189f22293d6cf1277a335
+          test "$(git hash-object "$P/test_latest_fallback.py")" = a3bf186bd326ff6d2091a39b1628a85d188a1913
           python3 "$P/patch_latest_fallback.py" upstream
           cp "$P/test_latest_fallback.py" upstream/
           cd upstream
@@ -52,21 +57,32 @@ jobs:
                   assert matches and not ambiguous
                   print("LIVE_LATEST_COMPATIBLE",repo,version,matches[0][2]["name"],flush=True)
           PY
-      - name: Build and verify unofficial replacement ZIP
-        working-directory: upstream
+      - name: Preserve exact tested UI and overlay only three changed files
         run: |
-          npm install --global pnpm@9.15.9
-          pnpm install --frozen-lockfile
-          pnpm test
-          pnpm typecheck
-          bash scripts/build-local.sh
-          mkdir -p ../output
-          cp dist-release/Decky-Direct-Updater.zip ../output/Decky-Direct-Updater-Fix.zip
-          git diff > ../output/upstream.patch
-          cp test_latest_fallback.py ../output/
-          git ls-files -z | tar --null -T - -czf ../output/Direct-Updater-Fix-source.tar.gz
-          cd ../output
-          sha256sum Decky-Direct-Updater-Fix.zip Direct-Updater-Fix-source.tar.gz upstream.patch test_latest_fallback.py > SHA256SUMS
+          set -euo pipefail
+          mkdir output
+          python3 - <<'PY'
+          import zipfile,pathlib,copy,json,hashlib
+          prefix='decky-direct-updater/'
+          src=pathlib.Path('upstream')
+          changes={prefix+n:(src/n).read_bytes() for n in ('package.json','plugin.json','direct_updater/github_releases.py')}
+          with zipfile.ZipFile('base/Decky-Direct-Updater-Fix.zip') as old, zipfile.ZipFile('output/Decky-Direct-Updater-Fix.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9) as new:
+              assert set(changes)<=set(old.namelist())
+              for i in old.infolist():
+                  new.writestr(copy.copy(i),changes[i.filename] if i.filename in changes else old.read(i))
+          with zipfile.ZipFile('base/Decky-Direct-Updater-Fix.zip') as old,zipfile.ZipFile('output/Decky-Direct-Updater-Fix.zip') as new:
+              assert new.testzip() is None
+              assert {n for n in old.namelist() if old.read(n)!=new.read(n)}==set(changes)
+              assert all(i.external_attr==new.getinfo(i.filename).external_attr for i in old.infolist())
+              new.extractall('candidate')
+          PY
+          python3 upstream/scripts/validate-package.py output/Decky-Direct-Updater-Fix.zip
+          node --check candidate/decky-direct-updater/dist/index.js
+          cp experiments/realism-lite/updater-fix/patch_latest_fallback.py output/
+          cp experiments/realism-lite/updater-fix/test_latest_fallback.py output/
+          cp base/upstream.patch output/prior-case-fix.patch
+          (cd upstream && tar --exclude=__pycache__ --exclude='*.pyc' -czf ../output/Direct-Updater-Fix-source.tar.gz .)
+          (cd output && sha256sum Decky-Direct-Updater-Fix.zip Direct-Updater-Fix-source.tar.gz prior-case-fix.patch patch_latest_fallback.py test_latest_fallback.py > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: Direct-Updater-Latest-Fix
