@@ -1,0 +1,58 @@
+// Common shader-model 5.1 port of the same reference CNN weight ABI.
+StructuredBuffer<float> x:register(t0);
+StructuredBuffer<float> k:register(t1);
+RWStructuredBuffer<float> a:register(u0);
+RWStructuredBuffer<float> outRgb:register(u1);
+cbuffer Settings:register(b0){uint mode,W,H,Ch,N,F,src,aux,dst,woff,enabled,reserved;};
+[numthreads(128,1,1)]
+void main(uint3 id:SV_DispatchThreadID){
+ uint i=id.x;
+ uint lw=W/F,lh=H/F,lp=lw*lh,full=W*H;
+ if(mode==4){
+   if(i>=full*3)return;
+   uint pixel=i/3,c=i%3,px=pixel%W,py=pixel/W;
+   float orig=x[full*Ch+i];
+   if(enabled!=1){outRgb[i]=orig;return;}
+   float2 uv=(float2(px,py)+.5)*float2(lw,lh)/float2(W,H)-.5;
+   int2 b=int2(floor(uv)),lim=int2(lw,lh)-1;float2 f=frac(uv);
+   float v=0;
+   for(int y=0;y<2;y++)for(int x0=0;x0<2;x0++){
+      int2 q=clamp(b+int2(x0,y),int2(0),lim);
+      v+=a[src+(uint(q.y)*lw+uint(q.x))*3+c]*(x0==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
+   }
+   outRgb[i]=clamp(orig+v,0.,1.);return;
+ }
+ uint width=mode==3?3:N;
+ if(i>=lp*width)return;
+ uint pixel=i/width,c=i%width,px=pixel%lw,py=pixel/lw;
+ float v=0;
+ if(mode==0){
+   v=k[woff+N*Ch+c];
+   for(uint j=0;j<Ch;j++){
+     float z=0;
+     for(uint dy=0;dy<F;dy++)for(uint dx=0;dx<F;dx++)
+       z+=x[((py*F+dy)*W+px*F+dx)*Ch+j];
+     v+=(z/float(F*F))*k[woff+c*Ch+j];
+   }
+   a[dst+i]=max(v,0.);return;
+ }
+ if(mode==1){
+   v=k[woff+N*9+c];
+   for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+     int xx=int(px)+dx,yy=int(py)+dy;
+     if(xx>=0&&yy>=0&&xx<int(lw)&&yy<int(lh))
+       v+=a[src+(uint(yy)*lw+uint(xx))*N+c]*k[woff+c*9+uint((dy+1)*3+dx+1)];
+   }
+   a[dst+i]=max(v,0.);return;
+ }
+ if(mode==2){
+   v=k[woff+N*N+c];
+   for(uint j=0;j<N;j++)v+=a[aux+pixel*N+j]*k[woff+c*N+j];
+   a[dst+i]=a[src+i]+v;return;
+ }
+ if(mode==3){
+   v=k[woff+3*N+c];
+   for(uint j=0;j<N;j++)v+=a[src+pixel*N+j]*k[woff+c*N+j];
+   a[dst+i]=.1*tanh(v);return;
+ }
+}
