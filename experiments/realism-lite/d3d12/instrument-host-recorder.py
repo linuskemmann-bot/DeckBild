@@ -43,12 +43,31 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     // Test harness, not a real game: the owner explicitly supplies all evidence
     // and is responsible for the original list, command allocator and FSR context.
     Evidence own=ev;own.dedicatedList=false;own.history=false;
+    // The test owner sets its actual consumer bindings BEFORE the injected
+    // recorder/FSR; afterwards only the sealed snapshot may restore them.
+    UINT dims[]={W*2,H*2};
+    t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);
+    D3D12_ROOT_SIGNATURE_DESC emptyDesc{};ComPtr<ID3DBlob> emptyBlob,emptyError;
+    check(D3D12SerializeRootSignature(&emptyDesc,D3D_ROOT_SIGNATURE_VERSION_1,&emptyBlob,&emptyError));
+    ComPtr<ID3D12RootSignature> graphicsRoot;
+    check(t.d->CreateRootSignature(0,emptyBlob->GetBufferPointer(),emptyBlob->GetBufferSize(),IID_PPV_ARGS(&graphicsRoot)));
+    t.l->SetGraphicsRootSignature(graphicsRoot.Get());
+    HostRestore restored,unsealed;
+    const UINT64 generation=frame+1;
+    HostRestore::Param layout[]={{HostRestore::Kind::Table,0},{HostRestore::Kind::Table,0},{HostRestore::Kind::Constants,2}};
+    ID3D12DescriptorHeap* heaps[]={t.heap.Get()};
+    req(restored.Begin(t.d.Get(),t.l.Get(),generation)&&restored.Pipeline(generation,consumer.ps.Get())&&restored.Heaps(generation,1,heaps),"host snapshot setup");
+    req(restored.Signature(generation,true,consumer.root.Get(),layout,3)&&restored.Signature(generation,false,graphicsRoot.Get(),nullptr,0),"host snapshot signature");
+    req(restored.Address(generation,true,0,HostRestore::Kind::Table,t.gpu(19).ptr)&&restored.Address(generation,true,1,HostRestore::Kind::Table,t.gpu(20).ptr),"host snapshot tables");
+    req(restored.Constants(generation,true,2,0,1,dims)&&!restored.Seal(generation,true)&&restored.Constants(generation,true,2,1,1,dims+1)&&restored.Seal(generation,true),"host snapshot constants");
+    std::vector<ComPtr<IUnknown>> hostDeps;
+    for(auto* r:{target.Get(),dst.Get(),rb.Get()}){ComPtr<IUnknown> ref=r;hostDeps.push_back(ref);}
     ffxDispatchDescUpscale next=current;
     auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,UINT64 gen,UINT64 native,bool restore){
-        return recorder.TryRecordHistoryLate(input,t.l.Get(),gen,native,e,flags,-2,2,.25f,-.5f,restore,true,false,directOn,next);
+        return recorder.TryRecordHistoryLateRestorable(input,t.l.Get(),gen,native,e,flags,-2,2,.25f,-.5f,restore?restored:unsealed,hostDeps,true,false,directOn,next);
     };
     req(!attempt(current,own,frame+1,frame,false),"unproven restore admitted");
-    req(!recorder.TryRecordHistoryLate(current,t.l.Get(),frame+1,frame,own,flags,-2,2,.25f,-.5f,true,false,false,directOn,next),"unproven copy states admitted");
+    req(!recorder.TryRecordHistoryLateRestorable(current,t.l.Get(),frame+1,frame,own,flags,-2,2,.25f,-.5f,restored,hostDeps,false,false,directOn,next),"unproven copy states admitted");
     if(!frame){auto noReset=current;noReset.reset=false;req(!attempt(noReset,own,1,0,true),"historyless first frame admitted");}
     if(frame&&!reset)req(!attempt(current,own,frame+2,frame+1,true),"history gap admitted");
     auto missing=own;missing.ownership=false;
@@ -67,7 +86,7 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     std::cout<<"direct_fsr_dispatch_rc="<<rc<<"\\n";
     req(rc==FFX_API_RETURN_OK,"host fixture FSR dispatch failed");
     t.transition(target,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    UINT dims[]={W*2,H*2};t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W*2+7)/8,(H*2+7)/8,1);
+    req(restored.Replay(t.l.Get(),generation),"host restore after actual FSR denied");t.l->Dispatch((W*2+7)/8,(H*2+7)/8,1);
     t.transition(dst,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rb.Get(),dst.Get());
     HRESULT hr=t.l->Close();check(hr);req(recorder.LateClosed(t.l.Get(),frame+1,hr),"late close denied");
     ID3D12CommandList* batch[]={t.l.Get()};t.q->ExecuteCommandLists(1,batch);
@@ -77,6 +96,7 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     check(t.al->Reset());hr=t.l->Reset(t.al.Get(),nullptr);check(hr);
     req(recorder.LateReset(t.l.Get(),frame+1,hr),"late reset denied");
     req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire()&&recorder.HistoryReady(frame),"host recorder retirement failed");
+    std::cout<<"host_restore_frame="<<frame<<" sealed_before_record=1 replay_after_fsr=1 consumer_dispatch=1\\n";
     std::cout<<"late_owner_frame="<<frame<<" actual_queue=1 reset_gated=1 retired=1\\n";
     t.save(rb,out+"-queued-upscale.f32");t.debugCheck();
     std::cout<<"owned_history_frame="<<frame<<" private_copy=1 recycled_engine_inputs=1 retired=1 reset="<<reset<<"\\n";
