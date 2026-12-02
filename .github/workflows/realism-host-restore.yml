@@ -1,0 +1,37 @@
+name: Realism actual GPU root-state restore
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/realism-host-restore.yml','experiments/realism-lite/d3d12/runway-host-restore.h','experiments/realism-lite/d3d12/host-restore-test.cpp','experiments/realism-lite/d3d12/runway-root-constants.h']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: realism-host-restore
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - name: Real WARP compute and graphics binding restoration
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include experiments\realism-lite\d3d12\host-restore-test.cpp /Fe:host-restore-test.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          host-restore-test.exe
+          if errorlevel 1 exit /b 1
