@@ -1,0 +1,13 @@
+{
+  "candidate": "w32_f2",
+  "model_sha256": "d6d2bc8b5ca8a28f0eafbee9501eb86655b8bef7c4de6f39240377ba0466d0d9",
+  "promote": false,
+  "reasons": [
+    "gpu_parity",
+    "physical_game_budget",
+    "scene_route"
+  ],
+  "automatic_release": false,
+  "budget_ms": 2.0,
+  "reserve_mib": 2048
+}
