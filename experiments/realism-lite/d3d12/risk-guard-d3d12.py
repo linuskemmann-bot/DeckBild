@@ -54,7 +54,7 @@ def check_linear(prefix,raw,src,dst):
     limit=.5*np.maximum(raw[...,:3]/2,.02)+2e-6
     assert np.all(np.abs(v[mask,:3]-raw[mask,:3])<=limit[mask])
     return v,{'max_error':error,'changed_eligible':int(mask.sum()),'protected_exact':int((~mask).sum()),'off_exact':True,'invalid_exposure_exact':True,'alpha_exact':True,'bounded_delta':True}
-def run(weights,exe,out,model_name,dilation,expected_sha,compact=False):
+def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=False):
     out.mkdir(parents=True,exist_ok=False)
     assert sha(weights)==expected_sha
     with np.load(weights,allow_pickle=False) as z:k={n:z[n] for n in z.files}
@@ -75,7 +75,7 @@ def run(weights,exe,out,model_name,dilation,expected_sha,compact=False):
         for n,v in [('color',rgba),('old-color',np.concatenate([old*.5,np.ones((h,w,1),'f4')],-1)),('depth',d),('old-depth',pd),('motion',m)]:v.astype('<f4').tofile(str(f0)+'-'+n+'.f32')
         zz,g=decode_depth(d,p);pp,pg=decode_depth(pd,p);mv,mg=normalize_motion(m,(-2,2),(.25,-.5))
         rgb=proxy(c);prev=proxy(old);f,history=features(rgb,zz,g,mv,mg,prev,pp,pg,reset=reset)
-        subprocess.run([str(exe.resolve()),str(f0.resolve()),str(wf.resolve()),str(f1.resolve()),str(w),str(h),str(int(reset)),'pooled',str(dilation[0]),str(dilation[1]),'guard-compact' if compact else 'guard'],check=True,timeout=90)
+        subprocess.run([str(exe.resolve()),str(f0.resolve()),str(wf.resolve()),str(f1.resolve()),str(w),str(h),str(int(reset)),'pooled',str(dilation[0]),str(dilation[1]),'guard-compact-texture' if texture else 'guard-compact' if compact else 'guard'],check=True,timeout=90)
         pack=np.fromfile(str(f1)+'-pack.f32','<f4');lh,lw=h//2,w//2;gpu=pack[:lh*lw*11].reshape(lh,lw,11);source=pack[lh*lw*11:lh*lw*11+w*h*3].reshape(h,w,3);valid=pack[-w*h:].reshape(h,w)
         assert np.array_equal(valid,f[...,10])
         expected=f[:lh*2,:lw*2].reshape(lh,2,lw,2,11).mean((1,3))
@@ -86,8 +86,15 @@ def run(weights,exe,out,model_name,dilation,expected_sha,compact=False):
         protected=(valid==0)|(source.max(-1)>=.98)|(source.max(-1)<=.005)
         assert np.array_equal(actual[protected],source[protected])
         _,lininfo=check_linear(f1,rgba,source,actual)
+        if texture:
+            assert compact
+            for a,b in [('texture','linear'),('texture-off','linear-off'),('texture-invalid','linear-invalid')]:
+                assert Path(str(f1)+'-'+a+'.f32').read_bytes()==Path(str(f1)+'-'+b+'.f32').read_bytes(),(case,a)
+            original=np.fromfile(str(f1)+'-original.f32','<f4').reshape(rgba.shape)
+            assert np.array_equal(original,rgba)
+            lininfo.update({'typed_texture_readback_exact':True,'source_unchanged':True,'texture_off_exact':True,'texture_invalid_exposure_exact':True})
         results.append({'scene_linear':lininfo,'case':case,'shape':[h,w],'feature_max_error':err,'cnn_max_error':e,'history_valid':int(history.sum()),'mask_exact':True,'off_exact_proxy':True,'guard_protected_exact':True,'guard_protected_count':int(protected.sum())})
-    report={'runtime_approved':False,'backend':'D3D12 WARP','compact_scratch':compact,'model':model_name,'dilation':dilation,'model_sha256':sha(weights),'cases':results,'live_game_route':False,'logical_800p_bytes':{'original_pack':1280*800*14*4,'pooled_pack':(640*400*11+1280*800*3)*4,'original_pack_scratch_output':1280*800*17*4+640*400*16*3*4,'pooled_pack_scratch_output':(640*400*11+1280*800*6+640*400*16*3)*4,'guard_validity_plane':1280*800*4,'guarded_pooled_pack':(640*400*11+1280*800*4)*4,'guarded_pooled_pack_scratch_proxy_linear_output':(640*400*11+1280*800*11+640*400*16*(2 if compact else 3))*4}}
+    report={'runtime_approved':False,'backend':'D3D12 WARP','compact_scratch':compact,'texture_handoff':texture,'model':model_name,'dilation':dilation,'model_sha256':sha(weights),'cases':results,'live_game_route':False,'logical_800p_bytes':{'original_pack':1280*800*14*4,'pooled_pack':(640*400*11+1280*800*3)*4,'original_pack_scratch_output':1280*800*17*4+640*400*16*3*4,'pooled_pack_scratch_output':(640*400*11+1280*800*6+640*400*16*3)*4,'guard_validity_plane':1280*800*4,'guarded_pooled_pack':(640*400*11+1280*800*4)*4,'guarded_pooled_pack_scratch_proxy_linear_output':(640*400*11+1280*800*11+640*400*16*(2 if compact else 3))*4}}
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n');print('risk_guard_d3d12_json='+json.dumps(report))
 if __name__=='__main__':
     a=argparse.ArgumentParser()
