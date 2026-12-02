@@ -40,20 +40,24 @@ class FixedBridgeTests(Observation):
         self.assertTrue(report["full_sample_coverage"])
         self.assertFalse(report["execution"])
         self.assertEqual(report,self.call("collect")["report"])
-        self.call("release")
-        self.assertFalse(self.bridge.active())
-        self.assertTrue(self.plugin._read(self.appid)["fixed_measurement_managed"])
+        self.assertEqual(self.call("release")["phase"],"restore_pending")
+        self.assertTrue(self.bridge.active())
         with patch.object(self.plugin,"_observation_box") as box,patch.object(self.plugin,"_observation_export",side_effect=AssertionError("duplicate")):
             box.return_value.pending.return_value=[];box.return_value.send_one.return_value="idle"
             with patch.object(self.plugin,"_observation_sync_status",return_value={}),patch.object(main.runtime,"processes",return_value=[]):
                 self.assertEqual(self.plugin._observation_submit(self.appid,True)["upload_state"],"idle")
-        reset=self.plugin._reset(self.appid,launch);self.plugin._finish(self.appid,reset["restore_to"])
+        self.running=True
+        with self.assertRaisesRegex(ValueError,"game_running"):self.call("restore_plan",options=launch)
+        self.running=False
+        with self.assertRaisesRegex(ValueError,"profile_changed"):self.call("restore_plan",options="external edit")
+        self.assertEqual(self.call("restore_plan",options=launch)["launch"],self.original)
+        self.assertEqual(self.call("restore_plan",options=self.original)["launch"],self.original)
+        self.call("restore_confirm",options=self.original)
+        self.assertFalse(self.bridge.active())
         self.assertFalse(self.profile.exists())
         self.assertEqual((self.target/"libxess.dll").read_bytes(),b"original runtime")
     def test_attach_snapshot_excludes_old_frames(self):
-        p=self.call("prepare",before=self.original,consent=True)
-        self.call("confirm",options=p["launch"])
-        self.call("release")
+        p=self.activate("fsr3",self.original)
         log=self.target/"DeckBildFSRObservation.log"
         log.write_text(A.replace("feature_frame=12","feature_frame=1")+"\n")
         self.running=True
@@ -66,6 +70,29 @@ class FixedBridgeTests(Observation):
         self.assertEqual(rows[0]["feature_frame"],12)
         self.call("release")
         self.assertTrue(self.running)
+    def test_restore_regular_profile(self):
+        old_launch=self.apply("fsr3","off",self.original)
+        old=self.plugin._read(self.appid)
+        old_log=self.read_log()
+        p=self.call("prepare",before=old_launch,consent=True)
+        self.call("confirm",options=p["launch"])
+        self.assertEqual(self.call("release")["phase"],"restore_pending")
+        result=self.call("restore_plan",options=p["launch"])
+        self.assertEqual(result["launch"],old_launch)
+        self.call("restore_confirm",options=old_launch)
+        now=self.plugin._read(self.appid)
+        for k in ("scale","fg","opti_version","opti_proxy","launch","original","target"):
+            self.assertEqual(now.get(k),old.get(k),k)
+        self.assertEqual(self.read_log(),old_log)
+        self.assertFalse(self.bridge.active())
+    def test_borrow_existing_observer(self):
+        p=self.activate("fsr3",self.original)
+        before=self.plugin._read(self.appid)
+        self.call("prepare",before=p["launch"],consent=True)
+        self.call("confirm",options=p["launch"])
+        self.assertEqual(self.call("release")["phase"],"released")
+        self.assertEqual(self.plugin._read(self.appid),before)
+        self.assertFalse(self.bridge.active())
     def test_local_socket(self):
         async def exercise():
             self.plugin.lock=asyncio.Lock()
@@ -87,5 +114,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_attach_snapshot_excludes_old_frames","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())
