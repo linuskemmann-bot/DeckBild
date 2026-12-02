@@ -43,7 +43,8 @@ void main(uint3 id:SV_DispatchThreadID){
  if(mode==1){
    v=k[woff+N*9+c];
    for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
-     int xx=int(px)+dx,yy=int(py)+dy;
+     int dilation=int(max(1u,aux));
+     int xx=int(px)+dx*dilation,yy=int(py)+dy*dilation;
      if(xx>=0&&yy>=0&&xx<int(lw)&&yy<int(lh))
        v+=a[src+(uint(yy)*lw+uint(xx))*N+c]*k[woff+c*9+uint((dy+1)*3+dx+1)];
    }

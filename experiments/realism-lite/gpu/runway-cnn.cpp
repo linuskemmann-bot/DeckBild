@@ -3,10 +3,12 @@
 #include "dispatch-test.cpp"
 #undef main
 int main(int argc,char** argv){try{
- if(argc!=11)throw std::runtime_error("usage: scene-cnn shader input weights output W H channels width blocks factor");
+ if(argc!=11&&argc!=13)throw std::runtime_error("usage: scene-cnn shader input weights output W H channels width blocks factor [dilation1 dilation2]");
  const std::string shader=argv[1],out=argv[4];
  uint32_t W=std::stoul(argv[5]),H=std::stoul(argv[6]),Ch=std::stoul(argv[7]),N=std::stoul(argv[8]),B=std::stoul(argv[9]),F=std::stoul(argv[10]);
  if(W<4||H<4||W>1280||H>800||(Ch!=3&&Ch!=11)||(N!=16&&N!=32)||B<1||B>3||(F!=2&&F!=4))throw std::runtime_error("unsupported shape");
+ uint32_t d1=argc==13?std::stoul(argv[11]):1,d2=argc==13?std::stoul(argv[12]):1;
+ if((argc==13&&B!=2)||d1<1||d1>8||d2<1||d2>8)throw std::runtime_error("unsupported dilation");
  uint32_t full=W*H,lp=(W/F)*(H/F),size=lp*N;
  uint32_t count=N*Ch+N+B*(N*9+N+N*N+N)+3*N+3;
  uint64_t bytes=4ull*(uint64_t(full)*(Ch+6)+count+3ull*size);
@@ -29,7 +31,7 @@ int main(int argc,char** argv){try{
    if(on){
      dispatch(0,0,0,active,off,1,size);sync();off+=N*Ch+N;
      for(uint32_t b=0;b<B;b++){
-       dispatch(1,active,0,depth,off,1,size);sync();off+=N*9+N;
+       dispatch(1,active,b==0?d1:d2,depth,off,1,size);sync();off+=N*9+N;
        dispatch(2,active,depth,other,off,1,size);sync();off+=N*N+N;std::swap(active,other);
      }
      dispatch(3,active,0,depth,off,1,lp*3);sync();off+=3*N+3;
