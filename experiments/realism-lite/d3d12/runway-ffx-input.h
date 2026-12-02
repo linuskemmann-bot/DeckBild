@@ -47,11 +47,11 @@ inline bool Frustum(float n,float f,bool reverse,bool infinite,float& a,float& b
 }
 inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& previous,
  ID3D12GraphicsCommandList* owned,const Evidence& e,UINT flags,UINT previousFlags,bool linear,
- float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false){
+ float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false){
  if(!device||!owned||!Device(device,owned)||owned->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||
- !e.preUI||!e.native||!e.encoding||!e.projection||!e.motion||!e.states||!e.ownership||!e.dedicatedList||!e.externalFGOff||
+ !e.preUI||!e.native||!e.encoding||!e.projection||!e.motion||!e.states||!e.ownership||(!sameHostList&&!e.dedicatedList)||!e.externalFGOff||
  (!current.reset&&!e.history)||current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||previous.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
- current.header.pNext||previous.header.pNext||!current.commandList||current.commandList==owned)return false;
+ current.header.pNext||previous.header.pNext||!current.commandList||(sameHostList?current.commandList!=owned:current.commandList==owned))return false;
  // Render-resolution motion only. Reject display-size and unresolved jitter conventions.
  if((flags|previousFlags)&FFX_UPSCALE_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS)return false;
  const UINT w=current.renderSize.width,h=current.renderSize.height;
