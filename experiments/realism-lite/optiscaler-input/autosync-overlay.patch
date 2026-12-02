@@ -1,0 +1,150 @@
+--- a/DeckBild/dist/index.js
++++ b/DeckBild/dist/index.js
+@@ -19,6 +19,7 @@
+     "telemetry_apply",
+     "realism_apply",
+     "observation_export",
++    "observation_send",
+     "reset",
+     "finish",
+     "self_update",
+@@ -1248,13 +1249,11 @@
+             "component",
+           ),
+           id === "292030" && String(profile.opti_version || "").startsWith("realism-") && profile.phase === "done" &&
+-            button("FSR-Komplettbericht kopieren", () => action("Lese FSR-Spielbericht …", async () => {
+-              const result = await rpc.observation_export(id);
+-              const value = JSON.stringify(result);
+-              try { await navigator.clipboard.writeText(value); }
+-              catch { throw Error("Zwischenablage nicht verfügbar. Bericht bleibt lokal; erneut versuchen."); }
+-              setMessage(result.full_sample_coverage ? "FSR-Komplettbericht kopiert · fünf Messbereiche." : "FSR-Bericht kopiert · fehlende oder gekürzte Messbereiche sind gekennzeichnet.");
++            button("FSR-Bericht senden / erneut versuchen", () => action("Übertrage FSR-Bericht …", async () => {
++              const result = await rpc.observation_send(id);
++              setMessage(result.upload_state === "uploaded" ? "FSR-Bericht privat übertragen · bestätigt." : result.upload_state === "waiting_connection" ? "Bericht lokal gesichert · warte auf Lab-Verbindung." : result.upload_state === "idle" ? "Kein neuer Bericht in der Warteschlange." : "Bericht lokal gesichert · Übertragung wird wiederholt.");
+             }), !!busy || !gameStopped, "primary", "component"),
++          id === "292030" && profile.observation_sync && note("Private FSR-Übertragung · " + profile.observation_sync.pending + " ausstehend · " + profile.observation_sync.uploaded + " bestätigt" + (profile.observation_sync.connected ? "" : " · Lab-Verbindung fehlt"), "info"),
+           id !== "292030"
+             ? note("Experimentell · zunächst The Witcher 3.", "info")
+             : String(profile.opti_version || "").startsWith("realism-")
+@@ -1263,7 +1262,7 @@
+                 ? note("Für FSR-Diagnose FSR 3.1 oder FSR 4 wählen.", "info")
+                 : fg !== "off"
+                   ? note("Für FSR-Diagnose Frame Generation ausschalten.", "info")
+-                  : note("Nur Witcher 3 DX12 · FSR 3.1/4 · interne und externe FG aus. Beobachtet die FSR-Anbindung, verändert keine Renderbilder. Lokales Diagnoselog; kein Upload.", "info"),
++                  : note("Nur Witcher 3 DX12 · FSR 3.1/4 · interne und externe FG aus. Beobachtet die FSR-Anbindung, verändert keine Renderbilder. Automatischer privater FSR-Bericht nach Spielende über die bestehende Lab-Verbindung; keine Rohlogs oder Bilder.", "info"),
+         ),
+       ),
+     id &&
+--- a/DeckBild/main.py
++++ b/DeckBild/main.py
+@@ -212,6 +212,67 @@
+ class Plugin:
+     async def _main(self):
+         self.lock = asyncio.Lock()
++        self.observation_worker = asyncio.create_task(self._observation_loop())
++
++    async def _unload(self):
++        task = getattr(self, "observation_worker", None)
++        if task:
++            task.cancel()
++            try:
++                await task
++            except asyncio.CancelledError:
++                pass
++
++    def _observation_box(self):
++        from observation_sync import ObservationOutbox
++        return ObservationOutbox(decky.DECKY_PLUGIN_SETTINGS_DIR)
++
++    def _observation_sync_status(self):
++        box = self._observation_box()
++        try:
++            pending = len(box.pending())
++            sent = len(list(box.path.glob("*.sent")))
++            return {"pending": pending, "uploaded": sent, "connected": bool(box.sync.config())}
++        except (OSError, ValueError):
++            return {"pending": 0, "uploaded": 0, "connected": False}
++
++    def _observation_submit(self, appid, automatic=False):
++        if appid != "292030":
++            raise ValueError("Nur Witcher-FSR-Diagnose unterstützt.")
++        box = self._observation_box()
++        key = None
++        try:
++            # Existing strict profile, stopped-game, fresh log and identity gates.
++            report = self._observation_export(appid)
++            key = box.enqueue(report)
++        except (OSError, ValueError):
++            if not automatic and not box.pending():
++                raise ValueError("Noch kein frischer FSR-Bericht. Diagnose aktivieren, spielen und vollständig beenden.")
++        if runtime.processes(appid):
++            return {"upload_state": "pending", **self._observation_sync_status()}
++        try:
++            status = box.send_one(None if automatic else key)
++        except Exception:
++            # Never include paths, credentials, server error bodies or raw logs.
++            status = "retry"
++        return {"upload_state": status, **self._observation_sync_status()}
++
++    async def _observation_loop(self):
++        # Only the explicitly enabled passive Witcher profile can create a report.
++        # Completed reports survive restart; Lab remains responsible for authorization.
++        while True:
++            await asyncio.sleep(20)
++            try:
++                await self._run(self._observation_submit, "292030", True)
++            except Exception:
++                pass
++
++    async def observation_send(self, appid):
++        try:
++            return await self._run(self._observation_submit, appid)
++        except (ValueError, OSError):
++            return {"error": "FSR-Bericht fehlt oder konnte nicht sicher gespeichert werden. Spiel vollständig schließen und Diagnose erneut prüfen."}
++
+ 
+     async def _run(self, fn, *args):
+         await self.lock.acquire()
+@@ -286,8 +347,14 @@
+             atomic(path, json.dumps(current).encode())
+         return current
+ 
++    def _status_with_observation(self, appid):
++        result = self._read(appid)
++        if appid == "292030" and result.get("observation_log_before") is not None:
++            result["observation_sync"] = self._observation_sync_status()
++        return result
++
+     async def status(self, appid):
+-        return await self._run(self._read, appid)
++        return await self._run(self._status_with_observation, appid)
+ 
+     @update_errors
+     async def versions(self):
+--- a/DeckBild/package.json
++++ b/DeckBild/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "deckbild",
+-  "version": "0.3.75",
++  "version": "0.3.76",
+   "type": "module",
+   "description": "DeckBild f\u00fcr Decky Loader",
+   "releaseRepository": "linuskemmann-bot/DeckBild",
+--- a/DeckBild/realism/README.txt
++++ b/DeckBild/realism/README.txt
+@@ -1 +1 @@
+-Passive FSR session observation only; no neural rendering or new visual effect. Witcher 3 DX12, FSR 3.1/4, internal/external FG off, explicit opt-in. One session, collect backend descriptors, context/texture shape, host bindings, submission and lifecycle observations. Bounded allowlisted local report; no image capture or network upload. Export after full game exit, before disabling profile. Original profile transaction and normal Apply/reset remain available. Not a game-qualified or updater release.
++Passive FSR session observation only; no neural rendering or new visual effect. Witcher 3 DX12, FSR 3.1/4, internal/external FG off, explicit opt-in. One session, collect backend descriptors, context/texture shape, host bindings, submission and lifecycle observations. Bounded allowlisted local report; no image capture; automatic private allowlisted report upload after exit through existing Lab authorization. Export after full game exit, before disabling profile. Original profile transaction and normal Apply/reset remain available. Not a game-qualified or updater release.
+--- a/DeckBild/realism/candidate.json
++++ b/DeckBild/realism/candidate.json
+@@ -12,5 +12,7 @@
+   "installation_approved": false,
+   "app_id": "292030",
+   "requires_external_fg_off": true,
+-  "report_schema": "deckbild-game-observation-v2"
++  "report_schema": "deckbild-game-observation-v2",
++  "report_transport": "existing-private-lab-authorization",
++  "auto_report_after_exit": true
+ }
+\ No newline at end of file
