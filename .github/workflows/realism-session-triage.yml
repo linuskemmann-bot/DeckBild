@@ -1,0 +1,22 @@
+name: Realism offline session triage
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths:
+      - '.github/workflows/realism-session-triage.yml'
+      - 'experiments/realism-lite/optiscaler-input/session_triage.py'
+      - 'experiments/realism-lite/optiscaler-input/session_observation.py'
+      - 'experiments/realism-lite/optiscaler-input/test_session_triage.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_session_triage
+        working-directory: experiments/realism-lite/optiscaler-input
