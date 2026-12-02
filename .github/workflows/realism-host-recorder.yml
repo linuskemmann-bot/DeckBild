@@ -1,0 +1,97 @@
+name: Realism owner-bound neural recorder
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/realism-host-recorder.yml','experiments/realism-lite/d3d12/runway-host-recorder.h','experiments/realism-lite/d3d12/runway-ffx-input.h','experiments/realism-lite/d3d12/instrument-host-recorder.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: e747601ccb412636145d52094c07d41384dd84c8
+          path: lab-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore exact hardware-qualified 0.4.28 and baseline frames
+        shell: pwsh
+        run: |
+          curl.exe --fail --location --retry 4 -o base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.28/DeckBild-Lab-0.4.28.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash base.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a27cd4086cff8c758e92c91e47aa488d5f8754dd065853b85c78b5cfcb0a916b') { throw 'base hash mismatch' }
+          Expand-Archive base.zip -DestinationPath baseline
+          python lab-source/fsr_windows_smoke.py 'baseline/DeckBild Lab/fsr-preflight.exe' 'baseline/DeckBild Lab/fsr-benchmark' ffx-sdk/Kits/FidelityFX/signedbin original
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item 'baseline/DeckBild Lab/fsr-benchmark' candidate -Recurse
+          New-Item -ItemType Directory -Path build
+          $d='experiments/realism-lite/d3d12'
+          # Source fixture on the main branch has advanced; obtain exact baseline
+          # from the pinned commit, keeping the new recorder and admission headers.
+          git fetch --no-tags --depth=1 origin 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git show "6065518d46ddf91fc18b90dfc6baddd883a0bc55:$d/runway-ffx-fixture.cpp" | Set-Content -Encoding utf8 "$d/baseline-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python lab-source/fsr_patch_fixture.py "$d/baseline-fixture.cpp" "$d/precompiled-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-host-recorder.py" "$d/precompiled-fixture.cpp" "$d/host-fixture.cpp" candidate/data/weights.f32 "$d/deckbild-qualified-weights.h"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build precompiled host recorder
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT lab-source\fsr_compile_shaders.cpp /Fe:build\compile-shaders.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd candidate
+          ..\build\compile-shaders.exe
+          if errorlevel 1 exit /b 1
+          popd
+          copy /y candidate\deckbild-precompiled.h experiments\realism-lite\d3d12\deckbild-precompiled.h
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include experiments\realism-lite\d3d12\host-fixture.cpp /Fe:build\direct-fsr.exe /link d3d12.lib dxgi.lib
+          if errorlevel 1 exit /b 1
+          dumpbin /imports build\direct-fsr.exe > build\imports.txt
+          findstr /i "d3dcompiler D3DCompile" build\imports.txt
+          if not errorlevel 1 exit /b 1
+          exit /b 0
+      - name: Actual FSR and host-owned submission equivalence
+        shell: pwsh
+        run: |
+          Copy-Item build/direct-fsr.exe candidate/direct-fsr.exe -Force
+          $m=Get-Content candidate/manifest.json -Raw | ConvertFrom-Json
+          $m.files.'direct-fsr.exe'=(Get-FileHash candidate/direct-fsr.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText((Join-Path (Get-Location) 'candidate/manifest.json'),($m | ConvertTo-Json -Depth 10 -Compress),[Text.UTF8Encoding]::new($false))
+          python lab-source/fsr_windows_smoke.py 'baseline/DeckBild Lab/fsr-preflight.exe' candidate ffx-sdk/Kits/FidelityFX/signedbin host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; modes={'bypass':'bypass','same-on':'queued-upscale','same-off':'queued-upscale','on':'queued-upscale'}; names=[f'{m}-{i}-{s}.f32' for m,s in modes.items() for i in range(6)]; assert all((Path('original')/n).read_bytes()==(Path('host')/n).read_bytes() for n in names); print('PASS: host recorder and unchanged controls 24/24 original frames bit exact')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; rows=[f'host_recorder_frame={i} reserved_before_record=1 denied_without_commands=1 owner_submits=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 owner recording and fence retirement receipts')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: owner-recorder-review-evidence
+          path: |
+            host/*.txt
+            build/imports.txt
+          if-no-files-found: warn
