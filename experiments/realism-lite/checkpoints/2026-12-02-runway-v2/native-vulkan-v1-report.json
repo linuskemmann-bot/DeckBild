@@ -1,0 +1,78 @@
+{
+  "runtime_approved": false,
+  "software_vulkan_only": true,
+  "models": {
+    "rgb_control": {
+      "model_sha256": "9a9ca3c5025641ece4a6338f6e32fd9c5b6f04e3a989dc19c137edba98e04e6b",
+      "flat_weights_sha256": "59ad379f9be968c7ecd1d20d82a526cf9d421e6b19927d0af638d0b903b1dc78",
+      "cases": [
+        {
+          "shape": [
+            96,
+            160,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        },
+        {
+          "shape": [
+            65,
+            101,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        }
+      ]
+    },
+    "scene_compact": {
+      "model_sha256": "fbb509036f9924869301e92b891f0d74634c909ac9579c2e338a5ae052875b04",
+      "flat_weights_sha256": "9e87208d1f069c3953ae44f4540b709081fdba059febfef0f187e7f2978f0d7f",
+      "cases": [
+        {
+          "shape": [
+            96,
+            160,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        },
+        {
+          "shape": [
+            65,
+            101,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        }
+      ]
+    },
+    "scene_context": {
+      "model_sha256": "4869d65e87856b85e2818d5045dd8d1bb5bc8dc0ab3b0b11703262e6c5e1db1a",
+      "flat_weights_sha256": "354f64f90b7b3bad13b639a36e885a55a6ae282a76015f4e2b9a2d2624315ef4",
+      "cases": [
+        {
+          "shape": [
+            96,
+            160,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        },
+        {
+          "shape": [
+            65,
+            101,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        }
+      ]
+    }
+  }
+}

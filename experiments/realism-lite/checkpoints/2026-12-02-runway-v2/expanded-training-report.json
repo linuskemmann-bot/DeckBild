@@ -1,0 +1,270 @@
+{
+  "frozen": {
+    "schema": 2,
+    "dataset_sha256": "230cc840d7618859835f12e72e48454fc6a0a742ce419c6e67f71277d154f9e2",
+    "device": "cpu",
+    "steps": 180,
+    "seed": 19110,
+    "runtime_approved": false,
+    "channels": [
+      "rgb.r",
+      "rgb.g",
+      "rgb.b",
+      "depth.log",
+      "motion.x",
+      "motion.y",
+      "previous.r",
+      "previous.g",
+      "previous.b",
+      "history.valid",
+      "geometry.valid"
+    ],
+    "models": {
+      "rgb_control": {
+        "spec": [
+          3,
+          16,
+          2,
+          2
+        ],
+        "parameters": 979,
+        "mac_800p": 229376000,
+        "sha256": "ee9e0c72d1277f0991b49f904d79b66d16b886387c8e7d7c3bd3b14e5bd02801",
+        "validation": [
+          {
+            "mae": 0.02915205992758274,
+            "temporal_error": 0.008429531939327717,
+            "identity_mae": 0.030186891555786133,
+            "identity_temporal_error": 0.008560914546251297
+          },
+          {
+            "mae": 0.026777854189276695,
+            "temporal_error": 0.007284300401806831,
+            "identity_mae": 0.028816064819693565,
+            "identity_temporal_error": 0.007412622217088938
+          }
+        ],
+        "score": 0.0333668258972466
+      },
+      "scene_compact": {
+        "spec": [
+          11,
+          16,
+          2,
+          2
+        ],
+        "parameters": 1107,
+        "mac_800p": 262144000,
+        "sha256": "3399d4ee021b5b92f944be1c53bfca0ec3bf06de57748cd5f8e74a3573250369",
+        "validation": [
+          {
+            "mae": 0.02838732674717903,
+            "temporal_error": 0.008596924133598804,
+            "identity_mae": 0.030186891555786133,
+            "identity_temporal_error": 0.008560914546251297
+          },
+          {
+            "mae": 0.026570778340101242,
+            "temporal_error": 0.007432130631059408,
+            "identity_mae": 0.028816064819693565,
+            "identity_temporal_error": 0.007412622217088938
+          }
+        ],
+        "score": 0.032685788813978434
+      },
+      "scene_context": {
+        "spec": [
+          11,
+          32,
+          3,
+          4
+        ],
+        "parameters": 4611,
+        "mac_800p": 280576000,
+        "sha256": "f16c11612887cef8d69f38cfaf9181c0ab53ba97013039bf878f97282ae89e04",
+        "validation": [
+          {
+            "mae": 0.02922886051237583,
+            "temporal_error": 0.008764317259192467,
+            "identity_mae": 0.030186891555786133,
+            "identity_temporal_error": 0.008560914546251297
+          },
+          {
+            "mae": 0.026729470118880272,
+            "temporal_error": 0.007546546403318644,
+            "identity_mae": 0.028816064819693565,
+            "identity_temporal_error": 0.007412622217088938
+          }
+        ],
+        "score": 0.033611019141972065
+      },
+      "scene_teacher": {
+        "spec": [
+          11,
+          64,
+          6,
+          2
+        ],
+        "parameters": 29763,
+        "mac_800p": 7405568000,
+        "sha256": "0f0d873ed1606a1421aa8a8bc2411c9719be99af7d299d91b1a147fa0dc41c29",
+        "validation": [
+          {
+            "mae": 0.028871560469269753,
+            "temporal_error": 0.008468826301395893,
+            "identity_mae": 0.030186891555786133,
+            "identity_temporal_error": 0.008560914546251297
+          },
+          {
+            "mae": 0.025723721832036972,
+            "temporal_error": 0.007366402540355921,
+            "identity_mae": 0.028816064819693565,
+            "identity_temporal_error": 0.007412622217088938
+          }
+        ],
+        "score": 0.0331059736199677
+      }
+    },
+    "pareto": [
+      "rgb_control",
+      "scene_compact"
+    ],
+    "preselected": "scene_compact"
+  },
+  "blind": {
+    "preselected": "scene_compact",
+    "runtime_approved": false,
+    "visibility": [
+      {
+        "false_accept": 0,
+        "false_reject": 0,
+        "oracle_valid": 62940,
+        "pixels": 64512
+      },
+      {
+        "false_accept": 0,
+        "false_reject": 0,
+        "oracle_valid": 62862,
+        "pixels": 64512
+      },
+      {
+        "false_accept": 0,
+        "false_reject": 0,
+        "oracle_valid": 62766,
+        "pixels": 64512
+      },
+      {
+        "false_accept": 0,
+        "false_reject": 0,
+        "oracle_valid": 62910,
+        "pixels": 64512
+      }
+    ],
+    "models": {
+      "rgb_control": [
+        {
+          "mae": 0.02880108542740345,
+          "temporal_error": 0.007279692683368921,
+          "identity_mae": 0.029056793078780174,
+          "identity_temporal_error": 0.007349565625190735
+        },
+        {
+          "mae": 0.027654027566313744,
+          "temporal_error": 0.007256561424583197,
+          "identity_mae": 0.027464790269732475,
+          "identity_temporal_error": 0.007348512765020132
+        },
+        {
+          "mae": 0.013978840783238411,
+          "temporal_error": 0.005597852636128664,
+          "identity_mae": 0.014828515239059925,
+          "identity_temporal_error": 0.005757268983870745
+        },
+        {
+          "mae": 0.019276423379778862,
+          "temporal_error": 0.006554094608873129,
+          "identity_mae": 0.01721210777759552,
+          "identity_temporal_error": 0.006669697817414999
+        }
+      ],
+      "scene_compact": [
+        {
+          "mae": 0.02900095097720623,
+          "temporal_error": 0.007526086643338203,
+          "identity_mae": 0.029056793078780174,
+          "identity_temporal_error": 0.007349565625190735
+        },
+        {
+          "mae": 0.029363062232732773,
+          "temporal_error": 0.007528190966695547,
+          "identity_mae": 0.027464790269732475,
+          "identity_temporal_error": 0.007348512765020132
+        },
+        {
+          "mae": 0.0139065096154809,
+          "temporal_error": 0.005831075832247734,
+          "identity_mae": 0.014828515239059925,
+          "identity_temporal_error": 0.005757268983870745
+        },
+        {
+          "mae": 0.0185693372040987,
+          "temporal_error": 0.00674856873229146,
+          "identity_mae": 0.01721210777759552,
+          "identity_temporal_error": 0.006669697817414999
+        }
+      ],
+      "scene_context": [
+        {
+          "mae": 0.029700569808483124,
+          "temporal_error": 0.007525829132646322,
+          "identity_mae": 0.029056793078780174,
+          "identity_temporal_error": 0.007349565625190735
+        },
+        {
+          "mae": 0.028604155406355858,
+          "temporal_error": 0.007504701614379883,
+          "identity_mae": 0.027464790269732475,
+          "identity_temporal_error": 0.007348512765020132
+        },
+        {
+          "mae": 0.013785036280751228,
+          "temporal_error": 0.0058174519799649715,
+          "identity_mae": 0.014828515239059925,
+          "identity_temporal_error": 0.005757268983870745
+        },
+        {
+          "mae": 0.018803618848323822,
+          "temporal_error": 0.006792826112359762,
+          "identity_mae": 0.01721210777759552,
+          "identity_temporal_error": 0.006669697817414999
+        }
+      ],
+      "scene_teacher": [
+        {
+          "mae": 0.030064666643738747,
+          "temporal_error": 0.007426917552947998,
+          "identity_mae": 0.029056793078780174,
+          "identity_temporal_error": 0.007349565625190735
+        },
+        {
+          "mae": 0.02748854272067547,
+          "temporal_error": 0.007358466740697622,
+          "identity_mae": 0.027464790269732475,
+          "identity_temporal_error": 0.007348512765020132
+        },
+        {
+          "mae": 0.01354413852095604,
+          "temporal_error": 0.005677018314599991,
+          "identity_mae": 0.014828515239059925,
+          "identity_temporal_error": 0.005757268983870745
+        },
+        {
+          "mae": 0.018702927976846695,
+          "temporal_error": 0.006684598978608847,
+          "identity_mae": 0.01721210777759552,
+          "identity_temporal_error": 0.006669697817414999
+        }
+      ]
+    }
+  }
+}
