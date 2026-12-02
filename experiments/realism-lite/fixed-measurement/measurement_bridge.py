@@ -143,7 +143,8 @@ class SessionBridge:
                       "profile_recovery_required")
                 prior={k:previous.get(k) for k in ("scale","fg","opti_version","opti_proxy","original","launch","target")}
             else:prior=None
-            record={"schema":SCHEMA,"run":run,"phase":"preparing","before_sha":digest(before),"prior":prior}
+            record={"schema":SCHEMA,"run":run,"phase":"preparing","before_sha":digest(before),"prior":prior,
+                    "prior_sha":profile_digest(previous) if previous is not None else None}
             save_json(self.record,record)
             try:
                 # The exact managed transaction already verifies game paths, DLL
@@ -210,6 +211,14 @@ class SessionBridge:
                 return {"phase":"released"}
             # Older interrupted sessions have no trustworthy prior snapshot.
             check("prior" in current,"profile_recovery_required")
+            if current["phase"] in ("preparing","prepare_failed") and not current.get("owned_sha"):
+                present=self.plugin._file(APP).exists()
+                unchanged=(not present and current.get("prior_sha") is None) or (present and profile_digest(self.plugin._read(APP))==current.get("prior_sha"))
+                if unchanged:
+                    self.record.unlink(missing_ok=True)
+                    return {"phase":"released"}
+                current["phase"]="restore_conflict";save_json(self.record,current)
+                raise ValueError("profile_recovery_required")
             if current["phase"] not in ("restore_pending","restore_applying","restore_prepared","restore_conflict"):
                 current["phase"]="restore_pending";current.pop("report",None)
                 save_json(self.record,current)
