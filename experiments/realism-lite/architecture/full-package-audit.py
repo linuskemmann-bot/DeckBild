@@ -1,7 +1,9 @@
 """Exact package audit. No Steam user, external app or game installation."""
 import ast,hashlib,json,re,shutil,stat,sys,zipfile
 from pathlib import Path,PurePosixPath
-base,deck,lab,out=map(Path,sys.argv[1:])
+base,deck,lab,out=map(Path,sys.argv[1:5])
+expected_deck=sys.argv[5] if len(sys.argv)==6 else '0.3.71'
+assert re.fullmatch(r'0\.3\.\d+',expected_deck)
 out.mkdir(exist_ok=False,parents=True)
 def digest(b):return hashlib.sha256(b).hexdigest()
 def entries(z,root):
@@ -39,7 +41,7 @@ with zipfile.ZipFile(base) as old,zipfile.ZipFile(deck) as new,zipfile.ZipFile(l
     assert oldmethods<=newmethods
     assert oldrpc<=newrpc and newrpc-oldrpc=={"realism_apply"}
     assert newrpc<=newmethods,newrpc-newmethods
-    assert json.loads(new.read("DeckBild/package.json"))["version"]=="0.3.71"
+    assert json.loads(new.read("DeckBild/package.json"))["version"]==expected_deck
     assert json.loads(labz.read("DeckBild Lab/package.json"))["version"]=="0.4.19"
     assert labz.read("DeckBild Lab/COMMIT.txt").decode().strip()=="4b7fad1901ecd090318d6639b662a3aeaac833b5"
     lm=methods(labz.read("DeckBild Lab/main.py"))
@@ -50,7 +52,7 @@ with zipfile.ZipFile(base) as old,zipfile.ZipFile(deck) as new,zipfile.ZipFile(l
     assert (l["DeckBild Lab/realism-benchmark/chain-bench"].external_attr>>16)&0o100
     assert "DeckBild Lab/worker_lifecycle.py" in l
     extract(new,n,out/"deck");extract(labz,l,out/"lab")
-    report={"original_files":len(o),"candidate_files":len(n),"unchanged_original_files":len(o)-len(changed),"changed_original_files":sorted(changed),"executable_original_files":sum(bool((i.external_attr>>16)&0o111) for i in o.values()),"original_rpc_calls":sorted(oldrpc),"candidate_rpc_calls":sorted(newrpc),"lab_required_rpc":sorted(required),"lab_backend_methods":len(lm),"deck_version":"0.3.71","lab_version":"0.4.19","actual_device_tested":False,"release_approved":False}
+    report={"original_files":len(o),"candidate_files":len(n),"unchanged_original_files":len(o)-len(changed),"changed_original_files":sorted(changed),"executable_original_files":sum(bool((i.external_attr>>16)&0o111) for i in o.values()),"original_rpc_calls":sorted(oldrpc),"candidate_rpc_calls":sorted(newrpc),"lab_required_rpc":sorted(required),"lab_backend_methods":len(lm),"deck_version":expected_deck,"lab_version":"0.4.19","actual_device_tested":False,"release_approved":False}
 shutil.copyfile(deck,out/"deck-candidate.zip")
 (out/"audit.json").write_text(json.dumps(report,indent=2)+"\n")
 print("full_package_integrity_and_rpc_links=passed",json.dumps(report,sort_keys=True))

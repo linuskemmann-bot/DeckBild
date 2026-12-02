@@ -215,7 +215,7 @@ jobs:
           sha256sum -c SHA256SUMS
       - name: Audit exact ZIP contents, original function links and executable permissions
         run: |
-          python3 experiments/realism-lite/architecture/full-package-audit.py /tmp/current.zip release/DeckBild-0.3.72.zip /tmp/lab-review/DeckBild-Lab-0.4.19.zip /tmp/full-audit
+          python3 experiments/realism-lite/architecture/full-package-audit.py /tmp/current.zip release/DeckBild-0.3.72.zip /tmp/lab-review/DeckBild-Lab-0.4.19.zip /tmp/full-audit "$VERSION"
           node --check '/tmp/full-audit/lab/DeckBild Lab/dist/index.js'
           node --check /tmp/full-audit/deck/DeckBild/dist/index.js
           python3 -m compileall -q /tmp/full-audit/deck/DeckBild /tmp/full-audit/lab/'DeckBild Lab'
