@@ -1,0 +1,378 @@
+{
+  "schema": 1,
+  "target_informed": true,
+  "deployable": false,
+  "runtime_approved": false,
+  "rows": [
+    {
+      "scene": "alcove-21103",
+      "split": "train",
+      "level": "low",
+      "identity_mae": 0.024733977392315865,
+      "residual_over_bound_fraction": 0.04220377604166667,
+      "pixelwise_bounded_mae": 0.0027639297768473625,
+      "grids": {
+        "2": {
+          "mae": 0.00586724122023931,
+          "gain_percent": 76.27861816489695,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.007988475888520558,
+          "gain_percent": 67.70242099840219,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.01041414878588112,
+          "gain_percent": 57.89537355558312,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "alcove-21103",
+      "split": "train",
+      "level": "medium",
+      "identity_mae": 0.015514236874878407,
+      "residual_over_bound_fraction": 0.0037027994791666665,
+      "pixelwise_bounded_mae": 0.00017426720296498388,
+      "grids": {
+        "2": {
+          "mae": 0.001505106018111308,
+          "gain_percent": 90.2985494533188,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.002566732676328174,
+          "gain_percent": 83.4556304829638,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.003795728702400018,
+          "gain_percent": 75.5339000363834,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "workbench-21101",
+      "split": "train",
+      "level": "low",
+      "identity_mae": 0.0145628796890378,
+      "residual_over_bound_fraction": 0.029939778645833335,
+      "pixelwise_bounded_mae": 0.0021100868470966816,
+      "grids": {
+        "2": {
+          "mae": 0.004553698566614749,
+          "gain_percent": 68.73078220894358,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.006494620830816176,
+          "gain_percent": 55.40290815074852,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.008964647625572695,
+          "gain_percent": 38.44179299015408,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "workbench-21101",
+      "split": "train",
+      "level": "medium",
+      "identity_mae": 0.0067527382634580135,
+      "residual_over_bound_fraction": 0.0035563151041666666,
+      "pixelwise_bounded_mae": 0.00014165845641400665,
+      "grids": {
+        "2": {
+          "mae": 0.0012710650821782436,
+          "gain_percent": 81.1770420740794,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.0023007423688832145,
+          "gain_percent": 65.92874950694407,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.0035024555709672668,
+          "gain_percent": 48.13281021240571,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "workbench-21102",
+      "split": "train",
+      "level": "low",
+      "identity_mae": 0.020719140768051147,
+      "residual_over_bound_fraction": 0.050553385416666666,
+      "pixelwise_bounded_mae": 0.0036595698911696672,
+      "grids": {
+        "2": {
+          "mae": 0.006812774604155482,
+          "gain_percent": 67.11845013061179,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.009182467075042859,
+          "gain_percent": 55.681236119587574,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.012499681115056347,
+          "gain_percent": 39.67085191905826,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "workbench-21102",
+      "split": "train",
+      "level": "medium",
+      "identity_mae": 0.00831708125770092,
+      "residual_over_bound_fraction": 0.0047119140625,
+      "pixelwise_bounded_mae": 0.00021920450672041625,
+      "grids": {
+        "2": {
+          "mae": 0.001674796204914573,
+          "gain_percent": 79.86317371416983,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.0029769290801122386,
+          "gain_percent": 64.20704586292393,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.004625299960952388,
+          "gain_percent": 44.38794310600551,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "atrium-21201",
+      "split": "validation",
+      "level": "low",
+      "identity_mae": 0.01763973943889141,
+      "residual_over_bound_fraction": 0.032674153645833336,
+      "pixelwise_bounded_mae": 0.0027155429124832153,
+      "grids": {
+        "2": {
+          "mae": 0.006196236127599055,
+          "gain_percent": 64.8734259989247,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.00859387243884904,
+          "gain_percent": 51.281182646600755,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.011475152116531785,
+          "gain_percent": 34.94715635520207,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "atrium-21201",
+      "split": "validation",
+      "level": "medium",
+      "identity_mae": 0.008918899111449718,
+      "residual_over_bound_fraction": 0.005647786458333333,
+      "pixelwise_bounded_mae": 0.000264786125626415,
+      "grids": {
+        "2": {
+          "mae": 0.0019396635144856944,
+          "gain_percent": 78.25220926654912,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.0032124680037313226,
+          "gain_percent": 63.98133936051269,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.00483801088723253,
+          "gain_percent": 45.75551503860281,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "atrium-21202",
+      "split": "validation",
+      "level": "low",
+      "identity_mae": 0.010824420489370823,
+      "residual_over_bound_fraction": 0.019156901041666667,
+      "pixelwise_bounded_mae": 0.0013740061549469829,
+      "grids": {
+        "2": {
+          "mae": 0.003944276966320381,
+          "gain_percent": 63.56131055520695,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.005542222756793854,
+          "gain_percent": 48.79889632672614,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.007284537200201792,
+          "gain_percent": 32.70275108625966,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    },
+    {
+      "scene": "atrium-21202",
+      "split": "validation",
+      "level": "medium",
+      "identity_mae": 0.00556520139798522,
+      "residual_over_bound_fraction": 0.0025960286458333332,
+      "pixelwise_bounded_mae": 0.00011823830573121086,
+      "grids": {
+        "2": {
+          "mae": 0.0013459740973093353,
+          "gain_percent": 75.81445843457489,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "4": {
+          "mae": 0.0022883778670168267,
+          "gain_percent": 58.88059203310607,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        },
+        "8": {
+          "mae": 0.0032242339264252217,
+          "gain_percent": 42.06438013918963,
+          "lsmr_stop": [
+            2,
+            2,
+            2
+          ]
+        }
+      }
+    }
+  ]
+}

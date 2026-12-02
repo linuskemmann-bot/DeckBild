@@ -1,0 +1,82 @@
+{
+  "schema": 2,
+  "asset_id": "workbench-21102",
+  "split": "train",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild procedural material and textured lighting fixture",
+  "scene_sha256": "2e1fa36ff20cca29c0244f1d01f8f526c1c0642451a5f30b2685edc11b8ce673",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 48,
+  "profiles": {
+    "low": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "medium": {
+      "max_bounces": 6,
+      "diffuse_bounces": 2,
+      "glossy_bounces": 3,
+      "transmission_bounces": 4,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "low": {
+      "file": "low.exr",
+      "sha256": "2a8c87f4f7eec56b169bad9a85846b98e8cce25c0233096a6f2b40bc1ad8567a",
+      "bytes": 1448395
+    },
+    "medium": {
+      "file": "medium.exr",
+      "sha256": "2d3e53554c5d29cc74dfeb933811dc2ffa1bd70267bf46a0ecced52331b8ce33",
+      "bytes": 1450996
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "f70b9d46bbae9c17bf493f04c63b67beb105e8c11835c4003b88c907344b91b7",
+      "bytes": 1449882
+    }
+  },
+  "quality_ladder": [
+    "low",
+    "medium",
+    "target"
+  ],
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "low": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "medium": {
+      "area_size_factor": 0.55,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}

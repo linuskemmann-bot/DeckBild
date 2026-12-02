@@ -1,0 +1,82 @@
+{
+  "schema": 2,
+  "asset_id": "stairs-21302",
+  "split": "test",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild procedural material and textured lighting fixture",
+  "scene_sha256": "34ff31f9da83d99d2cfdad238dbcfecd4a22d31e41da932b6842b39b4e440b5b",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 48,
+  "profiles": {
+    "low": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "medium": {
+      "max_bounces": 6,
+      "diffuse_bounces": 2,
+      "glossy_bounces": 3,
+      "transmission_bounces": 4,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "low": {
+      "file": "low.exr",
+      "sha256": "76a1a34c18350dc4887ba0a991fde1b296465424576710f4c0713ee530b8c225",
+      "bytes": 1420975
+    },
+    "medium": {
+      "file": "medium.exr",
+      "sha256": "4a658b9e7846b029caaeab0c6ff17167fee7ea1bb0a7483077d95f353bf5c340",
+      "bytes": 1422976
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "d0cd2c4f4782e6b8ce1bffd46bc39046176d8bb6c723c103d12cf5cc40d15081",
+      "bytes": 1424013
+    }
+  },
+  "quality_ladder": [
+    "low",
+    "medium",
+    "target"
+  ],
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "low": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "medium": {
+      "area_size_factor": 0.55,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}
