@@ -1,0 +1,554 @@
+{
+  "schema": "deckbild-neural-sequence-v1",
+  "encoding": "fixed shoulder + sRGB; source and target same transform",
+  "depth": "orthographic camera distance, meters (synthetic units)",
+  "motion": "backward pixels, x right y down, integer v1",
+  "stage": "synthetic pre-UI",
+  "channels": [
+    "rgb.r",
+    "rgb.g",
+    "rgb.b",
+    "depth.log",
+    "normal.x",
+    "normal.y",
+    "normal.z",
+    "motion.x",
+    "motion.y",
+    "previous.r",
+    "previous.g",
+    "previous.b",
+    "history.valid",
+    "geometry.valid"
+  ],
+  "runtime_approved": false,
+  "clips": [
+    {
+      "clip_id": "cloister-19500",
+      "family": "cloister",
+      "seed": 19500,
+      "split": "test",
+      "file": "cloister-19500.npz",
+      "sha256": "8daa173a35e4c374deb3ed99c38aa21cd66deed4bc97cff3e79ddac014024503",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "4b6964ac2842510ef6164fed74013b29f76820342c4d66b68b413cad2757a3a2",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "72203eb4161d1606476faeadab3e68aa7168b83074b0b6ec7594408dc22f3604",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "e6c2156c6b69471846f33d11c328fc5bef8559d0a8686d66271b90efe0970f71",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "e5bd99a32d07d6326c409ea2c9bd9426f02f878e6b32521f26221a1560910bd1",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "cloister-19501",
+      "family": "cloister",
+      "seed": 19501,
+      "split": "test",
+      "file": "cloister-19501.npz",
+      "sha256": "726e2e8431737071111215489f44a4c6564448ac2f7878b577486b85f3d9eff0",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "639bb545a14b118275265a5f3b6e26059432b5bce9a890ff0eb2038235dde0bd",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "945997902176f3090a00fbddf34bf1b58b81a247472e12f3d60b0115a517ca6b",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "bae53fa65b3364d32f022a22099f6d738c680f52019634e1c4b271d1534fa70b",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "a80b763868be8cc3490524e6266e240835abaebdd981b6253adb41c1bce1f4e9",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "courtyard-19400",
+      "family": "courtyard",
+      "seed": 19400,
+      "split": "test",
+      "file": "courtyard-19400.npz",
+      "sha256": "1fb369208383d5d85c2135fe8c960e5772073c6b5db819fd62f85e9b6add0836",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "f026e2e32a827e5ae7e09d237f3d25a1d0ac1d520e92f79bd8afe44a828d04bf",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "d3e92eea7b0ae11b068c537d95c171028760e5e3f34c0616732e0811c6ab8c66",
+          "valid_history_pixels": 20922,
+          "invalid_history_pixels": 582
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "8424bbebe642dbce5f8d6107ba21cd0340d2fa483b267b50c28c0a6489723e9d",
+          "valid_history_pixels": 20922,
+          "invalid_history_pixels": 582
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "a6ea7824d5d002b84173abeec9189a1f05f53e4682e39dc31afcc3ca54c52205",
+          "valid_history_pixels": 20922,
+          "invalid_history_pixels": 582
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "courtyard-19401",
+      "family": "courtyard",
+      "seed": 19401,
+      "split": "test",
+      "file": "courtyard-19401.npz",
+      "sha256": "e98f7acde31e13fd2e75b64c0a9af466e55d0d40205ee63271097c2b20243300",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "b902b9beab57cecc0b25703374dd27705c669528aa91ac2c5a0183b2b1d74764",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "a042c607af93c41ccc40ec7cc25d08ede957bd07b209f9bc1b6e466a18812819",
+          "valid_history_pixels": 20970,
+          "invalid_history_pixels": 534
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "a7ffc47f146f65df1998668d7ac28b993273b7bc46bc2a40bfd7f64a35e46cdd",
+          "valid_history_pixels": 20970,
+          "invalid_history_pixels": 534
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "5c3cedc6de5c8b54d72cfce36afa41fd969dfcd6730b47bf341a3bb4d64c0928",
+          "valid_history_pixels": 20970,
+          "invalid_history_pixels": 534
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "forge-19200",
+      "family": "forge",
+      "seed": 19200,
+      "split": "train",
+      "file": "forge-19200.npz",
+      "sha256": "032ad22dc43b53b0f14c97d0f76aededdb6e6c4cbe3246efddd5a3b587693b71",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "088a510c01067eaf3606464d4b74fd5d644ac646da4fc9d5e6ce005938c28a9f",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "7a6518aed2786827e410cf4d64f4891958b2c7a99a41dcde2f5585179c92d6b3",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "4255111edf20225bb97d8a1c7b6041ca3aac9e77165d1cf3e4ad4cba77de93d7",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "f4f4efa176a314dca815c3aa2401c4712184d0fd789a9c3faef946489aa28434",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "forge-19201",
+      "family": "forge",
+      "seed": 19201,
+      "split": "train",
+      "file": "forge-19201.npz",
+      "sha256": "49d9dc1c2b5bfd215b1c035c4927c8a8720de8f4cd897797ae7ebde6f3411d07",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "86fe2cac179b500ecb8ad901360322513922e8f65d889701dd3b9e683ba35a61",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "014fee46e7321655123623621ef1396e4b472890da847a14fdccbc353b142870",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "e1c9f42f76322bafbdedc0bdcadbe8464eb2876d7a8b4df5729ac76ba7c75b41",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "f72e602a60ed0b308e14df48c7bc6300ed4c053f0d990deab5a878c2e6e70194",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "forge-19202",
+      "family": "forge",
+      "seed": 19202,
+      "split": "train",
+      "file": "forge-19202.npz",
+      "sha256": "45eb6af7165e9079a4f72c74e0d43ffbf70ed67c41fb0ac43f086ba919b8670b",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "1b19946ab648f2c4187e2985d94bf1c672c31e9ecd4bc83e18dbc2daf112ecf7",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "b32226213089347a6054552f574e7d876857c2ff6d027d105274dd27d40eb739",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "5a3b80b5baf983e5060709ce7215fd2802e2a305fe66f473ac0aa1b3bd549463",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "ec805c5db204a2b5f6dd1504a742d5df41bf9f7aae5f46109fd75dfcb3bf72f7",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "gallery-19300",
+      "family": "gallery",
+      "seed": 19300,
+      "split": "validation",
+      "file": "gallery-19300.npz",
+      "sha256": "71ba656c974a675bb45a7d79a40a0d97599fe68362e04d747e31db0996b81d15",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "154c57a1dfafdde7feb4ffd2f3503b7d552c721231a31f5ff92794853d132c79",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "579c8e48513738ae133eecb810a0752de47a1d1a9c3223b7eb09a3b015f998f6",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "0a7da171679e2c3c30175e5d07223bd51565ba37c4d740a1d3059acdd8b49fcd",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "0be21b467289aa6d497a9d6812cc83f69a17d153dd7fbab9138db938e8b1b45d",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "gallery-19301",
+      "family": "gallery",
+      "seed": 19301,
+      "split": "validation",
+      "file": "gallery-19301.npz",
+      "sha256": "b0448661442fbb5ff74bb228c0946833e296fe24e5cbff697c174b43d216aed1",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "54c90a769dcd9b8b43b0d62d9416c783a63041ceab2038456b1c81e2fcf9602c",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "7b7112beccfb538131a1059e6a6939c56cfceabece2d786c81e3186aa1977adb",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "30518e39d1325c05756448a7ac775eb8f0d4ed089628e5289044a356b7abade5",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "68607f2156a1f1ac809d40dd72c0e87616d7fd8af57c89d9f1709beb923ebb61",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "studio-19100",
+      "family": "studio",
+      "seed": 19100,
+      "split": "train",
+      "file": "studio-19100.npz",
+      "sha256": "966b119a1db079595bf0612b7f27e2c25605a23c46338d5c42df6a76da6d6b3f",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "26e7302162a7fe4ca2488d21d9098eac8b578bbd1abfcdab5e5e5bf9b59fcbb3",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "0fe7808b5e11315253e91d864fa4a94e64e778a2b2ede9c81d6f82a2cdfba999",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "920962bd42d4959a3ef39c572f54ba10b0040b08c3d40f7326a3db7c83838f0c",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "cf9d243c43d247ce49eb74ae6ac7f492f30a326339d3091bc89718655f782ed4",
+          "valid_history_pixels": 20928,
+          "invalid_history_pixels": 576
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "studio-19101",
+      "family": "studio",
+      "seed": 19101,
+      "split": "train",
+      "file": "studio-19101.npz",
+      "sha256": "5633ea34ee4141874d9e77008fada53ba395d3f7c861c16cfa9c7be238eb01c0",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "cd65aa7585dc92fa7167928a4bc707b74d12c786af05ad5c7a152fa799bdaaed",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "b724df7556b474474df386372ffd055ecaab5c7dc90b1c56e399c9047112fdfe",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "f86c38849a4215cb82b0ba2b3a6d1aba54aa9b6ea1ed1a58adcf81395bcc9919",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "ba17d824d5781b269463a0ca4cb75bc84ee6624be2970d94ef68fa9cbeaf3e93",
+          "valid_history_pixels": 20980,
+          "invalid_history_pixels": 524
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    },
+    {
+      "clip_id": "studio-19102",
+      "family": "studio",
+      "seed": 19102,
+      "split": "train",
+      "file": "studio-19102.npz",
+      "sha256": "69df5f3a3bcac49910b994a5feb79178730afe73ca1941b89b6f7ffac82e96c4",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "413606f0305f4330224afa7817a5e11b06446841c710096ae0569f6bcdc38018",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "eb8ff284464d96b7c899d42367fc84d8942fe52b2b029de4b15a4ba676440031",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "22cb3f4fd759630569180dba8cdd5bf1c606052f67fcec981398cd8f3682e7aa",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "ce64058bc3bfcc1280b3ff685cc87f26c155521a6549b58b7b189a8f015d98bb",
+          "valid_history_pixels": 20954,
+          "invalid_history_pixels": 550
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        4,
+        112,
+        192
+      ]
+    }
+  ]
+}

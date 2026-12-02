@@ -1,0 +1,263 @@
+{
+  "schema": 1,
+  "runtime_approved": false,
+  "backend": "ONNX Runtime CPUExecutionProvider",
+  "models": {
+    "rgb_control": {
+      "model_sha256": "ee9e0c72d1277f0991b49f904d79b66d16b886387c8e7d7c3bd3b14e5bd02801",
+      "onnx_sha256": "3f63bbd9df285f39cc711bf3e62e604ba3d8b8e4dd2e8a644987d104aa4bf7b9",
+      "bytes": 8391,
+      "operators": [
+        "Add",
+        "AveragePool",
+        "Cast",
+        "Clip",
+        "Concat",
+        "Constant",
+        "Conv",
+        "Gather",
+        "Mul",
+        "Relu",
+        "Resize",
+        "Shape",
+        "Slice",
+        "Tanh",
+        "Unsqueeze"
+      ],
+      "cases": [
+        {
+          "shape": [
+            4,
+            3,
+            112,
+            192
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            800,
+            1280
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            65,
+            101
+          ],
+          "max_error": 5.960464477539063e-08
+        }
+      ],
+      "input_channels": [
+        "rgb.r",
+        "rgb.g",
+        "rgb.b"
+      ],
+      "factor": 2,
+      "mac_800p": 229376000
+    },
+    "scene_compact": {
+      "model_sha256": "3399d4ee021b5b92f944be1c53bfca0ec3bf06de57748cd5f8e74a3573250369",
+      "onnx_sha256": "8b51b7eea27c3e9dca0a2ed8f9a83e3d82f1da897e72c8acfc5778cd9d5b2627",
+      "bytes": 8903,
+      "operators": [
+        "Add",
+        "AveragePool",
+        "Cast",
+        "Clip",
+        "Concat",
+        "Constant",
+        "Conv",
+        "Gather",
+        "Mul",
+        "Relu",
+        "Resize",
+        "Shape",
+        "Slice",
+        "Tanh",
+        "Unsqueeze"
+      ],
+      "cases": [
+        {
+          "shape": [
+            4,
+            3,
+            112,
+            192
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            800,
+            1280
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            65,
+            101
+          ],
+          "max_error": 5.960464477539063e-08
+        }
+      ],
+      "input_channels": [
+        "rgb.r",
+        "rgb.g",
+        "rgb.b",
+        "depth.log",
+        "motion.x",
+        "motion.y",
+        "previous.r",
+        "previous.g",
+        "previous.b",
+        "history.valid",
+        "geometry.valid"
+      ],
+      "factor": 2,
+      "mac_800p": 262144000
+    },
+    "scene_context": {
+      "model_sha256": "f16c11612887cef8d69f38cfaf9181c0ab53ba97013039bf878f97282ae89e04",
+      "onnx_sha256": "1f4322de9f037e04e7cf8b394b14f0fabbfd57d0ac020807c7e803245c15da52",
+      "bytes": 23709,
+      "operators": [
+        "Add",
+        "AveragePool",
+        "Cast",
+        "Clip",
+        "Concat",
+        "Constant",
+        "Conv",
+        "Gather",
+        "Mul",
+        "Relu",
+        "Resize",
+        "Shape",
+        "Slice",
+        "Tanh",
+        "Unsqueeze"
+      ],
+      "cases": [
+        {
+          "shape": [
+            4,
+            3,
+            112,
+            192
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            800,
+            1280
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            65,
+            101
+          ],
+          "max_error": 5.960464477539063e-08
+        }
+      ],
+      "input_channels": [
+        "rgb.r",
+        "rgb.g",
+        "rgb.b",
+        "depth.log",
+        "motion.x",
+        "motion.y",
+        "previous.r",
+        "previous.g",
+        "previous.b",
+        "history.valid",
+        "geometry.valid"
+      ],
+      "factor": 4,
+      "mac_800p": 280576000
+    },
+    "scene_teacher": {
+      "model_sha256": "0f0d873ed1606a1421aa8a8bc2411c9719be99af7d299d91b1a147fa0dc41c29",
+      "onnx_sha256": "bfb6a08251b8e5556d8cb2065c80281a52018481c3245c395857946d3f233e36",
+      "bytes": 126666,
+      "operators": [
+        "Add",
+        "AveragePool",
+        "Cast",
+        "Clip",
+        "Concat",
+        "Constant",
+        "Conv",
+        "Gather",
+        "Mul",
+        "Relu",
+        "Resize",
+        "Shape",
+        "Slice",
+        "Tanh",
+        "Unsqueeze"
+      ],
+      "cases": [
+        {
+          "shape": [
+            4,
+            3,
+            112,
+            192
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            800,
+            1280
+          ],
+          "max_error": 5.960464477539063e-08
+        },
+        {
+          "shape": [
+            1,
+            3,
+            65,
+            101
+          ],
+          "max_error": 5.960464477539063e-08
+        }
+      ],
+      "input_channels": [
+        "rgb.r",
+        "rgb.g",
+        "rgb.b",
+        "depth.log",
+        "motion.x",
+        "motion.y",
+        "previous.r",
+        "previous.g",
+        "previous.b",
+        "history.valid",
+        "geometry.valid"
+      ],
+      "factor": 2,
+      "mac_800p": 7405568000
+    }
+  }
+}

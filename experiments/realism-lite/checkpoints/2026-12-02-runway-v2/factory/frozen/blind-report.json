@@ -1,0 +1,136 @@
+{
+  "preselected": "scene_compact",
+  "runtime_approved": false,
+  "visibility": [
+    {
+      "false_accept": 0,
+      "false_reject": 0,
+      "oracle_valid": 62940,
+      "pixels": 64512
+    },
+    {
+      "false_accept": 0,
+      "false_reject": 0,
+      "oracle_valid": 62862,
+      "pixels": 64512
+    },
+    {
+      "false_accept": 0,
+      "false_reject": 0,
+      "oracle_valid": 62766,
+      "pixels": 64512
+    },
+    {
+      "false_accept": 0,
+      "false_reject": 0,
+      "oracle_valid": 62910,
+      "pixels": 64512
+    }
+  ],
+  "models": {
+    "rgb_control": [
+      {
+        "mae": 0.02880108542740345,
+        "temporal_error": 0.007279692683368921,
+        "identity_mae": 0.029056793078780174,
+        "identity_temporal_error": 0.007349565625190735
+      },
+      {
+        "mae": 0.027654027566313744,
+        "temporal_error": 0.007256561424583197,
+        "identity_mae": 0.027464790269732475,
+        "identity_temporal_error": 0.007348512765020132
+      },
+      {
+        "mae": 0.013978840783238411,
+        "temporal_error": 0.005597852636128664,
+        "identity_mae": 0.014828515239059925,
+        "identity_temporal_error": 0.005757268983870745
+      },
+      {
+        "mae": 0.019276423379778862,
+        "temporal_error": 0.006554094608873129,
+        "identity_mae": 0.01721210777759552,
+        "identity_temporal_error": 0.006669697817414999
+      }
+    ],
+    "scene_compact": [
+      {
+        "mae": 0.02900095097720623,
+        "temporal_error": 0.007526086643338203,
+        "identity_mae": 0.029056793078780174,
+        "identity_temporal_error": 0.007349565625190735
+      },
+      {
+        "mae": 0.029363062232732773,
+        "temporal_error": 0.007528190966695547,
+        "identity_mae": 0.027464790269732475,
+        "identity_temporal_error": 0.007348512765020132
+      },
+      {
+        "mae": 0.0139065096154809,
+        "temporal_error": 0.005831075832247734,
+        "identity_mae": 0.014828515239059925,
+        "identity_temporal_error": 0.005757268983870745
+      },
+      {
+        "mae": 0.0185693372040987,
+        "temporal_error": 0.00674856873229146,
+        "identity_mae": 0.01721210777759552,
+        "identity_temporal_error": 0.006669697817414999
+      }
+    ],
+    "scene_context": [
+      {
+        "mae": 0.029700569808483124,
+        "temporal_error": 0.007525829132646322,
+        "identity_mae": 0.029056793078780174,
+        "identity_temporal_error": 0.007349565625190735
+      },
+      {
+        "mae": 0.028604155406355858,
+        "temporal_error": 0.007504701614379883,
+        "identity_mae": 0.027464790269732475,
+        "identity_temporal_error": 0.007348512765020132
+      },
+      {
+        "mae": 0.013785036280751228,
+        "temporal_error": 0.0058174519799649715,
+        "identity_mae": 0.014828515239059925,
+        "identity_temporal_error": 0.005757268983870745
+      },
+      {
+        "mae": 0.018803618848323822,
+        "temporal_error": 0.006792826112359762,
+        "identity_mae": 0.01721210777759552,
+        "identity_temporal_error": 0.006669697817414999
+      }
+    ],
+    "scene_teacher": [
+      {
+        "mae": 0.030064666643738747,
+        "temporal_error": 0.007426917552947998,
+        "identity_mae": 0.029056793078780174,
+        "identity_temporal_error": 0.007349565625190735
+      },
+      {
+        "mae": 0.02748854272067547,
+        "temporal_error": 0.007358466740697622,
+        "identity_mae": 0.027464790269732475,
+        "identity_temporal_error": 0.007348512765020132
+      },
+      {
+        "mae": 0.01354413852095604,
+        "temporal_error": 0.005677018314599991,
+        "identity_mae": 0.014828515239059925,
+        "identity_temporal_error": 0.005757268983870745
+      },
+      {
+        "mae": 0.018702927976846695,
+        "temporal_error": 0.006684598978608847,
+        "identity_mae": 0.01721210777759552,
+        "identity_temporal_error": 0.006669697817414999
+      }
+    ]
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "schema": 2,
+  "dataset_sha256": "230cc840d7618859835f12e72e48454fc6a0a742ce419c6e67f71277d154f9e2",
+  "device": "cpu",
+  "steps": 180,
+  "seed": 19110,
+  "runtime_approved": false,
+  "channels": [
+    "rgb.r",
+    "rgb.g",
+    "rgb.b",
+    "depth.log",
+    "motion.x",
+    "motion.y",
+    "previous.r",
+    "previous.g",
+    "previous.b",
+    "history.valid",
+    "geometry.valid"
+  ],
+  "models": {
+    "rgb_control": {
+      "spec": [
+        3,
+        16,
+        2,
+        2
+      ],
+      "parameters": 979,
+      "mac_800p": 229376000,
+      "sha256": "ee9e0c72d1277f0991b49f904d79b66d16b886387c8e7d7c3bd3b14e5bd02801",
+      "validation": [
+        {
+          "mae": 0.02915205992758274,
+          "temporal_error": 0.008429531939327717,
+          "identity_mae": 0.030186891555786133,
+          "identity_temporal_error": 0.008560914546251297
+        },
+        {
+          "mae": 0.026777854189276695,
+          "temporal_error": 0.007284300401806831,
+          "identity_mae": 0.028816064819693565,
+          "identity_temporal_error": 0.007412622217088938
+        }
+      ],
+      "score": 0.0333668258972466
+    },
+    "scene_compact": {
+      "spec": [
+        11,
+        16,
+        2,
+        2
+      ],
+      "parameters": 1107,
+      "mac_800p": 262144000,
+      "sha256": "3399d4ee021b5b92f944be1c53bfca0ec3bf06de57748cd5f8e74a3573250369",
+      "validation": [
+        {
+          "mae": 0.02838732674717903,
+          "temporal_error": 0.008596924133598804,
+          "identity_mae": 0.030186891555786133,
+          "identity_temporal_error": 0.008560914546251297
+        },
+        {
+          "mae": 0.026570778340101242,
+          "temporal_error": 0.007432130631059408,
+          "identity_mae": 0.028816064819693565,
+          "identity_temporal_error": 0.007412622217088938
+        }
+      ],
+      "score": 0.032685788813978434
+    },
+    "scene_context": {
+      "spec": [
+        11,
+        32,
+        3,
+        4
+      ],
+      "parameters": 4611,
+      "mac_800p": 280576000,
+      "sha256": "f16c11612887cef8d69f38cfaf9181c0ab53ba97013039bf878f97282ae89e04",
+      "validation": [
+        {
+          "mae": 0.02922886051237583,
+          "temporal_error": 0.008764317259192467,
+          "identity_mae": 0.030186891555786133,
+          "identity_temporal_error": 0.008560914546251297
+        },
+        {
+          "mae": 0.026729470118880272,
+          "temporal_error": 0.007546546403318644,
+          "identity_mae": 0.028816064819693565,
+          "identity_temporal_error": 0.007412622217088938
+        }
+      ],
+      "score": 0.033611019141972065
+    },
+    "scene_teacher": {
+      "spec": [
+        11,
+        64,
+        6,
+        2
+      ],
+      "parameters": 29763,
+      "mac_800p": 7405568000,
+      "sha256": "0f0d873ed1606a1421aa8a8bc2411c9719be99af7d299d91b1a147fa0dc41c29",
+      "validation": [
+        {
+          "mae": 0.028871560469269753,
+          "temporal_error": 0.008468826301395893,
+          "identity_mae": 0.030186891555786133,
+          "identity_temporal_error": 0.008560914546251297
+        },
+        {
+          "mae": 0.025723721832036972,
+          "temporal_error": 0.007366402540355921,
+          "identity_mae": 0.028816064819693565,
+          "identity_temporal_error": 0.007412622217088938
+        }
+      ],
+      "score": 0.0331059736199677
+    }
+  },
+  "pareto": [
+    "rgb_control",
+    "scene_compact"
+  ],
+  "preselected": "scene_compact"
+}
