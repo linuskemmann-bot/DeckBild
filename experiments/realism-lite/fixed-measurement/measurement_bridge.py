@@ -117,6 +117,7 @@ class SessionBridge:
         if op=="collect":
             if current.get("phase")=="collected":return {"report":current["report"]}
             check(current.get("phase")=="armed" and current.get("seen_running") is True,"game_not_observed")
+            check(not self.runtime.processes(APP),"game_running")
             p,target=self.profile(current) # also positively enforces fully stopped
             from game_observation_export import capture
             try:report=capture(target,max(current["started_ns"],p["observation_started_ns"]))
