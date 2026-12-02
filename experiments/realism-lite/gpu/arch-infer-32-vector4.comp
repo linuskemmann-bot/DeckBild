@@ -1,0 +1,37 @@
+#version 450
+// Original width-32, depth-2 candidate. Four adjacent output neurons share
+// one aligned load, identical flat weight ABI and ordered per-neuron sum.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D lowColor;
+layout(std430,set=0,binding=1) readonly buffer Model {vec4 w[];};
+layout(rgba16f,set=0,binding=2) uniform writeonly image2D residual;
+layout(push_constant) uniform Settings {uint enabled;uint sdrConfirmed;} cfg;
+bool valid(vec3 x){return !any(isnan(x))&&!any(isinf(x))&&all(greaterThanEqual(x,vec3(0)))&&all(lessThanEqual(x,vec3(1)));}
+bool finite4(vec4 x){return !any(isnan(x))&&!any(isinf(x));}
+void invalid(ivec2 p){imageStore(residual,p,vec4(0,0,0,-2));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=imageSize(residual);
+    if(any(greaterThanEqual(p,s)))return;
+    if(cfg.enabled!=1u||cfg.sdrConfirmed!=1u||w.length()!=521||any(notEqual(textureSize(lowColor,0),s))){invalid(p);return;}
+    vec3 n[9];int k=0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        vec3 c=texelFetch(lowColor,clamp(p+ivec2(x,y),ivec2(0),s-1),0).rgb;
+        if(!valid(c)){invalid(p);return;}n[k++]=c-.5;
+    }
+    vec4 a[8];
+    for(int j=0;j<8;j++){
+        vec4 v=w[216+j];
+        for(int i=0;i<9;i++)for(int c=0;c<3;c++)v+=n[i][c]*w[(i*3+c)*8+j];
+        if(!finite4(v)){invalid(p);return;}a[j]=max(v,vec4(0));
+    }
+    vec4 delta=w[520];
+    for(int j=0;j<8;j++){
+        vec4 v=w[480+j];
+        for(int i=0;i<8;i++)for(int c=0;c<4;c++)v+=a[i][c]*w[224+(i*4+c)*8+j];
+        if(!finite4(v)){invalid(p);return;}
+        v=max(v,vec4(0));
+        for(int c=0;c<4;c++)delta+=v[c]*w[488+j*4+c];
+    }
+    if(!finite4(delta)){invalid(p);return;}
+    imageStore(residual,p,clamp(delta,vec4(-.1,-.1,-.1,-.25),vec4(.1,.1,.1,.25)));
+}

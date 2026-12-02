@@ -1,0 +1,71 @@
+name: Realism width32 vectorized inference comparison
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-width32-vector.yml'
+      - 'experiments/realism-lite/gpu/arch-infer-32-vector4.comp'
+      - 'experiments/realism-lite/gpu/width32-vector-bench.cpp'
+      - 'experiments/realism-lite/gpu/width32-vector-parity.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/gpu
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ libvulkan-dev glslang-tools spirv-tools mesa-vulkan-drivers vulkan-validationlayers
+          python -m pip install numpy==2.2.6
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15582057015/zip" > /tmp/factorial-frozen.zip
+          echo '2c179e2e9aa06c1094bdc2366d8cc23d69957b96338b22cdf5f822a18505f4f1  /tmp/factorial-frozen.zip' | sha256sum -c
+          python -m zipfile -e /tmp/factorial-frozen.zip frozen
+      - run: |
+          set -euo pipefail
+          mkdir build
+          glslangValidator -V --target-env vulkan1.1 -DWIDTH=32 -DDEPTH=2 arch-infer.comp -o build/arch-infer-32-2.spv
+          for s in arch-infer-32-vector4 downsample-fixed arch-composite; do glslangValidator -V --target-env vulkan1.1 "$s.comp" -o "build/$s.spv"; done
+          for s in build/*.spv; do spirv-val --target-env vulkan1.1 "$s"; done
+          g++ -std=c++17 -O2 width32-vector-bench.cpp -lvulkan -o build/vector-bench
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -n "$VK_ICD_FILENAMES"
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+          for f in 2 4; do
+            n="w32_f$f"
+            for mode in scalar vector vector scalar; do
+              if [ "$mode" = vector ]; then export DECKBILD_ARCH_VECTOR4=1; else unset DECKBILD_ARCH_VECTOR4; fi
+              echo "benchmark_case=$n mode=$mode"
+              build/vector-bench build "frozen/$n.f32" 32 2 "$f" fixture on "build/$n-$mode-on"
+            done
+            for mode in scalar vector; do
+              if [ "$mode" = vector ]; then export DECKBILD_ARCH_VECTOR4=1; else unset DECKBILD_ARCH_VECTOR4; fi
+              build/vector-bench build "frozen/$n.f32" 32 2 "$f" fixture off "build/$n-$mode-off"
+            done
+          done 2>&1 | tee build/vector-bench.log
+          if grep -Ei 'validation error|VUID-|UNASSIGNED-' build/vector-bench.log; then exit 1; fi
+          python width32-vector-parity.py build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: width32-vector-evidence
+          path: |
+            experiments/realism-lite/gpu/build/*.log
+            experiments/realism-lite/gpu/build/*.json
+            experiments/realism-lite/gpu/build/*.spv
+          if-no-files-found: error
