@@ -1,0 +1,81 @@
+name: Realism architecture evidence and promotion policy
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-architecture-checkpoint.yml'
+      - 'experiments/realism-lite/architecture/model-promotion.py'
+      - 'experiments/realism-lite/architecture/test-model-promotion.py'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install numpy==2.2.6
+          python experiments/realism-lite/architecture/test-model-promotion.py
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/evidence
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/evidence/$1.zip"; echo "$3  /tmp/evidence/$1.zip" | sha256sum -c; }
+          fetch frozen 15581825490 b0fe4662f9e7ee6d23bca81635e6a0197398e53a997969f2ec25e801571d6a96
+          fetch unseen 15581212108 cbe7c89ef71e58df0124a95df4e3e89080b3c82b9cb912f705ea379178b0d22c
+          fetch holdout 15581018611 553f01bc445b6f6854e745cd9a7aa62f35d77f084e1f8e2224a7662e57c7bf9e
+          python - <<'PY'
+          import hashlib,json,pathlib,zipfile,struct,math
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-architecture')
+          assert p.is_dir()
+          for zpath in sorted(pathlib.Path('/tmp/evidence').glob('*.zip')):
+              folder=p/zpath.stem;folder.mkdir()
+              with zipfile.ZipFile(zpath) as z:
+                  for name in z.namelist():
+                      if not name.endswith(('.json','.png','.f32','.npz')):continue
+                      rel=pathlib.PurePosixPath(name)
+                      assert not rel.is_absolute() and '..' not in rel.parts
+                      target=folder.joinpath(*rel.parts);assert not target.exists()
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      target.write_bytes(z.read(name))
+          training=json.loads((p/'frozen'/'training-report.json').read_text())
+          assert training['runtime_approved'] is False and len(training['models'])==5
+          for name,r in training['models'].items():
+              m=json.loads((p/'frozen'/(name+'.json')).read_text())
+              raw=struct.pack('<%df'%m['parameters'],*m['weights'])
+              assert all(math.isfinite(x) for x in m['weights'])
+              assert raw==(p/'frozen'/(name+'.f32')).read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==r['sha256']==m['sha256']
+          PY
+          p=experiments/realism-lite/checkpoints/2026-12-02-architecture
+          python experiments/realism-lite/architecture/model-promotion.py "$p/frozen" "$p/holdout/holdout-report.json" "$p/promotion.json"
+          python - <<'PY'
+          import pathlib,json,hashlib
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-architecture')
+          decision=json.loads((p/'promotion.json').read_text())
+          assert decision['promote'] is False and 'independent_quality' in decision['reasons'] and not decision['automatic_release']
+          r={str(f.relative_to(p)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob('*')) if f.is_file() and f.name!='SHA256SUMS.json'}
+          (p/'SHA256SUMS.json').write_text(json.dumps(r,indent=2,sort_keys=True)+'\n')
+          print('verified_files',len(r),'frozen_models',5)
+          PY
+      - run: |
+          set -euo pipefail
+          branch=checkpoint/realism-architecture-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "Checkpoint already exists; refusing overwrite"
+            exit 1
+          fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-architecture
+          git commit -m "Archive scalable model search, independent holdout and explicit no-promotion decision"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
