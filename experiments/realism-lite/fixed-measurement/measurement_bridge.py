@@ -12,6 +12,7 @@ RUN=re.compile(r"[0-9a-f]{32}")
 def check(ok,code):
     if not ok:raise ValueError(code)
 def digest(s):return hashlib.sha256(s.encode()).hexdigest()
+def profile_digest(p):return digest(json.dumps(p,sort_keys=True,allow_nan=False,separators=(",",":")))
 def unique(pairs):
     out={}
     for k,v in pairs:
@@ -99,7 +100,7 @@ class SessionBridge:
         run=r["run"];op=r.get("op")
         fields={"schema","run","op"}
         if op=="prepare":fields|={"before","consent"}
-        if op in ("confirm","arm"):fields.add("options")
+        if op in ("confirm","arm","restore_plan","restore_confirm"):fields.add("options")
         check(set(r)==fields,"invalid_request")
         current=self.state()
         if op=="attach":
@@ -122,15 +123,34 @@ class SessionBridge:
                 check(p.get("files_ready") is True and digest(p["launch"])==current.get("launch_sha"),"profile_changed")
                 return {"phase":current["phase"],"launch":p["launch"]}
             check(not self.runtime.processes(APP),"game_running")
-            record={"schema":SCHEMA,"run":run,"phase":"preparing","before_sha":digest(before)}
-            save_json(self.record,record)
             from realism_pin import ID
+            previous=self.plugin._read(APP) if self.plugin._file(APP).exists() else None
+            if previous is not None:
+                check(previous.get("phase")=="done" and previous.get("files_ready") is True
+                      and previous.get("launch")==before,"profile_recovery_required")
+                if previous.get("opti_version")==ID and previous.get("scale")=="fsr3" and previous.get("fg")=="off":
+                    # Existing user-owned observer: borrow it without modifying files/options.
+                    self.profile()
+                    record={"schema":SCHEMA,"run":run,"phase":"prepared","before_sha":digest(before),
+                            "launch_sha":digest(before),"borrowed":True}
+                    save_json(self.record,record)
+                    return {"phase":"prepared","launch":before}
+                version=previous.get("opti_version")
+                check(previous.get("observation_log_before") is None
+                      and not previous.get("native_realism") and not previous.get("realism_auto_color")
+                      and (version is None or type(version) is str and not version.startswith(("realism-","telemetry-")))
+                      and type(previous.get("scale")) is str and type(previous.get("fg")) is str,
+                      "profile_recovery_required")
+                prior={k:previous.get(k) for k in ("scale","fg","opti_version","opti_proxy","original","launch","target")}
+            else:prior=None
+            record={"schema":SCHEMA,"run":run,"phase":"preparing","before_sha":digest(before),"prior":prior}
+            save_json(self.record,record)
             try:
                 # The exact managed transaction already verifies game paths, DLL
                 # ownership, external modifications and launch-option conflicts.
                 p=self.plugin._apply(APP,"fsr3","off",before,None,ID)
                 check(p.get("files_ready") is True and type(p.get("launch")) is str,"profile_prepare_failed")
-                record.update(phase="prepared",launch_sha=digest(p["launch"]))
+                record.update(phase="prepared",launch_sha=digest(p["launch"]),owned_sha=profile_digest(p))
                 save_json(self.record,record)
                 return {"phase":"prepared","launch":p["launch"]}
             except Exception:
@@ -144,7 +164,7 @@ class SessionBridge:
                 p=self.plugin._read(APP)
                 if p.get("phase")!="done":self.plugin._finish(APP,opts)
                 self.profile(current)
-                current["phase"]="confirmed";save_json(self.record,current)
+                current["phase"]="confirmed";current["owned_sha"]=profile_digest(self.plugin._read(APP));save_json(self.record,current)
             return {"phase":"confirmed"}
         if op=="arm":
             check(current.get("phase") in ("confirmed","armed"),"invalid_phase")
@@ -184,12 +204,57 @@ class SessionBridge:
             save_json(self.record,current)
             return {"report":report}
         if op=="release":
-            # Keep normal DeckBild rollback available. Do not force-close or
-            # reset a game, or touch Steam options outside the standard UI path.
+            # Live attach and a borrowed observer never own the productive profile.
+            if current.get("live_attach") or current.get("borrowed"):
+                self.record.unlink(missing_ok=True)
+                return {"phase":"released"}
+            # Older interrupted sessions have no trustworthy prior snapshot.
+            check("prior" in current,"profile_recovery_required")
+            if current["phase"] not in ("restore_pending","restore_applying","restore_prepared","restore_conflict"):
+                current["phase"]="restore_pending";current.pop("report",None)
+                save_json(self.record,current)
+            return {"phase":"restore_pending"}
+        if op=="restore_plan":
+            check(current.get("phase") in ("restore_pending","restore_applying","restore_prepared","restore_conflict"),"invalid_phase")
+            if current["phase"] in ("restore_applying","restore_conflict"):
+                raise ValueError("profile_recovery_required")
+            check(not self.runtime.processes(APP),"game_running")
+            opts=r["options"]
+            check(type(opts) is str and len(opts.encode())<=16384,"launch_not_confirmed")
+            if current["phase"]=="restore_prepared":
+                check(digest(opts) in (current.get("launch_sha"),current["before_sha"]),"profile_changed")
+                check(profile_digest(self.plugin._read(APP))==current["restore_sha"],"profile_changed")
+                return {"phase":"restore_prepared","launch":current["restore_launch"]}
             p=self.plugin._read(APP)
-            if p.get("observation_log_before") is not None and type(p.get("launch")) is str and digest(p["launch"])==current.get("launch_sha"):
-                p["fixed_measurement_managed"]=True
-                save_json(self.plugin._file(APP),p)
+            # If Steam launch was never committed, it may still be exactly the previous value.
+            check(digest(opts) in (current.get("launch_sha"),current["before_sha"]),"profile_changed")
+            check(current.get("owned_sha") and profile_digest(p)==current["owned_sha"],"profile_changed")
+            check(type(p.get("launch")) is str and digest(p["launch"])==current.get("launch_sha"),"profile_changed")
+            current["phase"]="restore_applying";save_json(self.record,current)
+            try:
+                prior=current["prior"]
+                if prior is None:
+                    restored=self.plugin._reset(APP,p["launch"])
+                    launch=restored["restore_to"]
+                else:
+                    restored=self.plugin._apply(APP,prior["scale"],prior["fg"],p["launch"],None,None,
+                                                fixed_restore_entry=prior["opti_version"])
+                    launch=restored["launch"]
+                    check(all(restored.get(k)==prior[k] for k in ("scale","fg","opti_version","opti_proxy","original","target")),"profile_recovery_required")
+                check(restored.get("files_ready") is True and type(launch) is str and digest(launch)==current["before_sha"],"profile_recovery_required")
+                current.update(phase="restore_prepared",restore_launch=launch,restore_sha=profile_digest(self.plugin._read(APP)))
+                save_json(self.record,current)
+                return {"phase":"restore_prepared","launch":launch}
+            except Exception:
+                current["phase"]="restore_conflict";save_json(self.record,current)
+                raise ValueError("profile_recovery_required")
+        if op=="restore_confirm":
+            check(current.get("phase")=="restore_prepared","invalid_phase")
+            check(not self.runtime.processes(APP),"game_running")
+            opts=r["options"]
+            check(type(opts) is str and digest(opts)==current["before_sha"],"launch_not_confirmed")
+            check(profile_digest(self.plugin._read(APP))==current["restore_sha"],"profile_changed")
+            self.plugin._finish(APP,opts)
             self.record.unlink(missing_ok=True)
             return {"phase":"released"}
         raise ValueError("invalid_request")
