@@ -1,0 +1,63 @@
+name: Runway trained context models on D3D12 scene textures
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-trained-context-ffx.yml'
+      - 'experiments/realism-lite/d3d12/trained-context-verify.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/d3d12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install numpy==1.26.4
+          New-Item -ItemType Directory -Path build
+      - name: Compile real pinned SDK and HLSL fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /I "..\..\..\ffx-sdk\Kits\FidelityFX\api\include" /I "..\..\..\ffx-sdk\Kits\FidelityFX\upscalers\include" runway-ffx-fixture.cpp /Fe:build\runway-ffx.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Fetch exact frozen factory model
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15588681553/zip" > factory.zip
+          echo 'b87c61474707ac74f573129aa0ba0973cad5351cb226ff9467d897cdbf76400f  factory.zip' | sha256sum -c
+          python -m zipfile -e factory.zip factory
+      - name: Run exact frozen model on real D3D12 textures
+        run: |
+          python trained-context-verify.py factory build/runway-ffx.exe build/evidence
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runway-trained-context-ffx-evidence
+          path: experiments/realism-lite/d3d12/build/evidence/
+          if-no-files-found: warn
