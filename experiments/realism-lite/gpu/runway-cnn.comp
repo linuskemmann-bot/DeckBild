@@ -12,6 +12,33 @@ layout(push_constant) uniform Settings {
 void main(){
  uint i=gl_GlobalInvocationID.x;
  uint lw=s.W/s.F,lh=s.H/s.F,lp=lw*lh,full=s.W*s.H;
+ // Opt-in mode 5: one thread per RGB pixel, same bilinear taps and source-only guard.
+ // Full feature layout, no changes to the qualified weights or correction policy.
+ if(s.mode==5){
+   if(i>=full)return;
+   uint base=full*s.Ch+i*3;
+   vec3 orig=vec3(x[base],x[base+1],x[base+2]);
+   vec3 next=orig;
+   if(s.enabled==1 && s.aux==1 && s.Ch==11 && x[i*s.Ch+10]==1.0){
+     vec2 uv=(vec2(i%s.W,i/s.W)+.5)*vec2(lw,lh)/vec2(s.W,s.H)-.5;
+     ivec2 b=ivec2(floor(uv)),lim=ivec2(lw,lh)-1;vec2 f=fract(uv);
+     vec3 v=vec3(0);
+     for(int y=0;y<2;y++)for(int x0=0;x0<2;x0++){
+       ivec2 q=clamp(b+ivec2(x0,y),ivec2(0),lim);
+       uint tap=s.src+(uint(q.y)*lw+uint(q.x))*3;
+       v+=vec3(a[tap],a[tap+1],a[tap+2])*(x0==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
+     }
+     float peak=max(orig.x,max(orig.y,orig.z));
+     float floorRGB=min(orig.x,min(orig.y,orig.z));
+     float strength=clamp((.98-peak)/.12,0.,1.)*clamp((peak-.005)/.035,0.,1.);
+     float cap=.1*(.25+.75*clamp(peak-floorRGB+.1,0.,1.));
+     next=clamp(orig+clamp(v,vec3(-cap),vec3(cap))*strength,0.,1.);
+   }
+   outRgb[base-full*s.Ch]=next.x;
+   outRgb[base-full*s.Ch+1]=next.y;
+   outRgb[base-full*s.Ch+2]=next.z;
+   return;
+ }
  if(s.mode==4){
    if(i>=full*3)return;
    uint pixel=i/3,c=i%3,px=pixel%s.W,py=pixel/s.W;
