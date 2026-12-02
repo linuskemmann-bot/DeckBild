@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "asset_id": "light-hall-25102-0",
+  "split": "validation",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild original temporal orthographic fixture",
+  "scene_sha256": "139c336b7094d3548d7c43dae874c3fbd0bc0eca7372ec8e2381386e4da3627a",
+  "frame": 1,
+  "width": 192,
+  "height": 112,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 32,
+  "profiles": {
+    "input": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "input": {
+      "file": "input.exr",
+      "sha256": "135694af7322ce97624f22ba997ecf948c61fa6899053d9bafe2e20205432ebf",
+      "bytes": 546295
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "302e3ebb1f749822a0c214d53e86dec26a160a56b3b64f946d8ab5d11fcf63da",
+      "bytes": 546310
+    }
+  },
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "input": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}

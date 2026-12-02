@@ -1,0 +1,84 @@
+{
+  "schema": "deckbild-neural-sequence-v1",
+  "encoding": "fixed shoulder + sRGB; source and target same transform",
+  "depth": "orthographic camera distance, meters (synthetic units)",
+  "motion": "backward pixels, x right y down, integer v1",
+  "stage": "synthetic pre-UI",
+  "channels": [
+    "rgb.r",
+    "rgb.g",
+    "rgb.b",
+    "depth.log",
+    "normal.x",
+    "normal.y",
+    "normal.z",
+    "motion.x",
+    "motion.y",
+    "previous.r",
+    "previous.g",
+    "previous.b",
+    "history.valid",
+    "geometry.valid"
+  ],
+  "runtime_approved": false,
+  "clips": [
+    {
+      "clip_id": "light-hall-25101",
+      "family": "light-hall",
+      "seed": 25101,
+      "split": "validation",
+      "file": "light-hall-25101.npz",
+      "sha256": "736d4a0157a35a35a32c7291133c9e1c26598cf349e36d42568854af32c39081",
+      "frames": [
+        {
+          "frame": 0,
+          "reset": true,
+          "source_manifest_sha256": "c1d342a9402d17e10757031e52647f8092206af96f15c09f2f760715d55e235c",
+          "valid_history_pixels": 0,
+          "invalid_history_pixels": 21504
+        },
+        {
+          "frame": 1,
+          "reset": false,
+          "source_manifest_sha256": "fda541758219b7ded516759e6f876defea1e9abf58aa9d3825865175b6d5253c",
+          "valid_history_pixels": 20869,
+          "invalid_history_pixels": 635
+        },
+        {
+          "frame": 2,
+          "reset": false,
+          "source_manifest_sha256": "eace348ddd98b73ae4585cad44edefbd9beff3562425f86c672bb6544befdf92",
+          "valid_history_pixels": 20869,
+          "invalid_history_pixels": 635
+        },
+        {
+          "frame": 3,
+          "reset": false,
+          "source_manifest_sha256": "47d690eecfeac202b00edf92976eb287119bab87827117ae68c8d8a0942f4be2",
+          "valid_history_pixels": 20869,
+          "invalid_history_pixels": 635
+        },
+        {
+          "frame": 4,
+          "reset": false,
+          "source_manifest_sha256": "e979a38c90ed746c89af4e8ff7f91c00be473505f6a337124b6dd8e6bae3ef74",
+          "valid_history_pixels": 20869,
+          "invalid_history_pixels": 635
+        },
+        {
+          "frame": 5,
+          "reset": false,
+          "source_manifest_sha256": "3d189f8a6cc1ff327d96fcb0e6f5d1afb9bf92c10f80a4abd4f7be8a018de429",
+          "valid_history_pixels": 20869,
+          "invalid_history_pixels": 635
+        }
+      ],
+      "license": "CC0-1.0",
+      "shape": [
+        6,
+        112,
+        192
+      ]
+    }
+  ]
+}
