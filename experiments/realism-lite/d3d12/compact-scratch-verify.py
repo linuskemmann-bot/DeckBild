@@ -1,7 +1,13 @@
 """Phase 11: exact frozen model, baseline vs compact scratch, independent CPU checks."""
 import argparse, json
 from pathlib import Path
-from risk_guard_d3d12 import run, sha
+import importlib.util
+spec=importlib.util.spec_from_file_location("risk_guard_d3d12",Path(__file__).with_name("risk-guard-d3d12.py"))
+if spec is None or spec.loader is None:
+    raise RuntimeError("Cannot load pinned D3D12 verifier")
+module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+run,sha=module.run,module.sha
 
 EXPECTED = "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 def main():
