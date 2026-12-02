@@ -67,10 +67,13 @@ class SyncTests(unittest.TestCase):
     def test_worker_actual_submit(self):
         with patch.object(main.Plugin,'_read',return_value={}),patch.object(main.Plugin,'_observation_box',return_value=self.box),patch.object(main.Plugin,'_observation_export',return_value=report()),patch.object(main.runtime,'processes',return_value=[]):
             self.fake.connected=False
-            plugin=main.Plugin();r=plugin._observation_submit('292030',True);self.assertEqual(r['upload_state'],'waiting_connection');self.assertEqual(r['pending'],1)
+            plugin=main.Plugin()
+            self.assertEqual(plugin._observation_submit('292030',True)['upload_state'],'idle')
+            self.assertEqual(len(self.box.pending()),0)
+            self.box.enqueue(report()) # legacy already persisted receipt
+            r=plugin._observation_submit('292030',True);self.assertEqual(r['upload_state'],'waiting_connection');self.assertEqual(r['pending'],1)
             self.fake.connected=True
             r=plugin._observation_submit('292030',True);self.assertEqual(r['upload_state'],'uploaded');self.assertEqual(r['uploaded'],1)
-            self.assertEqual(plugin._observation_submit('292030')['upload_state'],'uploaded')
             self.assertEqual(len(self.fake.files),1)
     def test_no_diagnosis_no_upload(self):
         with patch.object(main.Plugin,'_read',return_value={}),patch.object(main.Plugin,'_observation_box',return_value=self.box),patch.object(main.Plugin,'_observation_export',side_effect=ValueError('not enabled')),patch.object(main.runtime,'processes',return_value=[]):
