@@ -4,7 +4,11 @@
 Texture2D<float4> rawColor:register(t0);
 StructuredBuffer<float> packed:register(t1);
 StructuredBuffer<float> predicted:register(t2);
+#ifdef DECKBILD_LINEAR_TEXTURE
+RWTexture2D<float4> destination:register(u0);
+#else
 RWStructuredBuffer<float> destination:register(u0);
+#endif
 cbuffer Settings:register(b0){uint W,H,sourceOffset,enabled;float exposure;};
 float inverseProxy(float v){
  float l=v<=.04045?v/12.92:pow((v+.055)/1.055,2.4);
@@ -32,5 +36,9 @@ void main(uint3 id:SV_DispatchThreadID){
        if(all(isfinite(next)))result=next;
     }
  }
+#ifdef DECKBILD_LINEAR_TEXTURE
+ destination[id.xy]=float4(result,original.a);
+#else
  destination[i*4]=result.x;destination[i*4+1]=result.y;destination[i*4+2]=result.z;destination[i*4+3]=original.a;
+#endif
 }
