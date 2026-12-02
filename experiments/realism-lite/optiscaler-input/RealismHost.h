@@ -174,6 +174,10 @@ void PresentPreview(IDXGISwapChain* sc,ID3D12CommandQueue* queue,bool eligible,U
             try{log("managed_preview=stopped reason=low_memory");}catch(...){}return;
         }
     }
+    if(!p.guard.Pending(p.output&&p.output->Pending(),now)){
+        p.stopped=true;RetirePreviewLocked(p);
+        try{log("managed_preview=stopped reason=gpu_budget");}catch(...){}return;
+    }
     if(p.output&&p.output->Pending()){ManagedStatus(p,"gpu_busy",log);return;}
     const bool scrgb=p.encoding==realism::OutputEncoding::ScRGB,pq=p.encoding==realism::OutputEncoding::PQ;
     if((scrgb||pq)&&!DualRequested())return;

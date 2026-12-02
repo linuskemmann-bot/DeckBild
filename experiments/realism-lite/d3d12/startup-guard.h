@@ -6,7 +6,7 @@ namespace realism {
 class MemoryGuard {
     bool stopped_=false;
 public:
-    static constexpr uint64_t ReserveBytes=1536ull*1024*1024;
+    static constexpr uint64_t ReserveBytes=2048ull*1024*1024;
     bool Sample(bool valid,uint64_t available,uint64_t total) noexcept {
         if(!valid||total<ReserveBytes||available>total||available<ReserveBytes)stopped_=true;
         return !stopped_;
@@ -16,13 +16,25 @@ public:
 class StartupGuard {
     const void* chain_=nullptr;
     const void* queue_=nullptr;
-    unsigned good_=0,slow_=0;
+    unsigned good_=0,slow_=0,busy_=0;
+    uint64_t pendingSince_=0;
+    bool pendingObserved_=false;
     uint64_t serial_=0;
     bool stopped_=false;
 public:
     static constexpr unsigned WarmupFrames=120;
     static constexpr double BudgetMs=4.;
     static constexpr unsigned SlowLimit=3;
+    static constexpr unsigned BusyLimit=8;
+    static constexpr uint64_t PendingLimitMs=250;
+    // Never submit again after sustained backlog. No wait and no release of live resources.
+    bool Pending(bool pending,uint64_t now) noexcept {
+        if(stopped_)return false;
+        if(!pending){busy_=0;pendingObserved_=false;return true;}
+        if(!pendingObserved_){pendingObserved_=true;pendingSince_=now;}
+        if(++busy_>=BusyLimit||now<pendingSince_||now-pendingSince_>=PendingLimitMs)stopped_=true;
+        return !stopped_;
+    }
     bool Ready(const void* chain,const void* queue)const noexcept{
         return !stopped_&&chain&&queue&&chain==chain_&&queue==queue_&&good_>=WarmupFrames;
     }
@@ -32,10 +44,12 @@ public:
         if(!success){good_=0;return;}
         if(good_<WarmupFrames)++good_;
     }
-    void Reset(const void* chain) noexcept {if(chain==chain_){good_=0;slow_=0;}}
+    void Reset(const void* chain) noexcept {if(chain==chain_){good_=0;slow_=0;busy_=0;pendingObserved_=false;}}
     void Sample(uint64_t serial,double ms) noexcept{
-        if(stopped_||!serial||serial<=serial_||!std::isfinite(ms)||ms<0)return;
-        serial_=serial;slow_=ms>BudgetMs?slow_+1:0;
+        if(stopped_||!serial||serial<=serial_)return;
+        serial_=serial;
+        if(!std::isfinite(ms)||ms<=0){stopped_=true;return;}
+        slow_=ms>BudgetMs?slow_+1:0;
         if(slow_>=SlowLimit)stopped_=true;
     }
     void Stop() noexcept {stopped_=true;}

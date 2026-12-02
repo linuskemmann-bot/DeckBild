@@ -19,7 +19,7 @@ int main(){
  g.Presented(&c,&b,true,true);if(g.Ready(&a,&b)||g.Ready(&c,&b))return 7;
  for(unsigned i=1;i<StartupGuard::WarmupFrames;i++)g.Presented(&c,&b,true,true);
  if(!g.Ready(&c,&b))return 8;
- g.Sample(1,5);g.Sample(1,6);g.Sample(2,std::numeric_limits<double>::quiet_NaN());
+ g.Sample(1,5);g.Sample(1,6);
  g.Sample(2,5);g.Sample(3,3);g.Sample(4,5);g.Sample(5,5);
  if(g.Stopped())return 9;
  g.Sample(6,5);if(!g.Stopped()||g.Ready(&c,&b))return 10;
@@ -31,6 +31,15 @@ int main(){
  if(mem.Sample(true,8ull<<30,16ull<<30))return 14;
  realism::MemoryGuard missing,invalid;
  if(missing.Sample(false,0,0)||invalid.Sample(true,17ull<<30,16ull<<30))return 15;
- std::cout<<"native_memory_guard_verified=1 latched_low_memory_stop=1 reserve_mib=1536\n";
+ StartupGuard busy,elapsed,invalidTime,zeroTime,intermittent;
+ for(unsigned j=0;j<StartupGuard::BusyLimit-1;j++)if(!busy.Pending(true,10+j))return 16;
+ if(busy.Pending(true,20)||!busy.Stopped()||busy.Pending(false,21))return 17;
+ if(!elapsed.Pending(true,100)||elapsed.Pending(true,100+StartupGuard::PendingLimitMs))return 18;
+ invalidTime.Sample(1,std::numeric_limits<double>::quiet_NaN());if(!invalidTime.Stopped())return 19;
+ zeroTime.Sample(1,0);if(!zeroTime.Stopped())return 20;
+ for(unsigned j=0;j<30;j++)if(!intermittent.Pending(true,j*2)||!intermittent.Pending(false,j*2+1))return 21;
+ StartupGuard backward;if(!backward.Pending(true,100)||backward.Pending(true,99))return 22;
+ std::cout<<"native_memory_guard_verified=1 latched_low_memory_stop=1 reserve_mib=2048\n";
+ std::cout<<"pending_watchdog_verified=1 invalid_timing_stop=1 transient_busy_allowed=1\n";
  std::cout<<"startup_guard_verified=1 exact_120_present_warmup=1 duplicate_timing_ignored=1 irreversible_budget_stop=1\n";
 }

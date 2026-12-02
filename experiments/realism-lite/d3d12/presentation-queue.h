@@ -5,6 +5,7 @@
 // until Retire() succeeds. It must not be used on pre-UI scene textures.
 #include "shadow-record.h"
 #include <memory>
+#include <limits>
 namespace realism {
 enum class PresentationResult { Bypass, Busy, Submitted, Failed };
 struct PresentationPermit {
@@ -58,6 +59,9 @@ class PresentationQueue {
     }
     void ReadTiming() noexcept {
         if(!timingReadback_||!timingQueries_||!timingFrequency_)return;
+        // A retired submission without a valid sample must not silently
+        // authorize unmeasured correction. Publish the exact completed serial.
+        timingSerial_=serial_;timingMs_=std::numeric_limits<double>::quiet_NaN();
         void* data=nullptr;D3D12_RANGE read{0,16},none{0,0};
         if(FAILED(timingReadback_->Map(0,&read,&data)))return;
         UINT64 ticks[2]{};if(data)std::memcpy(ticks,data,sizeof(ticks));

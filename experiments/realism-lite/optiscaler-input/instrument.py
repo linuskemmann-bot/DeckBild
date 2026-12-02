@@ -80,7 +80,7 @@ def instrument_present(src):
             '                    result = _real3->SetColorSpace1(hdrCS);\n                    if (RealismHost::DualRequested()) RealismHost::ConfirmColorSpace(_real, hdrCS, result);')
         src=src[:start]+body+src[end:]
     marker='            const bool isCurrent = IsCurrentSwapchain(this);'
-    src=replace_once(src,marker,marker+'\n            RealismHost::StopPreview(_real);\n            if (RealismHost::PreviewOptIn()) { WaitForGPUIdle(_device); RealismHost::RetirePreview(); }\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
+    src=replace_once(src,marker,marker+'\n            RealismHost::StopPreview(_real);\n            if (RealismHost::PreviewOptIn()) RealismHost::RetirePreview();\n            if (RealismHost::ShadowOptIn()) { WaitForGPUIdle(_device); RealismHost::RetireShadow(); }')
     # A display-mode transition also ends the experimental session.
     marker='HRESULT STDMETHODCALLTYPE WrappedIDXGISwapChain4::SetFullscreenState('
     entry=src.index('{',src.index(marker))+1
@@ -234,7 +234,7 @@ def instrument_native_present(src):
         if (RealismNative::OutputRequested()) {
             RealismNative::Output().Retire();
             RealismNative::Reason("present1_unsupported",[](const char* msg){spdlog::info("DeckBild Realism native: {}",msg);});
-            RealismNative::Output().Transition(_real, 0);
+            RealismNative::Warmup().Stop();\n            RealismNative::Output().Transition(_real, 0);
         }
         return _real1 ? _real1->Present1(SyncInterval, Flags, pPresentParameters) : DXGI_ERROR_DEVICE_REMOVED;
     }'''),

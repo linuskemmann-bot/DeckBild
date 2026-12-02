@@ -122,9 +122,9 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
     Output().Retire();
     // DXGI_PRESENT_TEST is a probe, not a rendered frame or effect failure.
     if(flags&DXGI_PRESENT_TEST)return;
-    if(nativeQueueChanged){Reason("queue_changed",log);return;}
-    if(!originalOwner||!creationQueue){Reason("owner_mismatch",log);return;}
-    if((flags&~DXGI_PRESENT_ALLOW_TEARING)!=0){Reason("present_flags",log);return;}
+    if(nativeQueueChanged){Warmup().Stop();Output().Transition(sc,0);Reason("queue_changed",log);return;}
+    if(!originalOwner||!creationQueue){Warmup().Stop();Output().Transition(sc,0);Reason("owner_mismatch",log);return;}
+    if((flags&~DXGI_PRESENT_ALLOW_TEARING)!=0){if(Output().HasOutputResources()){Warmup().Stop();Output().Transition(sc,0);}Reason("present_flags",log);return;}
     UINT64 completed=0;double correctionMs=0;
     if(Output().LastGpuTime(completed,correctionMs)){
         const bool wasStopped=Warmup().Stopped();Warmup().Sample(completed,correctionMs);
@@ -148,6 +148,10 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
         }
     }
     // Never queue a second correction while a previous one retains resources.
+    if(!Warmup().Pending(Output().Pending(),now)){
+        Output().Transition(sc,0);
+        try{log("native_preview=stopped reason=gpu_budget");}catch(...){}return;
+    }
     if(Output().Pending()){Reason("gpu_busy",log);return;}
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
     if(FAILED(creationQueue->QueryInterface(IID_PPV_ARGS(&queue)))){Reason("queue_interface",log);return;}
@@ -155,6 +159,7 @@ void Correct(IDXGISwapChain* sc,IUnknown* creationQueue,bool originalOwner,UINT 
     const auto result=AutoColorRequested()?Output().PresentAuto(sc,queue.Get(),flags,true,originalOwner):
         Output().Present(sc,queue.Get(),flags,true,originalOwner);
     if(result!=realism::PresentationResult::Submitted)Reason(Output().Reason(),log);
+    if(Output().Stopped()){Warmup().Stop();Output().Retire();}
     if(MeasureGpu()){
         static realism::GpuTimingStats stats;
         static ULONGLONG lastReport=0;
