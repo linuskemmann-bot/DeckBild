@@ -1,0 +1,70 @@
+name: Runway phase 13 cross-list scene handoff
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-queued-handoff.yml'
+      - 'experiments/realism-lite/d3d12/texture-handoff-verify.py'
+      - 'experiments/realism-lite/d3d12/runway-scene-lease.h'
+      - 'experiments/realism-lite/d3d12/runway-upscale-standin.hlsl'
+      - 'experiments/realism-lite/d3d12/runway-linear-texture.hlsl'
+      - 'experiments/realism-lite/d3d12/runway-texture-read.hlsl'
+      - 'experiments/realism-lite/d3d12/scene-linear-compose.hlsl'
+      - 'experiments/realism-lite/d3d12/runway-ffx-fixture.cpp'
+      - 'experiments/realism-lite/d3d12/risk-guard-d3d12.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 14
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/d3d12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install numpy==1.26.4
+          New-Item -ItemType Directory -Path build
+      - name: Compile real pinned SDK and HLSL fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /I "..\..\..\ffx-sdk\Kits\FidelityFX\api\include" /I "..\..\..\ffx-sdk\Kits\FidelityFX\upscalers\include" runway-ffx-fixture.cpp /Fe:build\runway-ffx.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Verify permanent frozen model
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p factory
+          gh api "repos/$GITHUB_REPOSITORY/contents/experiments/realism-lite/checkpoints/2026-12-02-runway-v10-qualified/blend/blend-0.125.npz?ref=a08f42249cf2aa7c0c762f876bb854078f93b1d2" --jq .content | base64 -d > factory/blend-0.125.npz
+          echo '02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e  factory/blend-0.125.npz' | sha256sum -c
+      - name: Run exact frozen model on real D3D12 textures
+        run: |
+          python texture-handoff-verify.py factory build/runway-ffx.exe build/evidence --queued
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runway-queued-handoff-evidence
+          path: experiments/realism-lite/d3d12/build/evidence/
+          if-no-files-found: warn
