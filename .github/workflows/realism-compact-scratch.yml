@@ -46,12 +46,16 @@ jobs:
           if errorlevel 1 exit /b 1
       - name: Verify permanent frozen model
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          echo '02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e  ../checkpoints/2026-12-02-runway-v10-qualified/blend/blend-0.125.npz' | sha256sum -c
+          mkdir -p factory
+          gh api "repos/$GITHUB_REPOSITORY/contents/experiments/realism-lite/checkpoints/2026-12-02-runway-v10-qualified/blend/blend-0.125.npz?ref=a08f42249cf2aa7c0c762f876bb854078f93b1d2" --jq .content | base64 -d > factory/blend-0.125.npz
+          echo '02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e  factory/blend-0.125.npz' | sha256sum -c
       - name: Run exact frozen model on real D3D12 textures
         run: |
-          python compact-scratch-verify.py ../checkpoints/2026-12-02-runway-v10-qualified/blend build/runway-ffx.exe build/evidence
+          python compact-scratch-verify.py factory build/runway-ffx.exe build/evidence
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
