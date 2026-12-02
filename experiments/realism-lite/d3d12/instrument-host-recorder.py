@@ -1,0 +1,70 @@
+"""Compile-test the owner recorder in the actual FSR fixture, not a game hook."""
+import hashlib,sys
+from pathlib import Path
+src,dst,weights,header=map(Path,sys.argv[1:])
+data=weights.read_bytes()
+if len(data)!=1107*4:raise ValueError("qualified weight ABI")
+# The source package was independently SHA-pinned by the workflow.
+header.write_text("#pragma once\nstatic const unsigned char deckbild_qualified_weights[]={"+",".join(str(x) for x in data)+"};\n",encoding="ascii")
+s=src.read_text(encoding="utf-8")
+def rep(a,b):
+    global s
+    if s.count(a)!=1:raise ValueError("anchor "+a[:80])
+    s=s.replace(a,b)
+rep('#include "runway-host-slot.h"','#include "runway-host-slot.h"\n#include "runway-host-recorder.h"')
+rep(' HostSlot hostSlot;', ''' HostSlot hostSlot;
+ HostRecorder recorder;
+ if(sameList)req(recorder.Init(t.d.Get()),"host recorder init");''')
+rep(' auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DIRECT
+ if(sameList){
+    auto td=color->GetDesc();td.Width=W*2;td.Height=H*2;td.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    auto target=t.resource(td,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    auto dst=t.buffer(UINT64(pixels)*64,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+    auto rb=t.buffer(UINT64(pixels)*64,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+    auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
+    t.srvTex(target,19);t.uav(dst,20);
+    current.commandList=t.l.Get();current.upscaleSize={W*2,H*2};
+    current.motionVectorScale={-2,2};current.jitterOffset={0,0};current.frameTimeDelta=16.667f;current.cameraFovAngleVertical=1;
+    current.output=ffxApiGetResourceDX12(target.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+    // Test harness, not a real game: the owner explicitly supplies all evidence
+    // and is responsible for the original list, command allocator and FSR context.
+    Evidence own=ev;own.dedicatedList=false;
+    ffxDispatchDescUpscale next=current;
+    auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,UINT64 gen,UINT64 native,bool restore){
+        return recorder.TryRecord(input,previous,t.l.Get(),t.q.Get(),t.fence.Get(),gen,native,t.signal+1,e,flags,flags,-2,2,.25f,-.5f,restore,false,directOn,next);
+    };
+    req(!attempt(current,own,frame+1,frame,false),"unproven restore admitted");
+    auto missing=own;missing.ownership=false;
+    req(!attempt(current,missing,frame+1,frame,true),"unproven owner admitted");
+    auto bad=current;bad.color.state=FFX_API_RESOURCE_STATE_COMMON;
+    req(!attempt(bad,own,frame+1,frame,true),"bad state admitted");
+    bad=current;bad.commandList=t.original.Get();
+    req(!attempt(bad,own,frame+1,frame,true),"wrong host list admitted");
+    req(!recorder.Busy()&&next.color.resource==current.color.resource,"denied call changed candidate");
+    if(frame)req(!attempt(current,own,frame,frame-1,true),"stale generation admitted");
+    req(attempt(current,own,frame+1,frame,true),"host recorder denied valid frame");
+    req(recorder.Busy()&&!recorder.Retire(),"retirement before submit");
+    req(next.color.resource!=current.color.resource&&next.output.resource==current.output.resource&&next.commandList==current.commandList,"descriptor changed");
+    req(!attempt(current,own,frame+2,frame+1,true),"busy recorder reused");
+    auto rc=provider->fn.Dispatch(&ctx,&next.header);
+    std::cout<<"direct_fsr_dispatch_rc="<<rc<<"\\n";
+    req(rc==FFX_API_RETURN_OK,"host fixture FSR dispatch failed");
+    t.transition(target,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    UINT dims[]={W*2,H*2};t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W*2+7)/8,(H*2+7)/8,1);
+    t.transition(dst,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rb.Get(),dst.Get());
+    HRESULT hr=t.submit();
+    req(recorder.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"owner receipt denied");
+    req(!recorder.Submitted(t.q.Get(),t.l.Get(),t.fence.Get(),frame+1,t.signal,hr),"duplicate receipt accepted");
+    check(hr);t.wait();
+    req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire(),"host recorder retirement failed");
+    t.save(rb,out+"-queued-upscale.f32");t.debugCheck();
+    std::cout<<"host_slot_frame="<<frame<<" exact_owner_receipt=1 retired=1\\n";
+    std::cout<<"host_recorder_frame="<<frame<<" reserved_before_record=1 denied_without_commands=1 owner_submits=1\\n";
+    std::cout<<"same_list_fsr=1 frame="<<frame<<" reset="<<reset<<" on="<<directOn<<" fence="<<t.signal<<" submissions=1 intermediate_cpu_wait=0\\n";
+    historyColor=color;historyDepth=depth;historyFrame=frame;
+    std::cout<<"sequence_frame="<<frame<<" reset="<<reset<<" consumer_fence="<<t.signal<<" gpu_history="<<gpuHistory<<" history_reuploads="<<(gpuHistory?0:2)<<"\\n";
+    continue;
+ }
+ #endif
+ auto packed=t.buffer(''')
+dst.write_text(s,encoding="utf-8")
