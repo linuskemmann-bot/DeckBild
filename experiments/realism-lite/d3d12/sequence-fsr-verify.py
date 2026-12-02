@@ -81,6 +81,22 @@ def main():
             err=float(np.max(np.abs(x-y)));assert np.isfinite(y).all() and np.any(y[...,:3]>0) and err<=2e-5
             rows.append({'frame':i,'reset':bool(reset),'max_error':err,'bit_exact':x.tobytes()==y.tobytes()})
         report['modes'][mode]={'one_context':True,'frames':rows};save()
+    # No weights or historical inputs may be opened by the true bypass.
+    missing=p.out/'intentionally-absent-weights.f32';assert not missing.exists()
+    for i in range(6):
+        for suffix in ('old-color','old-depth'):
+            (p.out/f'frame-{i}-{suffix}.f32').unlink(missing_ok=True)
+    b=invoke([p.direct_exe.resolve(),p.out/'frame',missing,p.out/'true-bypass',W,H,1,'pooled',1,4,'guard-compact-texture-queued',p.loader.resolve(),'bypass',6])
+    assert b.count('create_rc=0')==1 and 'sequence_contexts=1 completed_frames=6 final_fence=6' in b
+    bypass=[]
+    for i in range(6):
+        assert f'bypass_frame={i} reset={int(i in (0,3))} fence={i+1} model_dispatches=0 model_allocations=0' in b
+        x=(p.out/f'ref-off-{i}.f32').read_bytes()
+        y=(p.out/f'true-bypass-{i}-bypass.f32').read_bytes()
+        assert x==y
+        bypass.append({'frame':i,'bit_exact':True})
+    report['true_bypass']={'frames':bypass,'model_dispatches':0,'model_allocations':0,'weights_file_absent':True,'history_files_absent':True}
+    save()
     changes=[]
     for i in range(6):
         x,y=[np.fromfile(str(p.out/f'direct-{mode}-{i}-queued-upscale.f32'),'<f4').reshape(H*2,W*2,4) for mode in ('off','on')]
