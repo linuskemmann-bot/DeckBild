@@ -1,0 +1,37 @@
+{
+  "schema": "deckbild-phase13-hardware-evidence-1",
+  "source": "DeckBild-Lab v0.4.28",
+  "lab_commit": "e747601ccb412636145d52094c07d41384dd84c8",
+  "lab_zip_sha256": "a27cd4086cff8c758e92c91e47aa488d5f8754dd065853b85c78b5cfcb0a916b",
+  "fixture_revision": "precompiled-dxbc-v1",
+  "fixture_source_commit": "6065518d46ddf91fc18b90dfc6baddd883a0bc55",
+  "model_sha256": "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e",
+  "physical_amd_compatibility": "passed",
+  "proton": "GE-Proton10-32",
+  "api": "D3D12 via Proton",
+  "fsr": "3.1.6",
+  "input_extent": [
+    96,
+    64
+  ],
+  "output_extent": [
+    192,
+    128
+  ],
+  "modes": [
+    "bypass",
+    "same-off",
+    "same-on",
+    "on"
+  ],
+  "frames_per_mode": 6,
+  "frames": 24,
+  "max_off_vs_bypass_error": 0,
+  "max_same_vs_two_list_error": 0,
+  "sm51_pso_passed": true,
+  "sm50_physical_tested": false,
+  "physical_gpu_performance_measured": false,
+  "actual_game_route": false,
+  "runtime_approved": false,
+  "scope": "Synthetic isolated fixture; no raw private device report, no personal identifiers, no live-game integration or quality claim. The earlier WARP-only compatibility blocker is closed for this exact configuration."
+}
