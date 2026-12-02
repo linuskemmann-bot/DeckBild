@@ -1,0 +1,96 @@
+name: Build Direct Updater 0.2.7 latest-release compatibility fix
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/direct-updater-latest-fix.yml','experiments/realism-lite/updater-fix/patch_latest_fallback.py','experiments/realism-lite/updater-fix/test_latest_fallback.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: nukeador/deckyup
+          ref: 5856b8177c254cb7625f978d3214ba186ba88e7b
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply exact prior case fix and scoped latest-release discovery
+        run: |
+          set -euo pipefail
+          P=experiments/realism-lite/updater-fix
+          python3 "$P/patch_updater.py" upstream
+          python3 "$P/patch_latest_fallback.py" upstream
+          cp "$P/test_latest_fallback.py" upstream/
+          cd upstream
+          python3 -m unittest discover -s tests -v
+          python3 -m unittest -v test_latest_fallback
+      - name: Check actual public metadata and selected asset using patched code
+        working-directory: upstream
+        run: |
+          python3 - <<'PY'
+          import tempfile
+          from direct_updater.github_releases import GitHub,compatible_releases
+          from direct_updater.state import State
+          with tempfile.TemporaryDirectory() as d:
+              gh=GitHub(State(d))
+              for repo, name, version in (("linuskemmann-bot/DeckBild","DeckBild","v0.3.76"),("linuskemmann-bot/DeckBild-Lab","DeckBild Lab","v0.4.29")):
+                  r=gh._deckbild_latest(repo,True)
+                  assert r and r["tag_name"]==version,r
+                  matches,ambiguous=compatible_releases({"name":name},[r])
+                  assert matches and not ambiguous
+                  print("LIVE_LATEST_COMPATIBLE",repo,version,matches[0][2]["name"],flush=True)
+          PY
+      - name: Build and verify unofficial replacement ZIP
+        working-directory: upstream
+        run: |
+          npm install --global pnpm@9.15.9
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm typecheck
+          bash scripts/build-local.sh
+          mkdir -p ../output
+          cp dist-release/Decky-Direct-Updater.zip ../output/Decky-Direct-Updater-Fix.zip
+          git diff > ../output/upstream.patch
+          cp test_latest_fallback.py ../output/
+          git ls-files -z | tar --null -T - -czf ../output/Direct-Updater-Fix-source.tar.gz
+          cd ../output
+          sha256sum Decky-Direct-Updater-Fix.zip Direct-Updater-Fix-source.tar.gz upstream.patch test_latest_fallback.py > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Direct-Updater-Latest-Fix
+          path: output/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Direct-Updater-Latest-Fix
+          path: output
+      - name: Publish isolated unofficial prerelease, never replace DeckBild latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd output && sha256sum -c SHA256SUMS)
+          tag=direct-updater-fix-0.2.7
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Refusing overwrite'; exit 1; fi
+          gh release create "$tag" output/* --target "$GITHUB_SHA" --prerelease --latest=false --title "Unofficial Direct Updater 0.2.7 – DeckBild latest fallback" --notes "Unofficial AGPL-3.0 build from nukeador/deckyup 5856b8177c254cb7625f978d3214ba186ba88e7b. Prior case/manifest fix plus strict latest-release lookup for DeckBild and DeckBild Lab only. Regular ZIP security review retained; no private data repository accessed. Install explicitly in Gaming Mode via URL if needed. Source archive and patch supplied. No device installation performed."
+          gh api "repos/$GH_REPO/releases/tags/$tag" | jq -e '.prerelease==true and .draft==false and any(.assets[]; .name=="Decky-Direct-Updater-Fix.zip")'
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.3.76"'
