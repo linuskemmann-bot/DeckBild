@@ -1,0 +1,93 @@
+name: Qualify fixed DeckBild and Lab measurement pair
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/fixed-measurement-pair.yml','experiments/realism-lite/fixed-measurement/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      P: experiments/realism-lite/fixed-measurement
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 80e0606a55bc8df56153e9a100a9b0911a182739
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch exact published bases
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/deck.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.76/DeckBild-0.3.76.zip
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.29/DeckBild-Lab-0.4.29.zip
+          echo 'f6fd89f732c6dbebf682fea5726467270284dcc92774a67a1ac20a3ae319b20c  /tmp/deck.zip' | sha256sum -c
+          echo '60e854788f2fb8f43b9953b3f0826eed3b3e72847111152cda26a63271910d2d  /tmp/lab.zip' | sha256sum -c
+      - name: Build exact pair and verify unchanged binaries and UI
+        run: |
+          set -euo pipefail
+          python3 "$P/build_fixed_pair.py" /tmp/deck.zip /tmp/lab.zip lab-source out
+          node --check out/fixture/DeckBild/dist/index.js
+          node --check 'out/fixture/DeckBild Lab/dist/index.js'
+          python3 -m compileall -q out/fixture
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path("out/fixture/DeckBild Lab/dist/index.js").read_text()
+          assert s.count(':"Messung starten"')==1
+          assert all(x not in s for x in ('FSR-Hardwaretest starten','Hardwaretest starten · Spiele geschlossen','FSR-Bericht kopieren'))
+          assert 'await fixedWriteOptions(before,result.launch)' in s
+          assert 'await confirmMeasurement(confirmed)' in s
+          PY
+      - name: Actual packaged profile and bridge regression
+        run: |
+          set -euo pipefail
+          python3 "$P/test_fixed_bridge.py" out/fixture/DeckBild 2>&1 | tee out/fixed-bridge-tests.log
+          python3 experiments/realism-lite/optiscaler-input/test_observation_package.py out/fixture/DeckBild 2>&1 | tee out/profile-tests.log
+          python3 experiments/realism-lite/optiscaler-input/test_autosync_release.py out/fixture/DeckBild 2>&1 | tee out/autosync-tests.log
+      - name: Fixed measurement controller and prior Lab regressions
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/out/fixture/DeckBild Lab:$GITHUB_WORKSPACE/lab-source"
+          cd /tmp
+          python3 -m unittest -v test_fixed_measurement test_benchmark_upload test_fsr_upload test_hardware_benchmark test_worker_lifecycle 2>&1 | tee "$GITHUB_WORKSPACE/out/lab-tests.log"
+      - name: Existing DeckBild regression and actual updater gate
+        run: |
+          set -euo pipefail
+          export HOME="$(mktemp -d)"
+          cd out/fixture/DeckBild
+          python3 -m unittest discover -v -s tests 2>&1 | tee "$GITHUB_WORKSPACE/out/deck-offline-tests.log"
+          PYTHONPATH=tests:py_modules python3 - <<'PY'
+          import hashlib,os
+          from pathlib import Path
+          import test_update_package
+          import main
+          p=Path(os.environ['GITHUB_WORKSPACE'])/'out/DeckBild-0.3.77.zip'
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          r=main.Plugin()._update_request(p,'0.3.76','0.3.77',digest)
+          assert r['request'][:4]==[p.as_uri(),'DeckBild','0.3.77',digest]
+          PY
+      - name: Package provenance and preserve exact corresponding observer source
+        run: |
+          set -euo pipefail
+          gh release download v0.3.76 --pattern OptiScaler-corresponding-source-patch.zip --pattern OptiScaler-LICENSE.txt --dir out
+          echo 'e04cfca5e5880f7b0eb7619434d4ba9f51819baaf76526c1fe6ffa5da64218d1  out/OptiScaler-corresponding-source-patch.zip' | sha256sum -c
+          echo '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  out/OptiScaler-LICENSE.txt' | sha256sum -c
+          (cd out && sha256sum -c SHA256SUMS && sha256sum OptiScaler-corresponding-source-patch.zip OptiScaler-LICENSE.txt >> SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-fixed-measurement-pair-CI
+          path: |
+            out/*.zip
+            out/*.log
+            out/*.txt
+            out/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
