@@ -3,7 +3,7 @@
 // No discovery of game state, no hooks. Unknown layout or bindings deny replay.
 // Owner serializes recording and retains all resources addressed by GPU VAs
 // and descriptor tables, not only the heaps themselves.
-#include "runway-ffx-input.h"
+#include "runway-d3d12-identity.h"
 #include "runway-root-constants.h"
 #include <vector>
 namespace realism::runway {
@@ -123,8 +123,12 @@ public:
  }
  // Only for actual owner-provided, complete layout/heap/VA lifetime evidence.
  // Requiring both roots (even empty signatures) intentionally limits admission.
+ // Observed completeness is NOT ownership, lifetime or permission to replay.
+ bool BindingsKnown(UINT64 g)const noexcept{
+    return valid_&&generation_==g&&heapsSet_&&pso_&&complete(compute_)&&complete(graphics_)&&SUCCEEDED(d_->GetDeviceRemovedReason());
+ }
  bool Seal(UINT64 g,bool ownerLayoutAndLifetime)noexcept{
-    if(!accept(g)||!ownerLayoutAndLifetime||!heapsSet_||!pso_||!complete(compute_)||!complete(graphics_))return false;
+    if(!accept(g)||!ownerLayoutAndLifetime||!BindingsKnown(g))return false;
     sealed_=true;return true;
  }
  bool Ready(ID3D12GraphicsCommandList* l,UINT64 g)const noexcept{
