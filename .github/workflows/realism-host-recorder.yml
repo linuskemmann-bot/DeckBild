@@ -2,7 +2,7 @@ name: Realism neural FSR with sealed host binding restoration
 on:
   push:
     branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-host-recorder.yml','experiments/realism-lite/d3d12/runway-host-recorder.h','experiments/realism-lite/d3d12/runway-ffx-input.h','experiments/realism-lite/d3d12/instrument-host-recorder.py','experiments/realism-lite/d3d12/runway-late-slot.h','experiments/realism-lite/d3d12/late-slot-test.cpp','experiments/realism-lite/d3d12/runway-host-restore.h','experiments/realism-lite/d3d12/runway-root-constants.h']
+    paths: ['.github/workflows/realism-host-recorder.yml','experiments/realism-lite/d3d12/runway-host-recorder.h','experiments/realism-lite/d3d12/runway-ffx-input.h','experiments/realism-lite/d3d12/instrument-host-recorder.py','experiments/realism-lite/d3d12/runway-late-slot.h','experiments/realism-lite/d3d12/late-slot-test.cpp','experiments/realism-lite/d3d12/runway-host-restore.h','experiments/realism-lite/d3d12/runway-root-constants.h','experiments/realism-lite/d3d12/runway-render-plan.h','experiments/realism-lite/d3d12/render-plan-test.cpp','experiments/realism-lite/d3d12/private-recovery-verify.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -77,6 +77,15 @@ jobs:
           findstr /i "d3dcompiler D3DCompile" build\imports.txt
           if not errorlevel 1 exit /b 1
           exit /b 0
+      - name: Bounded render geometry and history admission
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\d3d12\render-plan-test.cpp /Fe:build\render-plan-test.exe
+          if errorlevel 1 exit /b 1
+          build\render-plan-test.exe
+          if errorlevel 1 exit /b 1
       - name: Real late-bound queue lifetime regression
         shell: cmd
         run: |
@@ -105,11 +114,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from pathlib import Path; rows=[f'host_restore_frame={i} sealed_before_record=1 replay_after_fsr=1 consumer_dispatch=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 sealed host binding restores after actual FSR dispatch')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual FSR with independent model history restarts
+        shell: pwsh
+        run: |
+          python experiments/realism-lite/d3d12/private-recovery-verify.py 'baseline/DeckBild Lab/fsr-preflight.exe' candidate ffx-sdk/Kits/FidelityFX/signedbin original recovery
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: owner-recorder-review-evidence
           path: |
             host/*.txt
+            recovery/*.txt
             build/imports.txt
           if-no-files-found: warn
