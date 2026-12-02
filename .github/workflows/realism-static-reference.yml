@@ -1,0 +1,54 @@
+name: Runway actual still-image reference packet and model baseline
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-static-reference.yml'
+      - 'experiments/realism-lite/teacher/static_reference.py'
+      - 'experiments/realism-lite/teacher/test_static_reference.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15584124962/zip" > dataset.zip
+          echo '6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e  dataset.zip' | sha256sum -c
+          python -m zipfile -e dataset.zip dataset
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15584349220/zip" > factory.zip
+          echo '2c0edb03571327bd6b30ff0fbace34b76a261ee5fef10e6f58971a9ec9b177bf  factory.zip' | sha256sum -c
+          python -m zipfile -e factory.zip factory
+      - run: |
+          python -m pip install numpy==1.26.4 Pillow==11.1.0 onnxruntime==1.20.1
+          python static_reference.py export dataset packet truth
+          python static_reference.py control packet control
+          PACKET=packet CONTROL=control TRUTH=truth python -m unittest -v test_static_reference
+          python static_reference.py evaluate packet truth factory control results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: static-reference-input-only
+          path: experiments/realism-lite/teacher/packet/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: static-reference-baseline-and-truth
+          path: |
+            experiments/realism-lite/teacher/truth/
+            experiments/realism-lite/teacher/results/
+          if-no-files-found: error
