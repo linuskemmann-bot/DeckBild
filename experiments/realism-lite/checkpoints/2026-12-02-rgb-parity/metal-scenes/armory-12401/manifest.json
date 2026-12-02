@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "asset_id": "armory-12401",
+  "split": "test",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild original forge/market illumination fixture",
+  "scene_sha256": "39cd3de194e4c4060ed1c04f229143575869a94a6d046464209409f67ea9531b",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 64,
+  "profiles": {
+    "input": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "input": {
+      "file": "input.exr",
+      "sha256": "f1b264b194c86132c180766e28cee0bbca3adf5684cad8eeafc2e811af439cd2",
+      "bytes": 1945596
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "a188c3c7fa8bab3abd0f72ed99969b9195ee6644844f97e608df376dd7442329",
+      "bytes": 1946207
+    }
+  },
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "input": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}
