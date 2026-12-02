@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: fixed-measurement-0.3.77
+  cancel-in-progress: false
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -91,3 +94,39 @@ jobs:
             out/SHA256SUMS
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/experimental/realism-host-recorder'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeckBild-fixed-measurement-pair-CI
+          path: release
+      - name: Publish qualified pair delivery assets with regular DeckBild updater release
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          python3 - <<'PY'
+          import json,zipfile
+          for name,folder,v in (("DeckBild-0.3.77.zip","DeckBild","0.3.77"),("DeckBild-Lab-0.4.30.zip","DeckBild Lab","0.4.30")):
+              with zipfile.ZipFile("release/"+name) as z:
+                  assert z.testzip() is None
+                  assert json.loads(z.read(folder+"/package.json"))["version"]==v
+          PY
+          test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.76
+          if gh release view v0.3.77 >/dev/null 2>&1; then echo 'Refusing overwrite'; exit 1; fi
+          gh release create v0.3.77 release/* --target "$GITHUB_SHA" --latest --title 'DeckBild 0.3.77 – Einheitliche Messung' --notes 'Reguläres Testupdate. DeckBild 0.3.77 und Lab 0.4.30 gehören zusammen. Erst beide Plugins aktualisieren. In Lab einmal Messung starten; alle Spiele vorher schließen, interne/externe FG ausschalten. Fester Hardware- und FSR-Test, anschließend Witcher 3 DX12 starten, mindestens 120 Sekunden spielen, vollständig schließen. Ein gemeinsamer Bericht wird automatisch privat übertragen. Die GPU-Binaries bleiben unverändert passiv; keine aktive neuronale Bildverbesserung. Getestet in simulierten Profil-/Hardware-/Upload-Umgebungen; realer Steam-Deck-Test steht aus. Lab-ZIP ist zusätzlich als exakt geprüfter Übergabe-Asset für den getrennten Lab-Updater enthalten.'
+          mkdir downloaded
+          gh release download v0.3.77 --pattern DeckBild-0.3.77.zip --pattern DeckBild-Lab-0.4.30.zip --pattern SHA256SUMS --dir downloaded
+          for name in DeckBild-0.3.77.zip DeckBild-Lab-0.4.30.zip SHA256SUMS; do cmp "downloaded/$name" "release/$name"; done
+          gh api "repos/$GH_REPO/releases/latest" | jq -e '.tag_name=="v0.3.77" and .prerelease==false and .draft==false'
+          echo 'exact_published_pair_assets_verified=1'
