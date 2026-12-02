@@ -40,7 +40,7 @@ inline bool Frustum(float n,float f,bool reverse,bool infinite,float& a,float& b
 }
 inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& previous,
  ID3D12GraphicsCommandList* owned,const Evidence& e,UINT flags,UINT previousFlags,bool linear,
- float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false){
+ float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false,bool typedHalfMotion=false){
  if(!device||!owned||!Device(device,owned)||owned->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||
  !e.preUI||!e.native||!e.encoding||!e.projection||!e.motion||!e.states||!e.ownership||(!sameHostList&&!e.dedicatedList)||!e.externalFGOff||
  (!current.reset&&!e.history)||current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||previous.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
@@ -52,7 +52,7 @@ inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,c
  if((extendedRender?!PlanRender(w,h,plan):(w<4||h<4||w>1280||h>800))||previous.renderSize.width!=w||previous.renderSize.height!=h)return false;
  if(!ColorTexture(device,current.color,w,h,typedHalfColor)||
  !Texture(device,current.depth,w,h,DXGI_FORMAT_R32_FLOAT)||
- !Texture(device,current.motionVectors,w,h,DXGI_FORMAT_R32G32_FLOAT)||
+ !Texture(device,current.motionVectors,w,h,typedHalfMotion?DXGI_FORMAT_R16G16_FLOAT:DXGI_FORMAT_R32G32_FLOAT)||
  !ColorTexture(device,previous.color,w,h,typedHalfColor)||
  !Texture(device,previous.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
  std::array<void*,5> resources={current.color.resource,current.depth.resource,current.motionVectors.resource,previous.color.resource,previous.depth.resource};
