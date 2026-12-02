@@ -54,7 +54,7 @@ def check_linear(prefix,raw,src,dst):
     limit=.5*np.maximum(raw[...,:3]/2,.02)+2e-6
     assert np.all(np.abs(v[mask,:3]-raw[mask,:3])<=limit[mask])
     return v,{'max_error':error,'changed_eligible':int(mask.sum()),'protected_exact':int((~mask).sum()),'off_exact':True,'invalid_exposure_exact':True,'alpha_exact':True,'bounded_delta':True}
-def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=False,queued=False,clean_fsr=False):
+def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=False,queued=False,clean_fsr=False,quantized_color=False,fp16_color=False):
     out.mkdir(parents=True,exist_ok=False)
     assert sha(weights)==expected_sha
     with np.load(weights,allow_pickle=False) as z:k={n:z[n] for n in z.files}
@@ -69,6 +69,11 @@ def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=F
         c[0,1]=[8.,.3,.1];c[0,2]=[-.02,.1,.4];c[0,3]=0.;c[0,4]=[.12,.23,.35]
         if clean_fsr:c=np.maximum(c,0)
         rgba=np.concatenate([c*2,rng.uniform(.25,1,(h,w,1)).astype('f4')],-1)
+        oldrgba=np.concatenate([old*.5,np.ones((h,w,1),'f4')],-1)
+        if quantized_color:
+            rgba=rgba.astype('f2').astype('f4');oldrgba=oldrgba.astype('f2').astype('f4')
+            c=rgba[...,:3]/2;old=oldrgba[...,:3]*2
+        assert not fp16_color or quantized_color
         z=np.full((h,w),3,'f4');pz=z.copy();pz[:,w//2]=5;z[0,0]=0
         p=projection(.1,100,True)
         d=np.where(z>0,p.a+p.b/np.maximum(z,.1),np.nan).astype('f4');pd=(p.a+p.b/pz).astype('f4')
@@ -76,10 +81,13 @@ def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=F
         if clean_fsr:
             d[0,0]=d[0,1];m[1,1]=0
         f0=out/case;f1=out/(case+'-actual')
-        for n,v in [('color',rgba),('old-color',np.concatenate([old*.5,np.ones((h,w,1),'f4')],-1)),('depth',d),('old-depth',pd),('motion',m)]:v.astype('<f4').tofile(str(f0)+'-'+n+'.f32')
+        for n,v in [('color',rgba),('old-color',oldrgba),('depth',d),('old-depth',pd),('motion',m)]:v.astype('<f4').tofile(str(f0)+'-'+n+'.f32')
         zz,g=decode_depth(d,p);pp,pg=decode_depth(pd,p);mv,mg=normalize_motion(m,(-2,2),(.25,-.5))
         rgb=proxy(c);prev=proxy(old);f,history=features(rgb,zz,g,mv,mg,prev,pp,pg,reset=reset)
-        subprocess.run([str(exe.resolve()),str(f0.resolve()),str(wf.resolve()),str(f1.resolve()),str(w),str(h),str(int(reset)),'pooled',str(dilation[0]),str(dilation[1]),'guard-compact-texture-queued' if queued else 'guard-compact-texture' if texture else 'guard-compact' if compact else 'guard'],check=True,timeout=90)
+        import os
+        env=os.environ.copy();env.pop('DECKBILD_FSR_FP16_COLOR',None)
+        if fp16_color:env['DECKBILD_FSR_FP16_COLOR']='1'
+        subprocess.run([str(exe.resolve()),str(f0.resolve()),str(wf.resolve()),str(f1.resolve()),str(w),str(h),str(int(reset)),'pooled',str(dilation[0]),str(dilation[1]),'guard-compact-texture-queued' if queued else 'guard-compact-texture' if texture else 'guard-compact' if compact else 'guard'],check=True,timeout=90,env=env)
         pack=np.fromfile(str(f1)+'-pack.f32','<f4');lh,lw=h//2,w//2;gpu=pack[:lh*lw*11].reshape(lh,lw,11);source=pack[lh*lw*11:lh*lw*11+w*h*3].reshape(h,w,3);valid=pack[-w*h:].reshape(h,w)
         assert np.array_equal(valid,f[...,10])
         expected=f[:lh*2,:lw*2].reshape(lh,2,lw,2,11).mean((1,3))
@@ -105,7 +113,7 @@ def run(weights,exe,out,model_name,dilation,expected_sha,compact=False,texture=F
             assert np.array_equal(downstream,expanded),(case,'queued 2x output mismatch')
             lininfo.update({'queued_downstream_exact':True,'downstream_pixels':h*w*4,'downstream_shape':[h*2,w*2]})
         results.append({'scene_linear':lininfo,'case':case,'shape':[h,w],'feature_max_error':err,'cnn_max_error':e,'history_valid':int(history.sum()),'mask_exact':True,'off_exact_proxy':True,'guard_protected_exact':True,'guard_protected_count':int(protected.sum())})
-    report={'runtime_approved':False,'backend':'D3D12 WARP','compact_scratch':compact,'texture_handoff':texture,'queued_handoff':queued,'model':model_name,'dilation':dilation,'model_sha256':sha(weights),'cases':results,'live_game_route':False,'logical_800p_bytes':{'original_pack':1280*800*14*4,'pooled_pack':(640*400*11+1280*800*3)*4,'original_pack_scratch_output':1280*800*17*4+640*400*16*3*4,'pooled_pack_scratch_output':(640*400*11+1280*800*6+640*400*16*3)*4,'guard_validity_plane':1280*800*4,'guarded_pooled_pack':(640*400*11+1280*800*4)*4,'guarded_pooled_pack_scratch_proxy_linear_output':(640*400*11+1280*800*11+640*400*16*(2 if compact else 3))*4}}
+    report={'runtime_approved':False,'backend':'D3D12 WARP','compact_scratch':compact,'quantized_color':quantized_color,'fp16_color':fp16_color,'texture_handoff':texture,'queued_handoff':queued,'model':model_name,'dilation':dilation,'model_sha256':sha(weights),'cases':results,'live_game_route':False,'logical_800p_bytes':{'original_pack':1280*800*14*4,'pooled_pack':(640*400*11+1280*800*3)*4,'original_pack_scratch_output':1280*800*17*4+640*400*16*3*4,'pooled_pack_scratch_output':(640*400*11+1280*800*6+640*400*16*3)*4,'guard_validity_plane':1280*800*4,'guarded_pooled_pack':(640*400*11+1280*800*4)*4,'guarded_pooled_pack_scratch_proxy_linear_output':(640*400*11+1280*800*11+640*400*16*(2 if compact else 3))*4}}
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n');print('risk_guard_d3d12_json='+json.dumps(report))
 if __name__=='__main__':
     a=argparse.ArgumentParser()
