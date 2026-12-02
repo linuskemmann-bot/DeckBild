@@ -1,0 +1,95 @@
+name: Realism actual OptiScaler FSR dispatch seam (compile only)
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths:
+      - '.github/workflows/realism-game-dispatch-seam.yml'
+      - 'experiments/realism-lite/optiscaler-input/RealismGameDispatch.h'
+      - 'experiments/realism-lite/optiscaler-input/instrument-game-dispatch.py'
+      - 'experiments/realism-lite/d3d12/runway-*.h'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: realism-game-dispatch-seam
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: e747601ccb412636145d52094c07d41384dd84c8
+          path: lab-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore exact qualified model and shader sources
+        shell: pwsh
+        run: |
+          curl.exe --fail --location --retry 4 -o base.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.28/DeckBild-Lab-0.4.28.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash base.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a27cd4086cff8c758e92c91e47aa488d5f8754dd065853b85c78b5cfcb0a916b') { throw 'model archive hash mismatch' }
+          Expand-Archive base.zip -DestinationPath baseline
+          Copy-Item 'baseline/DeckBild Lab/fsr-benchmark' model -Recurse
+          New-Item -ItemType Directory -Path build
+      - name: Precompile exact shaders and transaction regression
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT lab-source\fsr_compile_shaders.cpp /Fe:build\compile-shaders.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd model
+          ..\build\compile-shaders.exe
+          if errorlevel 1 exit /b 1
+          popd
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\d3d12\dispatch-transaction-test.cpp /Fe:build\dispatch-transaction-test.exe
+          if errorlevel 1 exit /b 1
+          build\dispatch-transaction-test.exe
+          if errorlevel 1 exit /b 1
+      - name: Apply exact upstream observation and dispatch seam
+        shell: pwsh
+        run: |
+          python experiments/realism-lite/optiscaler-input/instrument-submit-observe.py upstream
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py upstream
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python experiments/realism-lite/optiscaler-input/instrument-binding-observe.py upstream
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python experiments/realism-lite/optiscaler-input/instrument-game-dispatch.py upstream model
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile real OptiScaler with typed model boundary
+        working-directory: upstream
+        run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+      - name: Preserve source and evidence only, not a distributable DLL
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
+          New-Item -ItemType Directory -Path review
+          git -C upstream diff --binary | Set-Content -Encoding utf8 review/upstream.patch
+          Copy-Item upstream/OptiScaler/inputs/Realism*.h review/
+          Copy-Item upstream/OptiScaler/inputs/runway-*.h review/
+          Copy-Item upstream/OptiScaler/inputs/deckbild-*.h review/
+          @{"purpose"="compile_only";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"dll_sha256"=(Get-FileHash $dlls[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant();"null_owner_at_actual_dispatch"=$true;"actual_game_route"=$false;"runtime_approved"=$false;"execution"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: optiscaler-model-seam-compile-evidence
+          path: review/
+          if-no-files-found: error
+          retention-days: 30
