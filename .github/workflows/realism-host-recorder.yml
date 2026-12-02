@@ -1,4 +1,4 @@
-name: Realism owner-bound neural recorder
+name: Realism owner-bound neural recorder and private GPU history
 on:
   push:
     branches: [experimental/realism-host-recorder]
@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: realism-owner-recorder
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: windows-2022
@@ -86,6 +89,8 @@ jobs:
           python -c "from pathlib import Path; modes={'bypass':'bypass','same-on':'queued-upscale','same-off':'queued-upscale','on':'queued-upscale'}; names=[f'{m}-{i}-{s}.f32' for m,s in modes.items() for i in range(6)]; assert all((Path('original')/n).read_bytes()==(Path('host')/n).read_bytes() for n in names); print('PASS: host recorder and unchanged controls 24/24 original frames bit exact')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from pathlib import Path; rows=[f'host_recorder_frame={i} reserved_before_record=1 denied_without_commands=1 owner_submits=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 owner recording and fence retirement receipts')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; rows=[f'owned_history_frame={i} private_copy=1 recycled_engine_inputs=1 retired=1 reset={int(i in (0,3))}' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 private GPU history copies with recycled inputs and exact fence retirement')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
