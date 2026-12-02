@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: linuskemmann-bot/DeckBild-Lab
-          ref: 23ae1b3bfaad2878767f7a20b5e9f35ec5c7aca6
+          ref: 31681027b1c1b083f109988c0510ab8c7f7b182c
           path: lab-source
           persist-credentials: false
       - name: Fetch exact published bases
@@ -50,6 +50,7 @@ jobs:
           assert 'await confirmMeasurement(confirmed)' in s
           assert 'Messung stoppen' in s and 'if(result.live===true)return;' in s
           assert 'restore_measurement_profile' in s and 'await fixedCleanup()' in s
+          assert 'Spielstandard' in s and 'Spieleigenes Upscaling bleibt unverändert' in s
           d=Path("out/fixture/DeckBild/dist/index.js").read_text()
           assert all(x not in d for x in ("FSR-Diagnose aktivieren","FSR-Diagnose ausschalten","FSR-Bericht senden / erneut versuchen","Private FSR-Übertragung"))
           PY
