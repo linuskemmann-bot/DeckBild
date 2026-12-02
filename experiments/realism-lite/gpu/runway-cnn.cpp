@@ -1,0 +1,45 @@
+// Standalone common scene CNN Vulkan reference; no game modification.
+#define main deckbild_old_dispatch
+#include "dispatch-test.cpp"
+#undef main
+int main(int argc,char** argv){try{
+ if(argc!=11)throw std::runtime_error("usage: scene-cnn shader input weights output W H channels width blocks factor");
+ const std::string shader=argv[1],out=argv[4];
+ uint32_t W=std::stoul(argv[5]),H=std::stoul(argv[6]),Ch=std::stoul(argv[7]),N=std::stoul(argv[8]),B=std::stoul(argv[9]),F=std::stoul(argv[10]);
+ if(W<4||H<4||W>1280||H>800||(Ch!=3&&Ch!=11)||(N!=16&&N!=32)||B<1||B>3||(F!=2&&F!=4))throw std::runtime_error("unsupported shape");
+ uint32_t full=W*H,lp=(W/F)*(H/F),size=lp*N;
+ uint32_t count=N*Ch+N+B*(N*9+N+N*N+N)+3*N+3;
+ uint64_t bytes=4ull*(uint64_t(full)*(Ch+6)+count+3ull*size);
+ if(bytes>128ull*1024*1024)throw std::runtime_error("owned memory cap");
+ auto x=read(argv[2],size_t(full)*(Ch+3)),k=read(argv[3],count);
+ for(float v:x)if(!std::isfinite(v))throw std::runtime_error("bad input");
+ for(float v:k)if(!std::isfinite(v)||std::abs(v)>64)throw std::runtime_error("bad weight");
+ Context c;auto S=VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;auto D=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+ auto input=c.buffer(x.size()*4,S,x.data()),weights=c.buffer(k.size()*4,S,k.data()),scratch=c.buffer(size_t(size)*12,S),result=c.buffer(size_t(full)*12,S);
+ auto p=c.pipeline(shader,{D,D,D,D},48);c.bindBuffer(p,0,input);c.bindBuffer(p,1,weights);c.bindBuffer(p,2,scratch);c.bindBuffer(p,3,result);
+ VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+ auto sync=[&](){VkMemoryBarrier b{VK_STRUCTURE_TYPE_MEMORY_BARRIER};b.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT;vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,0,1,&b,0,nullptr,0,nullptr);};
+ auto dispatch=[&](uint32_t mode,uint32_t src,uint32_t aux,uint32_t dst,uint32_t offset,uint32_t enabled,uint32_t n){
+   uint32_t args[]={mode,W,H,Ch,N,F,src,aux,dst,offset,enabled,0};
+   vkCmdBindPipeline(c.cmd,VK_PIPELINE_BIND_POINT_COMPUTE,p.p);vkCmdBindDescriptorSets(c.cmd,VK_PIPELINE_BIND_POINT_COMPUTE,p.layout,0,1,&p.set,0,nullptr);vkCmdPushConstants(c.cmd,p.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,48,args);vkCmdDispatch(c.cmd,(n+127)/128,1,1);
+ };
+ auto execute=[&](bool on){
+   VK(vkResetCommandPool(c.dev,c.pool,0));VK(vkBeginCommandBuffer(c.cmd,&begin));
+   uint32_t active=0,other=size*2,depth=size,off=0;
+   if(on){
+     dispatch(0,0,0,active,off,1,size);sync();off+=N*Ch+N;
+     for(uint32_t b=0;b<B;b++){
+       dispatch(1,active,0,depth,off,1,size);sync();off+=N*9+N;
+       dispatch(2,active,depth,other,off,1,size);sync();off+=N*N+N;std::swap(active,other);
+     }
+     dispatch(3,active,0,depth,off,1,lp*3);sync();off+=3*N+3;
+     if(off!=count)throw std::runtime_error("weight ABI");
+   }
+   dispatch(4,depth,0,0,0,on?1:0,full*3);
+   VkMemoryBarrier host{VK_STRUCTURE_TYPE_MEMORY_BARRIER};host.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;host.dstAccessMask=VK_ACCESS_HOST_READ_BIT;vkCmdPipelineBarrier(c.cmd,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_HOST_BIT,0,1,&host,0,nullptr,0,nullptr);
+   VK(vkEndCommandBuffer(c.cmd));VkSubmitInfo sub{VK_STRUCTURE_TYPE_SUBMIT_INFO};sub.commandBufferCount=1;sub.pCommandBuffers=&c.cmd;VK(vkQueueSubmit(c.queue,1,&sub,VK_NULL_HANDLE));VK(vkQueueWaitIdle(c.queue));
+   c.save(result,out+(on?"-on.f32":"-off.f32"));
+ };
+ execute(true);execute(false);
+ std::cout<<"scene_cnn_dispatch=passed parameters="<<count<<" logical_buffer_bytes="<<bytes<<" dimensions="<<W<<"x"<<H<<"\n";return 0;
+ }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
