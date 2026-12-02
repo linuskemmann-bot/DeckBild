@@ -1,0 +1,43 @@
+name: Runway local reference client dry-run contract
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-reference-client.yml'
+      - 'experiments/realism-lite/teacher/reference_client.py'
+      - 'experiments/realism-lite/teacher/test_reference_client.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15586188014/zip" > packet.zip
+          echo '11f8aa65ba9a7ec4cb16899e81e50f3642e57a005eae40b4295229016f9a922a  packet.zip' | sha256sum -c
+          python -m zipfile -e packet.zip packet
+      - run: |
+          python -m pip install numpy==1.26.4 Pillow==11.1.0
+          PACKET=packet python -m unittest -v test_reference_client
+          python reference_client.py packet dlssnr-image.exe never-executed > dry-run.json
+          test ! -e never-executed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-client-dry-run
+          path: experiments/realism-lite/teacher/dry-run.json
+          if-no-files-found: error
