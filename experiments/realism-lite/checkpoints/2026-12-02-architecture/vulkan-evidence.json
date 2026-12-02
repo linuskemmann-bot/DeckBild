@@ -1,0 +1,402 @@
+{
+  "commit": "2e2f9daad04c3c61523f71c4de613373655916a3",
+  "run": 46834645270,
+  "hardware_package": {
+    "id": 15581569230,
+    "sha256": "6f8a0af03686abf37937dc8e3703c36f180001e67acfb40d13ca4da5e3f2287f",
+    "bytes": 910473
+  },
+  "evidence_artifact": {
+    "id": 15581629037,
+    "sha256": "e9077cb6cf6065866e0bda3d32dd21a13f3031b1bf10cec62d597fa39a18ba1a"
+  },
+  "software_device": "Mesa lavapipe",
+  "actual_gpu_readback": true,
+  "physical_deck_test": false,
+  "software_fallback_rejected": true,
+  "parity": {
+    "original388": {
+      "parameters": 388,
+      "low_max_error": 0,
+      "raw_max_error": 0.0001220703125,
+      "output_max_error": 0.0005298852920532227,
+      "bypass_exact": true,
+      "alpha_exact": true
+    },
+    "w128_f4": {
+      "parameters": 20612,
+      "low_max_error": 0,
+      "raw_max_error": 0.0001220703125,
+      "output_max_error": 0.0005169510841369629,
+      "bypass_exact": true,
+      "alpha_exact": true
+    },
+    "w12_f2": {
+      "parameters": 388,
+      "low_max_error": 0,
+      "raw_max_error": 0.0001220703125,
+      "output_max_error": 0.0005006194114685059,
+      "bypass_exact": true,
+      "alpha_exact": true
+    },
+    "w32_f4": {
+      "parameters": 2084,
+      "low_max_error": 0,
+      "raw_max_error": 0.0001220703125,
+      "output_max_error": 0.0005145668983459473,
+      "bypass_exact": true,
+      "alpha_exact": true
+    },
+    "w64_f4": {
+      "parameters": 6212,
+      "low_max_error": 0,
+      "raw_max_error": 0.0001220703125,
+      "output_max_error": 0.0005211830139160156,
+      "bypass_exact": true,
+      "alpha_exact": true
+    }
+  },
+  "metrics": [
+    {
+      "width": 12,
+      "depth": 1,
+      "factor": 2,
+      "parameters": 388,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": true,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2295312,
+      "downsample": {
+        "median_ms": 0.179115,
+        "p95_ms": 0.196212
+      },
+      "inference": {
+        "median_ms": 0.678705,
+        "p95_ms": 0.699275
+      },
+      "composite": {
+        "median_ms": 1.84297,
+        "p95_ms": 1.89161
+      },
+      "total": {
+        "median_ms": 2.68277,
+        "p95_ms": 2.78267
+      },
+      "model": "original388"
+    },
+    {
+      "width": 12,
+      "depth": 1,
+      "factor": 2,
+      "parameters": 388,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": false,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2295312,
+      "downsample": {
+        "median_ms": 0.111568,
+        "p95_ms": 0.168372
+      },
+      "inference": {
+        "median_ms": 0.109497,
+        "p95_ms": 0.110817
+      },
+      "composite": {
+        "median_ms": 0.394089,
+        "p95_ms": 0.437525
+      },
+      "total": {
+        "median_ms": 0.61615,
+        "p95_ms": 0.714725
+      },
+      "model": "original388"
+    },
+    {
+      "width": 12,
+      "depth": 1,
+      "factor": 2,
+      "parameters": 388,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": true,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2295312,
+      "downsample": {
+        "median_ms": 0.191825,
+        "p95_ms": 0.224629
+      },
+      "inference": {
+        "median_ms": 0.683726,
+        "p95_ms": 0.698433
+      },
+      "composite": {
+        "median_ms": 1.88436,
+        "p95_ms": 1.90624
+      },
+      "total": {
+        "median_ms": 2.7544,
+        "p95_ms": 2.82931
+      },
+      "model": "w12_f2"
+    },
+    {
+      "width": 12,
+      "depth": 1,
+      "factor": 2,
+      "parameters": 388,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": false,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2295312,
+      "downsample": {
+        "median_ms": 0.0943315,
+        "p95_ms": 0.170626
+      },
+      "inference": {
+        "median_ms": 0.0994,
+        "p95_ms": 0.117693
+      },
+      "composite": {
+        "median_ms": 0.338124,
+        "p95_ms": 0.387898
+      },
+      "total": {
+        "median_ms": 0.513721,
+        "p95_ms": 0.676217
+      },
+      "model": "w12_f2"
+    },
+    {
+      "width": 32,
+      "depth": 2,
+      "factor": 4,
+      "parameters": 2084,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": true,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2056336,
+      "downsample": {
+        "median_ms": 0.119079,
+        "p95_ms": 0.143387
+      },
+      "inference": {
+        "median_ms": 0.58884,
+        "p95_ms": 0.59575
+      },
+      "composite": {
+        "median_ms": 1.88068,
+        "p95_ms": 1.95362
+      },
+      "total": {
+        "median_ms": 2.57881,
+        "p95_ms": 2.69276
+      },
+      "model": "w32_f4"
+    },
+    {
+      "width": 32,
+      "depth": 2,
+      "factor": 4,
+      "parameters": 2084,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": false,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2056336,
+      "downsample": {
+        "median_ms": 0.0783125,
+        "p95_ms": 0.104975
+      },
+      "inference": {
+        "median_ms": 0.076023,
+        "p95_ms": 0.099382
+      },
+      "composite": {
+        "median_ms": 0.358028,
+        "p95_ms": 0.419889
+      },
+      "total": {
+        "median_ms": 0.509921,
+        "p95_ms": 0.610085
+      },
+      "model": "w32_f4"
+    },
+    {
+      "width": 64,
+      "depth": 2,
+      "factor": 4,
+      "parameters": 6212,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": true,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2072848,
+      "downsample": {
+        "median_ms": 0.136423,
+        "p95_ms": 0.173319
+      },
+      "inference": {
+        "median_ms": 6.73887,
+        "p95_ms": 7.67023
+      },
+      "composite": {
+        "median_ms": 1.98507,
+        "p95_ms": 2.48979
+      },
+      "total": {
+        "median_ms": 8.86276,
+        "p95_ms": 9.58119
+      },
+      "model": "w64_f4"
+    },
+    {
+      "width": 64,
+      "depth": 2,
+      "factor": 4,
+      "parameters": 6212,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": false,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2072848,
+      "downsample": {
+        "median_ms": 0.061496,
+        "p95_ms": 0.08083
+      },
+      "inference": {
+        "median_ms": 0.0583505,
+        "p95_ms": 0.076665
+      },
+      "composite": {
+        "median_ms": 0.374373,
+        "p95_ms": 0.38512
+      },
+      "total": {
+        "median_ms": 0.49422,
+        "p95_ms": 0.542615
+      },
+      "model": "w64_f4"
+    },
+    {
+      "width": 128,
+      "depth": 2,
+      "factor": 4,
+      "parameters": 20612,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": true,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2130448,
+      "downsample": {
+        "median_ms": 0.133798,
+        "p95_ms": 0.149814
+      },
+      "inference": {
+        "median_ms": 17.3441,
+        "p95_ms": 18.8822
+      },
+      "composite": {
+        "median_ms": 1.7701,
+        "p95_ms": 1.9425
+      },
+      "total": {
+        "median_ms": 19.2347,
+        "p95_ms": 20.9673
+      },
+      "model": "w128_f4"
+    },
+    {
+      "width": 128,
+      "depth": 2,
+      "factor": 4,
+      "parameters": 20612,
+      "full": [
+        256,
+        160
+      ],
+      "vendor_id": 65541,
+      "device_id": 0,
+      "device_type": 4,
+      "hardware_mode": false,
+      "enabled": false,
+      "samples": 4,
+      "owned_buffer_image_allocation_bytes": 2130448,
+      "downsample": {
+        "median_ms": 0.0712315,
+        "p95_ms": 0.085316
+      },
+      "inference": {
+        "median_ms": 0.0804475,
+        "p95_ms": 0.131679
+      },
+      "composite": {
+        "median_ms": 0.355831,
+        "p95_ms": 0.372982
+      },
+      "total": {
+        "median_ms": 0.500911,
+        "p95_ms": 0.589977
+      },
+      "model": "w128_f4"
+    }
+  ],
+  "runtime_approved": false
+}
