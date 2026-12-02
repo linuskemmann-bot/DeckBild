@@ -34,6 +34,18 @@ def replace_once(src,anchor,replacement):
     if src.count(anchor)!=1:raise ValueError('unexpected host layout: '+anchor)
     return src.replace(anchor,replacement,1)
 
+def instrument_fsr_backend(src):
+    src=replace_once(src,'#include "FSR31Feature_Dx12.h"','#include "FSR31Feature_Dx12.h"\n#include "../../inputs/RealismInput.h"')
+    anchor='    auto result = FfxApiProxy::D3D12_Dispatch(&_context, &params.header);'
+    return replace_once(src,anchor,'''    // Metadata only: actual chosen FSR backend, after upstream barriers.
+    if (RealismInput::Enabled())
+        RealismInput::InspectBackend(params, Device, InCommandList,
+            static_cast<unsigned long long>(_frameCount),
+            State::Instance().activeFgOutput == FGOutput::NoFG &&
+            State::Instance().currentFG == nullptr && !Config::Instance()->FGEnabled.value_or_default(),
+            [](const char* msg) { LOG_INFO("DeckBild Realism backend: {}", msg); });
+'''+anchor)
+
 def instrument_common(src):
     src=replace_once(src,'#include "NVNGX_Parameter.h"','#include "NVNGX_Parameter.h"\n#include "RealismHost.h"')
     anchor='        evalResult = deviceContext->feature->Evaluate(InCmdList, InParameters);'
@@ -362,7 +374,7 @@ if __name__=='__main__':
     changes={src:instrument(src.read_text(encoding='utf-8-sig')),
              common:instrument_common(common.read_text(encoding='utf-8-sig')),
              present:instrument_native_present(instrument_present(present.read_text(encoding='utf-8-sig')))}
-    for rel,fn in [('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory),('framegen/xefg/XeFG_Dx12.cpp',instrument_xefg_observation),('framegen/ffx/FSRFG_Dx12.cpp',instrument_fsrfg_observation)]:
+    for rel,fn in [('upscalers/fsr31/FSR31Feature_Dx12.cpp',instrument_fsr_backend),('dllmain.cpp',instrument_native_startup),('exports/dxgi.h',instrument_native_exports),('wrapped/wrapped_factory.cpp',instrument_native_factory),('framegen/xefg/XeFG_Dx12.cpp',instrument_xefg_observation),('framegen/ffx/FSRFG_Dx12.cpp',instrument_fsrfg_observation)]:
         p=root/'OptiScaler'/rel
         changes[p]=fn(p.read_text(encoding='utf-8-sig'))
     if a.lab_bridge is not None:
