@@ -6,6 +6,7 @@ from unittest.mock import patch
 # Reuse the exact successful disposable packaged profile fixture, including real DLL.
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"optiscaler-input"))
 from test_observation_package import Observation,main,A,B,L,S
+sys.modules.pop('game_observation',None)  # Fixture imports legacy parser; test packaged v2 parser.
 from measurement_bridge import SessionBridge
 D="DeckBild Realism context: stage=fsr_context_details feature_frame=12 provider=3.1.6 context_flags=8 dispatch_flags=0 camera_finite=1 camera=100,0.1,1,1 color_shape=1,1,1,3 depth_shape=1,1,1,3 motion_shape=1,1,1,3 output_shape=1,1,1,3 output_scaling=0 custom_exposure=0 sharpening=0 overlay_possible=0 execution=0"
 RUN="a"*32
