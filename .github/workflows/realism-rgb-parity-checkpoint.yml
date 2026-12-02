@@ -1,0 +1,76 @@
+name: Realism RGB parity and protected models checkpoint
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-rgb-parity-checkpoint.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/evidence
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/evidence/$1.zip"; echo "$3  /tmp/evidence/$1.zip" | sha256sum -c; }
+          fetch gpu-evidence 15579193047 e15ab36cf4ff7e4c369668873fb53c71adea6029bad8b21a5f23f6838ca68867
+          fetch gpu-scenes 15578808532 c17d49f8c77119415f5cb65f2ff65ff994b77c47ffb679726adae165beb0292e
+          fetch metal-models 15578639701 41caf9faa7c50a51280ca5e9b1c2ff43c772ca3aeddc723faeb67d532554972c
+          fetch metal-holdout 15579147938 97c9e6e8657dcbe3cae148de51356b8489f7a2330bd0485e41332344bcda56f3
+          fetch metal-scenes 15579464996 5f0fed2da391f0431ba14c3be39016dc9320d802c8720ea619cdaeb6f7d922a6
+          fetch hud-models 15580745427 0d370108fc2442a4db9936e2c2db7be0970a16996f63d5c264953ec6f9d13d1a
+          fetch hud-holdout 15581025498 49b824743707fe23cbf11c99f3c9ab52b05e479f54d23a162e3f4efad71faf57
+          fetch hud-scenes 15578399723 302f5ec93c4b7e37db1ae94a4b79af62b71782bb48040fdf238cbc2a7ce0e0ff
+          python3 - <<'PY'
+          import hashlib,json,pathlib,zipfile,struct,math
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-rgb-parity')
+          assert p.is_dir()
+          records={}
+          for zpath in sorted(pathlib.Path('/tmp/evidence').glob('*.zip')):
+              folder=p/zpath.stem;folder.mkdir()
+              with zipfile.ZipFile(zpath) as z:
+                  for name in z.namelist():
+                      if not name.endswith(('.json','.png','.dxbc','.rgba16f','.rgba8','.npz')):continue
+                      rel=pathlib.PurePosixPath(name)
+                      assert not rel.is_absolute() and '..' not in rel.parts
+                      target=folder.joinpath(*rel.parts);assert not target.exists()
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      data=z.read(name);target.write_bytes(data)
+          for group in ('metal-models','hud-models'):
+              report=list((p/group).rglob('training-report.json'));assert len(report)==1
+              r=json.loads(report[0].read_text())
+              assert r['runtime_approved'] is False and len(r['models'])==3
+              for name,v in r['models'].items():
+                  hits=list((p/group).rglob(name+'.json'));assert len(hits)==1
+                  pkg=json.loads(hits[0].read_text())
+                  raw=struct.pack('<388f',*pkg['weights'])
+                  assert pkg['parameters']==388 and pkg['runtime_approved'] is False
+                  assert all(math.isfinite(x) for x in pkg['weights'])
+                  assert hashlib.sha256(raw).hexdigest()==pkg['sha256']==v['sha256']
+          for file in sorted(p.rglob('*')):
+              if file.is_file() and file.name!='SHA256SUMS.json':
+                  records[str(file.relative_to(p))]=hashlib.sha256(file.read_bytes()).hexdigest()
+          (p/'SHA256SUMS.json').write_text(json.dumps(records,indent=2,sort_keys=True)+'\n')
+          print('verified_files',len(records),'frozen_models',6)
+          PY
+      - run: |
+          set -euo pipefail
+          branch=checkpoint/realism-rgb-parity-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "Checkpoint already exists; refusing overwrite"
+            exit 1
+          fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-rgb-parity
+          git commit -m "Archive exact RGB parity evidence and six independent material/HUD research candidates"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
