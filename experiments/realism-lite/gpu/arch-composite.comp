@@ -1,0 +1,43 @@
+#version 450
+// RGB-only soft reconstruction, generalized fixed 2x/4x model grid.
+// No claim of actual scene or HUD classification.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D fullColor;
+layout(set=0,binding=1) uniform sampler2D lowColor;
+layout(set=0,binding=2) uniform sampler2D residual;
+layout(rgba16f,set=0,binding=3) uniform writeonly image2D outputColor;
+layout(push_constant) uniform Settings {uint enabled;uint sdrConfirmed;uint factor;float strength;} cfg;
+bool finite4(vec4 x){return !any(isnan(x))&&!any(isinf(x));}
+bool valid(vec3 x){return finite4(vec4(x,0))&&all(greaterThanEqual(x,vec3(0)))&&all(lessThanEqual(x,vec3(1)));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=imageSize(outputColor),full=textureSize(fullColor,0),low=textureSize(lowColor,0);
+    if(any(greaterThanEqual(p,s)))return;
+    if(any(greaterThanEqual(p,full))){imageStore(outputColor,p,vec4(0));return;}
+    vec4 src=texelFetch(fullColor,p,0);
+    if(cfg.enabled!=1u||cfg.sdrConfirmed!=1u||(cfg.factor!=2u&&cfg.factor!=4u)||any(notEqual(s,full))||any(notEqual(full,low*int(cfg.factor)))||any(notEqual(low,textureSize(residual,0)))||!valid(src.rgb)||isnan(cfg.strength)||isinf(cfg.strength)||cfg.strength<=0.){imageStore(outputColor,p,src);return;}
+    float local=0.;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        vec3 c=texelFetch(fullColor,clamp(p+ivec2(x,y),ivec2(0),full-1),0).rgb;
+        if(!valid(c)){imageStore(outputColor,p,src);return;}
+        vec3 d=abs(c-src.rgb);local=max(local,max(d.r,max(d.g,d.b)));
+    }
+    float gate=clamp((local-.004)/.024,0.,1.)*clamp((.38-local)/.18,0.,1.);
+    if(gate==0.){imageStore(outputColor,p,src);return;}
+    vec2 uv=(vec2(p)+.5)/float(cfg.factor)-.5;ivec2 base=ivec2(floor(uv));vec2 f=fract(uv);
+    vec3 bilColor=vec3(0),diffs[4];vec4 bil=vec4(0),taps[4];float ws[4];
+    for(int y=0;y<2;y++)for(int x=0;x<2;x++){
+        ivec2 q=clamp(base+ivec2(x,y),ivec2(0),low-1);vec3 c=texelFetch(lowColor,q,0).rgb;vec4 r=texelFetch(residual,q,0);
+        if(!valid(c)||!finite4(r)||abs(r.a)>.25||any(greaterThan(abs(r.rgb),vec3(.101)))){imageStore(outputColor,p,src);return;}
+        int i=y*2+x;float k=(x==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
+        diffs[i]=src.rgb-c;taps[i]=r;ws[i]=k;bilColor+=k*c;bil+=k*r;
+    }
+    vec3 diff=src.rgb-bilColor;float dist=dot(diff,diff);vec4 mixed=bil;
+    if(dist>.0020){
+        vec4 guided=vec4(0);float total=0.;
+        for(int i=0;i<4;i++){float k=ws[i]*exp(-dot(diffs[i],diffs[i])/.0128);guided+=k*taps[i];total+=k;}
+        float t=clamp((dist-.0020)/.0010,0.,1.);t=t*t*(3.-2.*t);
+        mixed=mix(bil,guided/max(total,1e-8)*clamp(total/.25,0.,1.),t);
+    }
+    vec3 high=clamp(diff,vec3(-.12),vec3(.12))*clamp(1.-dist/.06,0.,1.);
+    imageStore(outputColor,p,vec4(clamp(src.rgb+(mixed.rgb+mixed.a*high)*gate*clamp(cfg.strength,0.,1.),0.,1.),src.a));
+}

@@ -1,0 +1,57 @@
+#version 450
+// Original, bounded scalable dense residual ABI. Research only.
+#ifndef WIDTH
+#define WIDTH 12
+#endif
+#ifndef DEPTH
+#define DEPTH 1
+#endif
+#if (WIDTH != 12 && WIDTH != 32 && WIDTH != 64 && WIDTH != 128) || (DEPTH != 1 && DEPTH != 2)
+#error unsupported architecture
+#endif
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0) uniform sampler2D lowColor;
+layout(std430,set=0,binding=1) readonly buffer Model {float w[];};
+layout(rgba16f,set=0,binding=2) uniform writeonly image2D residual;
+layout(push_constant) uniform Settings {uint enabled;uint sdrConfirmed;} cfg;
+const int FIRST=28*WIDTH;
+const int HEAD=FIRST+(DEPTH==2?WIDTH*(WIDTH+1):0);
+const int COUNT=HEAD+4*WIDTH+4;
+bool valid(vec3 x){return !any(isnan(x))&&!any(isinf(x))&&all(greaterThanEqual(x,vec3(0)))&&all(lessThanEqual(x,vec3(1)));}
+void invalid(ivec2 p){imageStore(residual,p,vec4(0,0,0,-2));}
+void main(){
+    ivec2 p=ivec2(gl_GlobalInvocationID.xy),s=imageSize(residual);
+    if(any(greaterThanEqual(p,s)))return;
+    if(cfg.enabled!=1u||cfg.sdrConfirmed!=1u||w.length()!=COUNT||any(notEqual(textureSize(lowColor,0),s))){invalid(p);return;}
+    vec3 n[9];int k=0;
+    for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        vec3 c=texelFetch(lowColor,clamp(p+ivec2(x,y),ivec2(0),s-1),0).rgb;
+        if(!valid(c)){invalid(p);return;}n[k++]=c-.5;
+    }
+    float a[WIDTH];
+    for(int j=0;j<WIDTH;j++){
+        float v=w[27*WIDTH+j];
+        for(int i=0;i<9;i++)for(int c=0;c<3;c++)v+=n[i][c]*w[(i*3+c)*WIDTH+j];
+        if(isnan(v)||isinf(v)){invalid(p);return;}a[j]=max(v,0.);
+    }
+#if DEPTH == 2
+    float b[WIDTH];
+    for(int j=0;j<WIDTH;j++){
+        float v=w[FIRST+WIDTH*WIDTH+j];
+        for(int i=0;i<WIDTH;i++)v+=a[i]*w[FIRST+i*WIDTH+j];
+        if(isnan(v)||isinf(v)){invalid(p);return;}b[j]=max(v,0.);
+    }
+#endif
+    vec4 delta=vec4(w[COUNT-4],w[COUNT-3],w[COUNT-2],w[COUNT-1]);
+    for(int j=0;j<WIDTH;j++){
+        int i=HEAD+4*j;
+#if DEPTH == 2
+        float v=b[j];
+#else
+        float v=a[j];
+#endif
+        delta+=v*vec4(w[i],w[i+1],w[i+2],w[i+3]);
+    }
+    if(any(isnan(delta))||any(isinf(delta))){invalid(p);return;}
+    imageStore(residual,p,clamp(delta,vec4(-.1,-.1,-.1,-.25),vec4(.1,.1,.1,.25)));
+}
