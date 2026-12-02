@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "asset_id": "courtyard-20302",
+  "split": "test",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild procedural material and textured lighting fixture",
+  "scene_sha256": "b7772a51204dac25b409e50be892ae81aaa4a222bee763af0af3a4bc39c6b8bf",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 64,
+  "profiles": {
+    "input": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "input": {
+      "file": "input.exr",
+      "sha256": "14143bf80694794b88c001167f8ae2c652d5220342372107161829c093b5d51c",
+      "bytes": 1422705
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "ba5d7197790878795326893034ddd47b90aeaf3a78f3b8c52b1f5a8f26abb39e",
+      "bytes": 1424143
+    }
+  },
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "input": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}

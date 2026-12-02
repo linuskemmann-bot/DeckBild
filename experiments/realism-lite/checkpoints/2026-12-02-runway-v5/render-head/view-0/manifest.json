@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "asset_id": "artec-head-runway-v5",
+  "split": "test",
+  "source_url": "https://www.artec3d.com/3d-models/head",
+  "license": "CC-BY-4.0",
+  "credit": "Head scan by Artec 3D, CC BY 4.0; DeckBild: normalized geometry, studio lighting and Blender render pairs. https://www.artec3d.com/3d-models/head https://creativecommons.org/licenses/by/4.0/ Neutral skin-color proxy, source has no textures.",
+  "scene_sha256": "204db77df55ae5f25df08d44086b0fc4399383bef47adda524ff5122e68edabe",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 64,
+  "profiles": {
+    "input": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "input": {
+      "file": "input.exr",
+      "sha256": "bf9972a06d25434a508bbb0fa74c66efa31b91628e3b924026ccefd6f24810df",
+      "bytes": 901378
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "16aee8293bea1fbc9ddb1f703d261b574c48dfe9d626ed940efa04dcb43afe08",
+      "bytes": 901308
+    }
+  },
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "input": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}

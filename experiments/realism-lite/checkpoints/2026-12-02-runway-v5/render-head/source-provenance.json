@@ -1,0 +1,25 @@
+{
+  "url": "https://cdn.artec3d.com/content-hub-3dmodels/man_bust_obj.zip?VersionId=1N60ZswVFe5Bmp4zFOXRqJ_TJsEypvfr",
+  "source": "https://www.artec3d.com/3d-models/head",
+  "license": "CC-BY-4.0",
+  "credit": "Head scan by Artec 3D, CC BY 4.0; DeckBild: normalized geometry, studio lighting and Blender render pairs. https://www.artec3d.com/3d-models/head https://creativecommons.org/licenses/by/4.0/",
+  "archive_sha256": "56f4ca5e7da8fd7cbaa10c6d0c46f76b56599d8578b78a71926e752f171b0843",
+  "archive_bytes": 4051275,
+  "geometry_only": true,
+  "original_files": {
+    "man bust obj/license.txt": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc",
+    "man bust obj/man_bust.obj": "8b81532b9de60e489ea095ae9bbde510c4a9874846b20af3de9647c23e96e03e"
+  },
+  "reference_repairs": [
+    {
+      "owner": "man bust obj/man_bust.obj",
+      "directive": "mtllib",
+      "original": "",
+      "resolved": null
+    }
+  ],
+  "normalized_files": {
+    "man bust obj/license.txt": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc",
+    "man bust obj/man_bust.obj": "51d05fa87f5ac5854fd23cfc70ff68dd00b27082df29c7d8de198e9ead623501"
+  }
+}

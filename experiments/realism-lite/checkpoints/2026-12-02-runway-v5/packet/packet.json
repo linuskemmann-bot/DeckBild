@@ -1,0 +1,248 @@
+{
+  "schema": "deckbild-static-reference-v1",
+  "encoding": "RGB8 display proxy, fixed shoulder and sRGB, no HDR",
+  "mode": "independent_still_reset",
+  "native_provider_input": false,
+  "frames": [
+    {
+      "id": "cloister-19500-000",
+      "file": "cloister-19500-000.png",
+      "sha256": "d0b1830e00aa208f6a4b05a81b80d6305020c3abe9362541f1f90f79100e860a",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "cloister-19500-001",
+      "file": "cloister-19500-001.png",
+      "sha256": "d5c769c4c0193f60fbbe33cae2c09873bf371865df8b597828f48d2de04b1b9e",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "cloister-19500-002",
+      "file": "cloister-19500-002.png",
+      "sha256": "c986c9ae9b22f30b2d58b263136a6a4323388dc3e3a574fc20af0873cd1e7c89",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "cloister-19500-003",
+      "file": "cloister-19500-003.png",
+      "sha256": "7d248eb1a03c5befff297901b82b9cd16afc84b3c135009f9cc58683263e3d96",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "cloister-19501-000",
+      "file": "cloister-19501-000.png",
+      "sha256": "eb0b542eee511054386820cab956d415739559ece77afc1bdcd6a353fdffa36c",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "cloister-19501-001",
+      "file": "cloister-19501-001.png",
+      "sha256": "d83e9ec8a8e18eced668563c2dc70c2a0375d3879ee29ddadd23923aa5fabbc8",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "cloister-19501-002",
+      "file": "cloister-19501-002.png",
+      "sha256": "364491aaad7c265101f2be2045913440af69143332393943f7b912b8dba7521a",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "cloister-19501-003",
+      "file": "cloister-19501-003.png",
+      "sha256": "53d8b8c8893532d6764198b0e430f2bc21503f4dcb42772efadf48ebb06f7118",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19400-000",
+      "file": "courtyard-19400-000.png",
+      "sha256": "0815d8871dcbea189ead12fd3a1782919a2c49829cd89431a21501302e247652",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19400-001",
+      "file": "courtyard-19400-001.png",
+      "sha256": "b24f152f184c43cb1e8ba437129b14b2ebb1868a3b5b79afd327082e42f99b10",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19400-002",
+      "file": "courtyard-19400-002.png",
+      "sha256": "5cf1f7c6b4d456e12ac32778a6e865f531a97c5b53109adfef8b22cb0a19c0b7",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19400-003",
+      "file": "courtyard-19400-003.png",
+      "sha256": "bfecf562696339bea5e1133304596680224a531faa96c987377d3d61ecb9db92",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19401-000",
+      "file": "courtyard-19401-000.png",
+      "sha256": "a410d7a19c66c8852992a1533629fe210349ee4b4e271fd18272c8538066d4c5",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19401-001",
+      "file": "courtyard-19401-001.png",
+      "sha256": "022a2657174e2cdf4594b7f088b14cf886d55c9c5b27fbd21c9ea892dd490c40",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19401-002",
+      "file": "courtyard-19401-002.png",
+      "sha256": "30c26ec61cbe494e8609008aa1e7d3a9e89e34a2ce2fc4ac54978a510579be37",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "courtyard-19401-003",
+      "file": "courtyard-19401-003.png",
+      "sha256": "52d9e749f80c200b1990f528f8a40ecb3ade9367d28154b526cb24a0176be058",
+      "shape": [
+        112,
+        192,
+        3
+      ],
+      "credit": "DeckBild original CC0",
+      "reset": true
+    },
+    {
+      "id": "perspective-000",
+      "file": "perspective-000.png",
+      "sha256": "fab3c5ebc9aa029c1d80f81ce592f4cef635a5658c0f092c06f4504faeefed7b",
+      "shape": [
+        160,
+        256,
+        3
+      ],
+      "credit": "Head scan by Artec 3D, CC BY 4.0; DeckBild: normalized geometry, studio lighting and Blender render pairs. https://www.artec3d.com/3d-models/head https://creativecommons.org/licenses/by/4.0/ Neutral skin-color proxy, source has no textures. | https://www.artec3d.com/3d-models/head | CC-BY-4.0",
+      "reset": true
+    },
+    {
+      "id": "perspective-001",
+      "file": "perspective-001.png",
+      "sha256": "e33e214ab5fc0b38af98f715da5d1aee4893d321b5f018d4528b5d2395b22531",
+      "shape": [
+        160,
+        256,
+        3
+      ],
+      "credit": "Head scan by Artec 3D, CC BY 4.0; DeckBild: normalized geometry, studio lighting and Blender render pairs. https://www.artec3d.com/3d-models/head https://creativecommons.org/licenses/by/4.0/ Neutral skin-color proxy, source has no textures. | https://www.artec3d.com/3d-models/head | CC-BY-4.0",
+      "reset": true
+    },
+    {
+      "id": "perspective-002",
+      "file": "perspective-002.png",
+      "sha256": "a1a9f44c92c0af786241885526fb2d5d7d03768174c4e7ce13109f6c0b80f359",
+      "shape": [
+        160,
+        256,
+        3
+      ],
+      "credit": "DeckBild procedural material and textured lighting fixture | https://github.com/linuskemmann-bot/DeckBild | CC0-1.0",
+      "reset": true
+    },
+    {
+      "id": "perspective-003",
+      "file": "perspective-003.png",
+      "sha256": "e50b979d8cdd619096449f0ae2b963341636c357dbea9037281d479d4dd91580",
+      "shape": [
+        160,
+        256,
+        3
+      ],
+      "credit": "DeckBild procedural material and textured lighting fixture | https://github.com/linuskemmann-bot/DeckBild | CC0-1.0",
+      "reset": true
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "packet_sha256": "a255fe92acf4473f3a896c99c090326c4a2a0efa21cf56260299fa939c90b9a8",
+  "frames": [
+    {
+      "id": "cloister-19500-000",
+      "file": "cloister-19500-000.npz",
+      "sha256": "c4f9e81f83c038a5a3359143504fc6a067f9d39efa3dd95ce9c179fe21b6a74e"
+    },
+    {
+      "id": "cloister-19500-001",
+      "file": "cloister-19500-001.npz",
+      "sha256": "75ea4da252f95ecc4c0557036780e954cb093135d0733533a29e6edc606ee610"
+    },
+    {
+      "id": "cloister-19500-002",
+      "file": "cloister-19500-002.npz",
+      "sha256": "d6a3faf5c592a982b1e42eb3daef1f72e69bb1128328ccbd23a6ea788573e9e2"
+    },
+    {
+      "id": "cloister-19500-003",
+      "file": "cloister-19500-003.npz",
+      "sha256": "783db5dbc779d16a34343a2b2833d309a4ab6461492ffaa668b67aa78b75bf87"
+    },
+    {
+      "id": "cloister-19501-000",
+      "file": "cloister-19501-000.npz",
+      "sha256": "7004edd7168ba3f15c715d638ff25bb46af6bc40aa8fd38d32d608c8d77ecd6e"
+    },
+    {
+      "id": "cloister-19501-001",
+      "file": "cloister-19501-001.npz",
+      "sha256": "3082e4b3dfb3803876deb1bec1aed4996bbd09411b7324ad943fa5bfdbaeb1a0"
+    },
+    {
+      "id": "cloister-19501-002",
+      "file": "cloister-19501-002.npz",
+      "sha256": "4d0c41cd2975d53b07b8a276a09d1969f30b321c62c70c010159e8b08de6f87b"
+    },
+    {
+      "id": "cloister-19501-003",
+      "file": "cloister-19501-003.npz",
+      "sha256": "c0306dd3b8855149de7cfdc0400996dbd8b1da5e9131c03aa2b28bc4f1400709"
+    },
+    {
+      "id": "courtyard-19400-000",
+      "file": "courtyard-19400-000.npz",
+      "sha256": "e8f35d450340923d7abadb26f0dc2f82fe5f54c944ba78d56bcf7f6d86c734ff"
+    },
+    {
+      "id": "courtyard-19400-001",
+      "file": "courtyard-19400-001.npz",
+      "sha256": "30b29cb03b0e769bd1fed39ceb4975e0e96b4a7c66cb1e63c063d703766e64fa"
+    },
+    {
+      "id": "courtyard-19400-002",
+      "file": "courtyard-19400-002.npz",
+      "sha256": "af42a7ae9163edc8baf229d2dc1748dccbd8d1406990240db7f96e16b6e912e1"
+    },
+    {
+      "id": "courtyard-19400-003",
+      "file": "courtyard-19400-003.npz",
+      "sha256": "d203895d5ddc14e7a716130eb98c6159921ee5355701a0b5730036081bbbe298"
+    },
+    {
+      "id": "courtyard-19401-000",
+      "file": "courtyard-19401-000.npz",
+      "sha256": "9d1c908bc2db24eef7b2a73518612c4a67f65f3acadddb1e4be43b19bdcda8b7"
+    },
+    {
+      "id": "courtyard-19401-001",
+      "file": "courtyard-19401-001.npz",
+      "sha256": "07b69045276ceb6399f407a03a79a2bb00de3cd972e64982969551b5fa224146"
+    },
+    {
+      "id": "courtyard-19401-002",
+      "file": "courtyard-19401-002.npz",
+      "sha256": "3b9498d4dc8875e2191ee1dc44a6c8049e92e161423690238a32462282cea676"
+    },
+    {
+      "id": "courtyard-19401-003",
+      "file": "courtyard-19401-003.npz",
+      "sha256": "7641954e3348453629c3b0ba2962d079c508937c5aa787746fded2ac6cc95912"
+    },
+    {
+      "id": "perspective-000",
+      "file": "perspective-000.npz",
+      "sha256": "eb76b0e2f002bf43d225c534b10f142ecf1aa95bfc42090d41ac82b0b5d7ae69"
+    },
+    {
+      "id": "perspective-001",
+      "file": "perspective-001.npz",
+      "sha256": "df4c043aaa6ef8adea31be60631607a2c4d2a3681bf37535670767254605b553"
+    },
+    {
+      "id": "perspective-002",
+      "file": "perspective-002.npz",
+      "sha256": "30843671c6b63edb2306dc0e6fe0959b961380d52a6817e14f5fe7400132e17f"
+    },
+    {
+      "id": "perspective-003",
+      "file": "perspective-003.npz",
+      "sha256": "a193d384ce4948c259430d3897c24d4c7519e3fc4c9c6eb7089ef89dc50632de"
+    }
+  ]
+}
