@@ -11,6 +11,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <cstring>
+#include <cstdint>
 #include <algorithm>
 #include <string>
 #include "runway-ffx-input.h"
@@ -67,9 +68,23 @@ struct Fixture{
   D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=W;desc.Height=H;desc.DepthOrArraySize=1;desc.MipLevels=1;desc.Format=fmt;desc.SampleDesc.Count=1;
   auto r=resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
   D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};UINT rows;UINT64 rowBytes,total;d->GetCopyableFootprints(&desc,0,1,0,&fp,&rows,&rowBytes,&total);
-  req(rowBytes==UINT64(W)*channels*4&&rows==H,"texture row");
+  const bool half=fmt==DXGI_FORMAT_R16G16B16A16_FLOAT;
+  req(rowBytes==UINT64(W)*channels*(half?2:4)&&rows==H,"texture row");
+  // Finite exactly representable normal half values or signed zero only.
+  std::vector<uint16_t> halfData;
+  if(half){
+    halfData.reserve(data.size());
+    for(float x:data){
+      uint32_t bits;std::memcpy(&bits,&x,4);
+      const uint16_t sign=uint16_t((bits>>16)&0x8000);
+      if((bits&0x7fffffff)==0){halfData.push_back(sign);continue;}
+      int e=int((bits>>23)&255)-127;
+      req(e>=-14&&e<=15&&(bits&0x1fff)==0,"half fixture not exactly representable");
+      halfData.push_back(uint16_t(sign|((e+15)<<10)|((bits>>13)&1023)));
+    }
+  }
   auto upload=buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);void* p=nullptr;D3D12_RANGE no{0,0};check(upload->Map(0,&no,&p));
-  for(UINT y=0;y<H;y++)std::memcpy((char*)p+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,data.data()+size_t(y)*W*channels,rowBytes);
+  for(UINT y=0;y<H;y++){const void* row=half?static_cast<const void*>(halfData.data()+size_t(y)*W*channels):static_cast<const void*>(data.data()+size_t(y)*W*channels);std::memcpy((char*)p+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,row,rowBytes);}
   upload->Unmap(0,nullptr);D3D12_TEXTURE_COPY_LOCATION a{},b{};a.pResource=r.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.pResource=upload.Get();b.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;b.PlacedFootprint=fp;l->CopyTextureRegion(&a,0,0,0,&b,nullptr);
   transition(r,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);keep.push_back(upload);return r;
  }
@@ -122,6 +137,10 @@ int main(int argc,char** argv){try{
 #endif
  req(argc==7||argc==8||argc==10||argc==11,"usage: fixture input-prefix weights output-prefix W H reset [pooled [dilation1 dilation2]]");bool pooled=argc>=8&&std::string(argv[7])=="pooled";req(argc==7||pooled,"unknown packing mode");UINT d1=argc>=10?std::stoul(argv[8]):1,d2=argc>=10?std::stoul(argv[9]):1;req(d1>=1&&d1<=8&&d2>=1&&d2<=8,"invalid dilation");const bool guarded=argc==11;const bool queuedHandoff=guarded&&std::string(argv[10])=="guard-compact-texture-queued";const bool textureHandoff=guarded&&(std::string(argv[10])=="guard-compact-texture"||queuedHandoff);const bool compact=guarded&&(std::string(argv[10])=="guard-compact"||textureHandoff);req(!guarded||(pooled&&(std::string(argv[10])=="guard"||compact)),"invalid guard");const std::string inputBase=argv[1],outputBase=argv[3];UINT W=std::stoul(argv[4]),H=std::stoul(argv[5]);bool reset=std::stoul(argv[6])!=0;
  req(W>=4&&H>=4&&W<=128&&H<=128,"fixture bounds");const UINT pixels=W*H,Ch=11,N=16,B=2,F=2,lp=(W/F)*(H/F),size=lp*N,count=1107;
+ char halfFlag[8]={};
+ const bool fp16Color=GetEnvironmentVariableA("DECKBILD_FSR_FP16_COLOR",halfFlag,8)==1&&halfFlag[0]=='1';
+ req(!fp16Color||(!direct&&textureHandoff&&!queuedHandoff),"FP16 color is isolated diagnostic only");
+ const auto colorFormat=fp16Color?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R32G32B32A32_FLOAT;
  Fixture t;
  req(!direct||(queuedHandoff&&reset&&W>=64&&H>=64),"direct fixture requires queued reset mode");
 #ifdef DECKBILD_FSR_DIRECT
@@ -139,7 +158,7 @@ int main(int argc,char** argv){try{
    check(t.al->Reset());check(t.upAl->Reset());check(t.l->Reset(t.al.Get(),nullptr));
    t.keep.clear();
  }
- auto color=t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-color.f32",pixels*4),4);
+ auto color=t.tex(W,H,colorFormat,read(in+"-color.f32",pixels*4),4);
  auto depth=t.tex(W,H,DXGI_FORMAT_R32_FLOAT,read(in+"-depth.f32",pixels),1);
  auto motion=t.tex(W,H,DXGI_FORMAT_R32G32_FLOAT,read(in+"-motion.f32",pixels*2),2);
 #ifdef DECKBILD_FSR_DIRECT
@@ -168,13 +187,14 @@ int main(int argc,char** argv){try{
 #endif
  const bool gpuHistory=frames>1&&frame>0;
  if(gpuHistory)req(historyColor&&historyDepth&&historyFrame+1==frame&&t.fence->GetCompletedValue()>=(sameList?frame:2*frame),"history not retired");
- Res oldColor=gpuHistory?historyColor:t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-old-color.f32",pixels*4),4);
+ Res oldColor=gpuHistory?historyColor:t.tex(W,H,colorFormat,read(in+"-old-color.f32",pixels*4),4);
  Res oldDepth=gpuHistory?historyDepth:t.tex(W,H,DXGI_FORMAT_R32_FLOAT,read(in+"-old-depth.f32",pixels),1);
  auto make=[&](Res c,Res d){ffxDispatchDescUpscale v{};v.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;v.commandList=t.original.Get();v.renderSize={W,H};v.upscaleSize={W,H};v.color=ffxApiGetResourceDX12(c.Get());v.depth=ffxApiGetResourceDX12(d.Get());v.motionVectors=ffxApiGetResourceDX12(motion.Get());v.preExposure=1;v.cameraNear=.1f;v.cameraFar=100.f;v.viewSpaceToMetersFactor=1;v.motionVectorScale={2.f,2.f};return v;};
  auto current=make(color,depth),previous=make(oldColor,oldDepth);current.preExposure=2;previous.preExposure=gpuHistory?2.f:.5f;current.reset=reset;
  Evidence ev{true,true,true,true,true,true,true,true,true,true};Parameters params{};const UINT flags=FFX_UPSCALE_ENABLE_DEPTH_INVERTED;
- auto accept=[&](const ffxDispatchDescUpscale& c,const ffxDispatchDescUpscale& p,const Evidence& e,UINT f,Parameters& v){return Prepare(t.d.Get(),c,p,t.l.Get(),e,f,flags,true,-2,2,.25f,-.5f,v);};
+ auto accept=[&](const ffxDispatchDescUpscale& c,const ffxDispatchDescUpscale& p,const Evidence& e,UINT f,Parameters& v){return Prepare(t.d.Get(),c,p,t.l.Get(),e,f,flags,true,-2,2,.25f,-.5f,v,fp16Color);};
  req(accept(current,previous,ev,flags,params),"valid FFX descriptor denied");
+ if(fp16Color){Parameters strict{};req(!Prepare(t.d.Get(),current,previous,t.l.Get(),ev,flags,flags,true,-2,2,.25f,-.5f,strict),"half admitted by default");}
  bool Evidence::*bits[]={&Evidence::preUI,&Evidence::native,&Evidence::encoding,&Evidence::projection,&Evidence::motion,&Evidence::states,&Evidence::ownership,&Evidence::dedicatedList,&Evidence::externalFGOff};
  for(auto bit:bits){auto e=ev;e.*bit=false;Parameters v{};req(!accept(current,previous,e,flags,v),"missing evidence accepted");}
  auto bad=current;bad.color.state=FFX_API_RESOURCE_STATE_COMMON;Parameters v{};req(!accept(bad,previous,ev,flags,v),"wrong state accepted");
@@ -234,7 +254,7 @@ int main(int argc,char** argv){try{
    check(t.d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&support,sizeof(support)));
    req((support.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)&&(support.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD)&&
        (support.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE),"texture output unsupported");
-   auto desc=color->GetDesc();desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+   auto desc=color->GetDesc();desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
    auto texture=t.resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
    req(!Same(texture.Get(),color.Get()),"aliased output");
    auto converted=ffxApiGetResourceDX12(texture.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
@@ -385,7 +405,7 @@ int main(int argc,char** argv){try{
 #endif
    std::cout<<"queued_handoff=1 producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" no_intermediate_cpu_wait=1 early_denials=14\n";
  }else t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.save(lr,out+"-linear.f32");t.save(lb,out+"-linear-off.f32");t.save(li,out+"-linear-invalid.f32");if(textureHandoff){t.save(tr,out+"-texture.f32");t.save(to,out+"-texture-off.f32");t.save(ti,out+"-texture-invalid.f32");t.save(ts,out+"-original.f32");}t.debugCheck();
- std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" pooled="<<pooled<<" feature_bytes="<<packed->GetDesc().Width<<" compact="<<compact<<" scratch_bytes="<<scratch->GetDesc().Width<<" texture_handoff="<<textureHandoff<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";
+ std::cout<<"ffx_scene_pack_and_cnn_actual=1 reset="<<reset<<" pooled="<<pooled<<" feature_bytes="<<packed->GetDesc().Width<<" compact="<<compact<<" scratch_bytes="<<scratch->GetDesc().Width<<" texture_handoff="<<textureHandoff<<" fp16_color="<<fp16Color<<" invalid_descriptors_denied=15 dedicated_list=1 debug_layer=1\n";
  }
 #ifdef DECKBILD_FSR_DIRECT
  req(provider->fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"context destroy failed");
