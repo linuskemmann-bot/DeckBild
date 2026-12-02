@@ -28,7 +28,10 @@ struct Provider {
    }
    return version!=0;
  }
- ffxContext create(ID3D12Device* d,UINT w,UINT h){
+ ffxContext create(ID3D12Device* d,UINT w,UINT h,UINT targetW=0,UINT targetH=0){
+   req((targetW==0)==(targetH==0),"partial target extent");
+   if(!targetW){targetW=w*2;targetH=h*2;}
+   req(targetW>=w&&targetH>=h&&targetW<=16384&&targetH<=16384,"invalid provider target");
    ffxOverrideVersion v{};v.header.type=FFX_API_DESC_TYPE_OVERRIDE_VERSION;v.versionId=version;
    ffxCreateContextDescUpscaleVersion hv{};hv.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION;
    hv.version=FFX_UPSCALER_VERSION;hv.header.pNext=&v.header;
@@ -36,7 +39,7 @@ struct Provider {
    backend.header.pNext=&hv.header;backend.device=d;
    ffxCreateContextDescUpscale u{};u.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
    u.header.pNext=&backend.header;u.flags=FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE|FFX_UPSCALE_ENABLE_DEPTH_INVERTED|FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
-   u.maxRenderSize={w,h};u.maxUpscaleSize={w*2,h*2};
+   u.maxRenderSize={w,h};u.maxUpscaleSize={targetW,targetH};
    ffxContext c=nullptr;auto r=fn.CreateContext(&c,&u.header,nullptr);
    std::cout<<"create_rc="<<r<<"\n";
    req(r==FFX_API_RETURN_OK&&c,"actual FSR context creation rejected");
