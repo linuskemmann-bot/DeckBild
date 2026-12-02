@@ -135,7 +135,7 @@ int main(int argc,char** argv){try{
  t.srvTex(color,0);t.srvTex(depth,1);t.srvTex(motion,2);t.srvTex(oldColor,3);t.srvTex(oldDepth,4);t.uav(packed,5);
  t.srvBuf(packed,6);t.srvBuf(weights,7);t.uav(scratch,8);t.uav(result,9);
  t.bind(pack,0,5);float guardFlag=guarded?1.f:0.f;static_assert(sizeof(Parameters)==80);UINT packConstants[20];std::memcpy(packConstants,&params,80);std::memcpy(&packConstants[18],&guardFlag,4);t.l->SetComputeRoot32BitConstants(2,20,packConstants,0);t.l->Dispatch(pooled?(W+15)/16:(W+7)/8,pooled?(H+15)/16:(H+7)/8,1);
- auto pr=t.buffer(packed->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ Res pr;if(!direct)pr=t.buffer(packed->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
  if(direct)t.transition(packed,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
  else{t.transition(packed,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(pr.Get(),packed.Get());t.transition(packed,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);}
  t.bind(cnn,6,8);auto dispatch=[&](UINT m,UINT src,UINT aux,UINT dst,UINT off,UINT on,UINT n){UINT c[]={m,W,H,Ch,N,F,src,aux,dst,off,on,guarded?2u:pooled?1u:0u};t.l->SetComputeRoot32BitConstants(2,12,c,0);t.l->Dispatch((n+127)/128,1,1);};
@@ -143,17 +143,21 @@ int main(int argc,char** argv){try{
  UINT active=0,other=compact?0:size*2,dep=size,off=0;dispatch(0,0,0,active,off,1,size);t.sync(scratch);off+=N*Ch+N;
  for(UINT b=0;b<B;b++){dispatch(1,active,b==0?d1:d2,dep,off,1,size);t.sync(scratch);off+=N*9+N;dispatch(2,active,dep,other,off,1,size);t.sync(scratch);off+=N*N+N;std::swap(active,other);}
  dispatch(3,active,0,dep,off,1,lp*3);t.sync(scratch);off+=3*N+3;req(off==count,"weight ABI");dispatch(4,dep,guarded?1u:0u,0,0,1,pixels*3);
- auto rr=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);auto br=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ Res rr,br;if(!direct){rr=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);br=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);}
  if(direct)t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
  else{t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rr.Get(),result.Get());t.transition(result,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);}
  // The CNN's display-domain correction is carried back to original scene-linear
  // RGBA on the same owned list. Readbacks only in this research fixture.
- auto comp=t.pipe(L"scene-linear-compose.hlsl",3,1,5);
- auto linearResult=t.buffer(UINT64(pixels)*16,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
- auto lr=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
- auto lb=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
- auto li=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
- t.srvTex(color,10);t.srvBuf(packed,11);t.srvBuf(result,12);t.uav(linearResult,13);
+ Fixture::Pipe comp;Res linearResult,lr,lb,li;
+ if(!direct){
+   comp=t.pipe(L"scene-linear-compose.hlsl",3,1,5);
+   linearResult=t.buffer(UINT64(pixels)*16,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+   lr=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+   lb=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+   li=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+   t.uav(linearResult,13);
+ }
+ t.srvTex(color,10);t.srvBuf(packed,11);t.srvBuf(result,12);
  struct ComposeConstants{UINT width,height,sourceOffset,enabled;float exposure;};
  static_assert(sizeof(ComposeConstants)==20);
  auto compose=[&](UINT enabled,float exp,Res readback){
@@ -187,9 +191,9 @@ int main(int argc,char** argv){try{
        candidate.commandList==current.commandList&&candidate.output.resource==current.output.resource,"descriptor changed");
    texComp=t.pipe(L"runway-linear-texture.hlsl",3,1,5);
    consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
-   t.uavTex(texture,14);t.srvTex(texture,15);t.uav(linearResult,16);t.srvTex(color,17);
+   t.uavTex(texture,14);t.srvTex(texture,15);if(!direct){t.uav(linearResult,16);t.srvTex(color,17);}
    auto makeReadback=[&](){return t.buffer(UINT64(pixels)*16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);};
-   tr=makeReadback();to=makeReadback();ti=makeReadback();ts=makeReadback();
+   if(!direct){tr=makeReadback();to=makeReadback();ti=makeReadback();ts=makeReadback();}
    UINT dims[]={W,H};
    auto consume=[&](UINT srv,Res readback){
      t.bind(consumer,srv,16);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W+7)/8,(H+7)/8,1);
@@ -285,7 +289,7 @@ int main(int argc,char** argv){try{
    req(lease.Retire()&&!lease.Pending()&&!lease.Retire(),"consumer retirement failed");
    t.save(queuedRead,out+"-queued-upscale.f32");
 #ifdef DECKBILD_FSR_DIRECT
-   if(direct){t.debugCheck();req(provider->fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"context destroy failed");std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";RemoveDllDirectory(cookie);return 0;}
+   if(direct){req(!pr&&!rr&&!br&&!linearResult&&!lr&&!lb&&!li&&!tr&&!to&&!ti&&!ts,"diagnostic allocation in direct route");t.debugCheck();req(provider->fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"context destroy failed");std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";RemoveDllDirectory(cookie);return 0;}
 #endif
    std::cout<<"queued_handoff=1 producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" no_intermediate_cpu_wait=1 early_denials=14\n";
  }else t.finish();t.save(pr,out+"-pack.f32");t.save(rr,out+"-on.f32");t.save(br,out+"-off.f32");t.save(lr,out+"-linear.f32");t.save(lb,out+"-linear-off.f32");t.save(li,out+"-linear-invalid.f32");if(textureHandoff){t.save(tr,out+"-texture.f32");t.save(to,out+"-texture-off.f32");t.save(ti,out+"-texture-invalid.f32");t.save(ts,out+"-original.f32");}t.debugCheck();
