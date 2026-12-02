@@ -86,13 +86,14 @@ struct Fixture{
 #include <memory>
 #endif
 int main(int argc,char** argv){try{
- bool direct=false,directOn=false;UINT frames=1;
+ bool direct=false,directOn=false,directBypass=false;UINT frames=1;
 #ifdef DECKBILD_FSR_DIRECT
  std::unique_ptr<Provider> provider;DLL_DIRECTORY_COOKIE cookie=nullptr;ffxContext ctx=nullptr;
  if(argc==13||argc==14){
    if(argc==14){frames=std::stoul(argv[13]);req(frames==6,"sequence contract requires six frames");}
    direct=true;directOn=std::string(argv[12])=="on";
-   req(directOn||std::string(argv[12])=="off","invalid direct mode");
+   directBypass=std::string(argv[12])=="bypass";
+   req(directOn||directBypass||std::string(argv[12])=="off","invalid direct mode");
    const std::filesystem::path dll=std::filesystem::u8path(argv[11]);
    req(dll.is_absolute(),"absolute official loader required");
    req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"DLL search policy");
@@ -115,13 +116,37 @@ int main(int argc,char** argv){try{
  const auto out=frames==1?outputBase:outputBase+"-"+std::to_string(frame);
  if(frames>1)reset=(frame==0||frame==3);
  if(frame){
-   std::swap(t.l,t.original);
+   if(!directBypass)std::swap(t.l,t.original);
    check(t.al->Reset());check(t.upAl->Reset());check(t.l->Reset(t.al.Get(),nullptr));
    t.keep.clear();
  }
  auto color=t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-color.f32",pixels*4),4);
  auto depth=t.tex(W,H,DXGI_FORMAT_R32_FLOAT,read(in+"-depth.f32",pixels),1);
  auto motion=t.tex(W,H,DXGI_FORMAT_R32G32_FLOAT,read(in+"-motion.f32",pixels*2),2);
+#ifdef DECKBILD_FSR_DIRECT
+ if(directBypass){
+   // True off: original inputs go straight to FSR. No model weights, history,
+   // neural buffers, composition, or producer/consumer lease are needed.
+   auto desc=color->GetDesc();desc.Width=W*2;desc.Height=H*2;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+   auto target=t.resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   auto dst=t.buffer(UINT64(pixels)*64,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+   auto rb=t.buffer(UINT64(pixels)*64,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+   auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
+   t.srvTex(target,0);t.uav(dst,1);
+   ffxDispatchDescUpscale d{};d.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;d.commandList=t.l.Get();
+   d.color=ffxApiGetResourceDX12(color.Get());d.depth=ffxApiGetResourceDX12(depth.Get());d.motionVectors=ffxApiGetResourceDX12(motion.Get());
+   d.output=ffxApiGetResourceDX12(target.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+   d.renderSize={W,H};d.upscaleSize={W*2,H*2};d.motionVectorScale={-2,2};d.jitterOffset={0,0};
+   d.frameTimeDelta=16.667f;d.preExposure=2;d.reset=reset;d.cameraNear=.1f;d.cameraFar=100;d.cameraFovAngleVertical=1;d.viewSpaceToMetersFactor=1;
+   req(provider->fn.Dispatch(&ctx,&d.header)==FFX_API_RETURN_OK,"bypass FSR dispatch failed");
+   t.transition(target,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   UINT dims[]={W*2,H*2};t.bind(consumer,0,1);t.l->SetComputeRoot32BitConstants(2,2,dims,0);t.l->Dispatch((W*2+7)/8,(H*2+7)/8,1);
+   t.transition(dst,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rb.Get(),dst.Get());
+   t.finish();t.save(rb,out+"-bypass.f32");t.debugCheck();
+   std::cout<<"bypass_frame="<<frame<<" reset="<<reset<<" fence="<<t.signal<<" model_dispatches=0 model_allocations=0\n";
+   continue;
+ }
+#endif
  const bool gpuHistory=frames>1&&frame>0;
  if(gpuHistory)req(historyColor&&historyDepth&&historyFrame+1==frame&&t.fence->GetCompletedValue()>=2*frame,"history not retired");
  Res oldColor=gpuHistory?historyColor:t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,read(in+"-old-color.f32",pixels*4),4);
