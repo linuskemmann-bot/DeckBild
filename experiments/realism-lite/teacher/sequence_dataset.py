@@ -85,7 +85,13 @@ def validate(root):
                 mask=history_mask(z['depth'][i],z['geometry'][i],z['object_index'][i],z['depth'][i-1],z['geometry'][i-1],z['object_index'][i-1],z['motion'][i])
                 assert np.array_equal(mask,z['history'][i])
                 f=features(z['input'][i],z['depth'][i],z['normal'][i],z['geometry'][i],z['motion'][i],mask,z['input'][i-1])
-                np.testing.assert_array_equal(f,z['features'][i])
+                stored=z['features'][i]
+                # Different CPU SIMD implementations of log1p can differ by one
+                # float32 ULP. Only that transcendental channel gets tolerance;
+                # stored bytes, motion, masks, RGB and normal remain exact.
+                np.testing.assert_array_equal(f[...,:3],stored[...,:3])
+                np.testing.assert_allclose(f[...,3],stored[...,3],rtol=0,atol=1.2e-7)
+                np.testing.assert_array_equal(f[...,4:],stored[...,4:])
     return m
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('raw',type=Path);p.add_argument('out',type=Path);a=p.parse_args();build(a.raw,a.out)
