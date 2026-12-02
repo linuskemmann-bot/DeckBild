@@ -1,0 +1,111 @@
+name: Realism RGB HUD preservation fine tuning
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths:
+      - '.github/workflows/realism-rgb-hud.yml'
+      - 'experiments/realism-lite/teacher/rgb-hud-student.py'
+      - 'experiments/realism-lite/teacher/render-rgb-hud.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pillow==11.3.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/$1.zip"; echo "$3  /tmp/$1.zip" | sha256sum -c; }
+          fetch initial 15541442312 9d81b054da7257a5c2b2107a27e009ebd77dfcb9fb81bfd5689a847c3ce9e7bc
+          fetch previous 15578639701 41caf9faa7c50a51280ca5e9b1c2ff43c772ca3aeddc723faeb67d532554972c
+          fetch newfailed 15579464996 5f0fed2da391f0431ba14c3be39016dc9320d802c8720ea619cdaeb6f7d922a6
+          fetch old 15539814589 07aac933aecd2a7b566279957ae911029da9f9fc0995bd13318e034c227f47ce
+          fetch failed 15579830224 ed2742738da2f763cdf389f6e500e9d0fc7776cfed0e9e218ae22e3fb2a8f0d0
+          fetch environment 15542710932 f2f3bb854fae1076bd979d45a84fec164a738561dbbc97b3eb996bba680a9992
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python rgb-hud-student.py train /tmp/initial.zip /tmp/previous.zip /tmp/old.zip /tmp/failed.zip /tmp/environment.zip /tmp/newfailed.zip frozen --steps 2000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rgb-hud-frozen
+          path: experiments/realism-lite/teacher/frozen/
+          if-no-files-found: error
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install bpy==4.2.0 'numpy<2' 'OpenEXR>=3.3,<4' pillow==11.3.0
+      - run: |
+          python render-rgb-hud.py unseen test
+          for p in unseen/*/manifest.json; do python prepare_tensors.py "$p" "$(dirname "$p")/pair.npz"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rgb-hud-unseen
+          path: |
+            experiments/realism-lite/teacher/unseen/**/pair.npz
+            experiments/realism-lite/teacher/unseen/**/manifest.json
+          if-no-files-found: error
+  test:
+    needs: [train, render]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rgb-hud-frozen
+          path: experiments/realism-lite/teacher/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: rgb-hud-unseen
+          path: experiments/realism-lite/teacher/unseen
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15541442312/zip" > /tmp/initial.zip
+          echo '9d81b054da7257a5c2b2107a27e009ebd77dfcb9fb81bfd5689a847c3ce9e7bc  /tmp/initial.zip' | sha256sum -c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15578639701/zip" > /tmp/previous.zip
+          echo '41caf9faa7c50a51280ca5e9b1c2ff43c772ca3aeddc723faeb67d532554972c  /tmp/previous.zip' | sha256sum -c
+          python -m pip install numpy==2.2.6 pillow==11.3.0
+      - env:
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python rgb-hud-student.py test /tmp/initial.zip /tmp/previous.zip frozen unseen evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rgb-hud-holdout-report
+          path: experiments/realism-lite/teacher/evidence/
+          if-no-files-found: error
