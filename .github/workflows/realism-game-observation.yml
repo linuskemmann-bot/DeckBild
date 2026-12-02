@@ -1,0 +1,21 @@
+name: Realism game observation receipt
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/realism-game-observation.yml','experiments/realism-lite/optiscaler-input/game_observation.py','experiments/realism-lite/optiscaler-input/test_game_observation.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate private observation schema
+        working-directory: experiments/realism-lite/optiscaler-input
+        run: python -m unittest -v test_game_observation
