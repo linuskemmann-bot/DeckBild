@@ -1,0 +1,75 @@
+name: Runway qualified model durable archive
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-qualified-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/qualified
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/qualified/$1.zip"; echo "$3  /tmp/qualified/$1.zip" | sha256sum -c; }
+          fetch finetune 15592291682 b963a630074480c3fcc1b763e4a3d1ddd53f879efdaad967c1598f4b2c8e215c
+          fetch blend 15592141685 95d4ff1c5aeda6699469bee7492c8eba9bbf5e479a7ea48e0e4684aefc7fd89b
+          fetch blend-light-0 15590848038 557449a9ec2832f9fd582cd2c44e26675036a57cb0b1fed2a1d6f41aa46aa5cc
+          fetch blend-light-1 15592582139 6c54baa1d3e0dd0ba3093bbad0c36c5fb18eeda81eb8ccf783118feb7ef6c689
+          PYTHONPATH=experiments/realism-lite/teacher python - <<'PY'
+          import json,pathlib,zipfile,numpy as np
+          from sequence_dataset import sha,validate
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-runway-v10-qualified')
+          for path in sorted(pathlib.Path('/tmp/qualified').glob('*.zip')):
+              folder=p/path.stem;folder.mkdir()
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  for info in z.infolist():
+                      if info.is_dir():continue
+                      rel=pathlib.PurePosixPath(info.filename)
+                      assert not rel.is_absolute() and '..' not in rel.parts and '\\' not in info.filename and info.file_size<32*1024*1024
+                      dst=folder.joinpath(*rel.parts);assert not dst.exists()
+                      dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(z.read(info))
+          f=json.loads((p/'blend'/'frozen.json').read_text());b=json.loads((p/'blend'/'blind.json').read_text())
+          n=f['selected'];assert n=='blend-0.125' and b['all_quality_gates_pass'] and not b['runtime_approved']
+          assert f['options'][n]['headroom_pass'] and f['options'][n]['gate']['passed']
+          assert sha(p/'blend'/(n+'.npz'))=='02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e'
+          for n,m in f['options'].items():
+              q=p/'blend'/(n+'.npz');assert sha(q)==m['sha256']
+              with np.load(q,allow_pickle=False) as z:assert sum(z[k].size for k in z.files)==1107 and all(np.isfinite(z[k]).all() for k in z.files)
+          t=json.loads((p/'finetune'/'frozen.json').read_text())
+          for n in ('guard_control','temporal_margin','temporal_strong'):assert sha(p/'finetune'/(n+'.npz'))==t['models'][n]['sha256']
+          clips=[]
+          for folder in sorted(p.glob('blend-light-*')):
+              m=validate(folder/'dataset',partial=True);assert len(m['clips'])==1
+              c=m['clips'][0];clips.append(c);assert c['shape'][0]==6 and c['split']=='test' and c['family']=='light-canal'
+              q=folder/'raw'/c['clip_id'];s=json.loads((q/'sequence.json').read_text())
+              for frame in s['frames']:
+                  r=q/frame['directory'];a=json.loads((r/'manifest.json').read_text())
+                  for k in ('input','target'):
+                      z=a['files'][k];assert sha(r/z['file'])==z['sha256']
+          assert len(clips)==2 and len({c['seed'] for c in clips})==2
+          files={str(f.relative_to(p)):sha(f) for f in sorted(p.rglob('*')) if f.is_file()}
+          (p/'SHA256SUMS.json').write_text(json.dumps(files,indent=2,sort_keys=True)+'\n')
+          print('qualified_verified_files',len(files),'selected',f['selected'])
+          PY
+          branch=checkpoint/realism-runway-v10-qualified-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then echo 'Checkpoint exists; refusing overwrite'; exit 1; fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-runway-v10-qualified
+          git commit -m "Archive qualified synthetic model, exact weights and independent canal tests"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
