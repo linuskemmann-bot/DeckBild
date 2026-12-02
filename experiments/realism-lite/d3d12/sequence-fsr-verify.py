@@ -90,12 +90,13 @@ def main():
         for i in range(6):
             reset=int(i in (0,3))
             assert f'same_list_fsr=1 frame={i} reset={reset} on={int(mode=="on")} fence={i+1} submissions=1 intermediate_cpu_wait=0' in d
+            assert f'host_slot_frame={i} exact_owner_receipt=1 retired=1' in d
             assert f'sequence_frame={i} reset={reset} consumer_fence={i+1} gpu_history={int(i>0)} history_reuploads={0 if i>0 else 2}' in d
             x=(p.out/f'ref-{mode}-{i}.f32').read_bytes()
             y=(p.out/f'same-{mode}-{i}-queued-upscale.f32').read_bytes()
             assert x==y
             rows.append({'frame':i,'bit_exact':True})
-        same[mode]={'one_context':True,'submissions_per_frame':1,'frames':rows}
+        same[mode]={'one_context':True,'submissions_per_frame':1,'exact_owner_receipts':6,'frames':rows}
     report['same_list']=same;save()
     # No weights or historical inputs may be opened by the true bypass.
     missing=p.out/'intentionally-absent-weights.f32';assert not missing.exists()
