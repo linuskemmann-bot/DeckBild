@@ -9,6 +9,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <vector>
+#include <utility>
 #include "deckbild-precompiled.h"
 #include "deckbild-qualified-weights.h"
 
@@ -20,6 +21,17 @@ class HostRecorder {
  Pipe pack_,cnn_,compose_;
  R weights_;
  HostSlot slot_;
+ // Raw, private history snapshots, never references to reusable engine textures.
+ // Only promote after the exact host submission fence has retired.
+ struct Snapshot {
+    R color,depth;
+    ComPtr<ID3D12CommandQueue> queue;
+    ffxDispatchDescUpscale descriptor{};
+    UINT flags=0;UINT64 native=0;
+ };
+ Snapshot previous_,pending_;
+ enum class Route {Unset,ExternalHistory,OwnedHistory};
+ Route route_=Route::Unset;
  static constexpr UINT N=16,Ch=11,Count=1107;
  static_assert(sizeof(deckbild_qualified_weights)==Count*sizeof(float));
  static void Check(HRESULT hr){if(FAILED(hr))throw std::runtime_error("host recorder allocation failed");}
@@ -52,6 +64,35 @@ class HostRecorder {
  static void transition(ID3D12GraphicsCommandList* l,ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) noexcept{
     D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=r;
     b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=before;b.Transition.StateAfter=after;l->ResourceBarrier(1,&b);
+ }
+ Snapshot allocateHistory(const ffxDispatchDescUpscale& current,ID3D12CommandQueue* queue,UINT flags,UINT64 native){
+    Snapshot next;
+    auto* c=static_cast<ID3D12Resource*>(current.color.resource);
+    auto* z=static_cast<ID3D12Resource*>(current.depth.resource);
+    auto cd=c->GetDesc(),zd=z->GetDesc();
+    // Exact typed format, dimensions and samples; no inherited engine flags.
+    cd.Flags=D3D12_RESOURCE_FLAG_NONE;zd.Flags=D3D12_RESOURCE_FLAG_NONE;
+    next.color=resource(cd,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+    next.depth=resource(zd,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+    next.queue=queue;next.flags=flags;next.native=native;
+    // Keep only owned resource handles and the scalar metadata consumed by Prepare.
+    auto& d=next.descriptor;d.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
+    d.renderSize=current.renderSize;d.preExposure=current.preExposure;
+    d.cameraNear=current.cameraNear;d.cameraFar=current.cameraFar;
+    d.viewSpaceToMetersFactor=current.viewSpaceToMetersFactor;
+    d.color=ffxApiGetResourceDX12(next.color.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    d.depth=ffxApiGetResourceDX12(next.depth.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
+    return next;
+ }
+ static void copyHistory(ID3D12GraphicsCommandList* l,const ffxDispatchDescUpscale& current,const Snapshot& next) noexcept{
+    auto copy=[&](ID3D12Resource* src,ID3D12Resource* dst){
+       transition(l,src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+       l->CopyResource(dst,src);
+       transition(l,src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+       transition(l,dst,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    };
+    copy(static_cast<ID3D12Resource*>(current.color.resource),next.color.Get());
+    copy(static_cast<ID3D12Resource*>(current.depth.resource),next.depth.Get());
  }
  static void sync(ID3D12GraphicsCommandList* l,ID3D12Resource* r) noexcept{
     D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=r;l->ResourceBarrier(1,&b);
@@ -123,15 +164,48 @@ public:
  // its upstream state restoration and submission contract before passing it.
  // corrected=false is solely the fixture equivalence control, not live bypass.
  // On a denied call, candidate and the command list remain untouched.
- bool TryRecord(const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& history,
+private:
+ bool TryRecordImpl(const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& suppliedHistory,
     ID3D12GraphicsCommandList* list,ID3D12CommandQueue* queue,ID3D12Fence* fence,
     UINT64 generation,UINT64 nativeFrame,UINT64 signal,const Evidence& evidence,
     UINT flags,UINT previousFlags,float scaleX,float scaleY,float jitterX,float jitterY,
-    bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate) noexcept{
-    if(!Ready()||slot_.Busy()||!ownerRestoreProof||!evidence.history||!list||!queue||!fence)return false;
+    bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
+    bool ownedHistory,bool exactComputeRead) noexcept{
+    const Route selected=ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
+    if(!Ready()||slot_.Busy()||!ownerRestoreProof||!list||!queue||!fence||
+       (route_!=Route::Unset&&route_!=selected))return false;
     try{
+       Evidence proof=evidence;
+       Snapshot capture;
+       const ffxDispatchDescUpscale* prior=&suppliedHistory;
+       if(ownedHistory){
+          // The caller must positively establish exact source states (not merely
+          // FFX descriptor declarations). Copy barriers restore both originals.
+          if(!exactComputeRead||!proof.states||!proof.ownership||!proof.native||!proof.preUI||
+             !proof.encoding||!proof.projection||!proof.motion||!proof.externalFGOff||
+             !Device(d_.Get(),queue)||!Device(d_.Get(),list)||!Device(d_.Get(),fence)||
+             current.commandList!=list)return false;
+          const UINT w=current.renderSize.width,h=current.renderSize.height;
+          if(w<4||h<4||w>1280||h>800||w%2||h%2||
+             !ColorTexture(d_.Get(),current.color,w,h,typedHalf)||
+             !Texture(d_.Get(),current.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
+          if(!current.reset){
+             if(!previous_.color||!previous_.depth||previous_.native==UINT64_MAX||
+                nativeFrame!=previous_.native+1||!Same(previous_.queue.Get(),queue)||
+                !ColorTexture(d_.Get(),previous_.descriptor.color,w,h,typedHalf)||
+                !Texture(d_.Get(),previous_.descriptor.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
+          }
+          capture=allocateHistory(current,queue,flags,nativeFrame);
+          // On reset the shader ignores history. Supply the newly allocated
+          // private snapshot, to be initialized before the first dispatch.
+          prior=current.reset?&capture.descriptor:&previous_.descriptor;
+          previousFlags=current.reset?flags:previous_.flags;
+          proof.history=true;
+       }
+       if(!proof.history)return false;
+       const auto& history=*prior;
        Parameters params{};
-       if(!Prepare(d_.Get(),current,history,list,evidence,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true))return false;
+       if(!Prepare(d_.Get(),current,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true))return false;
        const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
        if(W%2||H%2||current.upscaleSize.width< W||current.upscaleSize.height<H||current.upscaleSize.width>1600||current.upscaleSize.height>1080)return false;
        auto* output=static_cast<ID3D12Resource*>(current.output.resource);
@@ -162,15 +236,42 @@ public:
           if(r){auto* resource=static_cast<ID3D12Resource*>(r);if(!Device(d_.Get(),resource))return false;retain(resource);}
        }
        retain(s.heap.Get());for(auto* p:{&pack_,&cnn_,&compose_}){retain(p->root.Get());retain(p->pso.Get());}
+       if(ownedHistory){retain(capture.color.Get());retain(capture.depth.Get());}
        // All fallible allocation and descriptor validation precede the first
        // GPU command. A denied reserve cannot partially modify the host list.
-       if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,evidence,deps))return false;
+       if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,proof,deps))return false;
+       route_=selected;
+       if(ownedHistory){pending_=std::move(capture);copyHistory(list,current,pending_);}
        record(list,s,params,corrected);
        candidate=next;return true;
     }catch(...){return false;}
  }
+public:
+ bool TryRecord(const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& history,
+    ID3D12GraphicsCommandList* list,ID3D12CommandQueue* queue,ID3D12Fence* fence,
+    UINT64 generation,UINT64 nativeFrame,UINT64 signal,const Evidence& evidence,
+    UINT flags,UINT previousFlags,float scaleX,float scaleY,float jitterX,float jitterY,
+    bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate) noexcept{
+    return TryRecordImpl(current,history,list,queue,fence,generation,nativeFrame,signal,evidence,flags,previousFlags,
+      scaleX,scaleY,jitterX,jitterY,ownerRestoreProof,typedHalf,corrected,candidate,false,false);
+ }
+ bool TryRecordHistory(const ffxDispatchDescUpscale& current,
+    ID3D12GraphicsCommandList* list,ID3D12CommandQueue* queue,ID3D12Fence* fence,
+    UINT64 generation,UINT64 nativeFrame,UINT64 signal,const Evidence& evidence,
+    UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
+    bool ownerRestoreProof,bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate) noexcept{
+    ffxDispatchDescUpscale empty{};
+    return TryRecordImpl(current,empty,list,queue,fence,generation,nativeFrame,signal,evidence,flags,flags,
+      scaleX,scaleY,jitterX,jitterY,ownerRestoreProof,typedHalf,corrected,candidate,true,exactComputeRead);
+ }
+ // Test/owner readiness only; no raw texture pointer escapes the recorder.
+ bool HistoryReady(UINT64 native)const noexcept{return previous_.color&&previous_.depth&&previous_.native==native;}
  bool Submitted(ID3D12CommandQueue* q,ID3D12GraphicsCommandList* l,ID3D12Fence* f,UINT64 generation,UINT64 value,HRESULT hr){return slot_.Submitted(q,l,f,generation,value,hr);}
- bool Retire(){return slot_.Retire();}
+ bool Retire(){
+    if(!slot_.Retire())return false;
+    if(route_==Route::OwnedHistory){previous_=std::move(pending_);pending_=Snapshot{};}
+    return true;
+ }
  bool Busy()const noexcept{return slot_.Busy();}
 };
 }
