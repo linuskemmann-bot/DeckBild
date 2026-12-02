@@ -8,12 +8,12 @@ def rep(a,b):
     if s.count(a)!=1:raise ValueError("unexpected source anchor "+a[:100])
     s=s.replace(a,b)
 rep('#include <windows.h>','#include <windows.h>\n#include <DirectXPackedVector.h>')
-rep('   req(rowBytes==UINT64(W)*channels*4&&rows==H,"texture row");',
+rep('req(rowBytes==UINT64(W)*channels*4&&rows==H,"texture row");',
 '''   const bool half=fmt==DXGI_FORMAT_R16G16_FLOAT;
    req(!half||channels==2,"half motion channel count");
    const UINT bytesPerComponent=half?2:4;
    req(rowBytes==UINT64(W)*channels*bytesPerComponent&&rows==H,"texture row");''')
-rep('   for(UINT y=0;y<H;y++)std::memcpy((char*)p+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,data.data()+size_t(y)*W*channels,rowBytes);',
+rep('for(UINT y=0;y<H;y++)std::memcpy((char*)p+fp.Offset+UINT64(y)*fp.Footprint.RowPitch,data.data()+size_t(y)*W*channels,rowBytes);',
 '''   for(UINT y=0;y<H;y++){
      auto* row=(char*)p+fp.Offset+UINT64(y)*fp.Footprint.RowPitch;
      const auto* source=data.data()+size_t(y)*W*channels;
@@ -24,7 +24,6 @@ rep('   for(UINT y=0;y<H;y++)std::memcpy((char*)p+fp.Offset+UINT64(y)*fp.Footpri
        }
      }else std::memcpy(row,source,rowBytes);
    }''')
-rep(' Fixture t;',' Fixture t;') if ' Fixture t;' in s and s.count(' Fixture t;')==1 else None
 rep(' const bool geometry=extentLen!=0;',
 ''' const bool geometry=extentLen!=0;
  char halfOpt[8]{};
@@ -36,7 +35,7 @@ rep('t.tex(W,H,DXGI_FORMAT_R32G32_FLOAT,read(in+"-motion.f32",pixels*2),2);',
 '''t.tex(W,H,halfMotion?DXGI_FORMAT_R16G16_FLOAT:DXGI_FORMAT_R32G32_FLOAT,read(in+"-motion.f32",pixels*2),2);
  if(halfMotion)req(motion->GetDesc().Format==DXGI_FORMAT_R16G16_FLOAT,"actual motion texture format mismatch");''')
 rep('v,false,false,geometry);','v,false,false,geometry,halfMotion);')
-rep(' req(accept(current,previous,ev,flags,params),"valid FFX descriptor denied");',
+rep('req(accept(current,previous,ev,flags,params),"valid FFX descriptor denied");',
 ''' req(accept(current,previous,ev,flags,params),"valid FFX descriptor denied");
  if(halfMotion){Parameters denied{};
    req(!Prepare(t.d.Get(),current,previous,t.l.Get(),ev,flags,flags,true,-2,2,.25f,-.5f,denied,false,false,false,false),"FP16 motion admitted without explicit owner format");
