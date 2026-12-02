@@ -1,0 +1,73 @@
+name: Runway v7 durable residual context archive
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-runway-v7-checkpoint.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/runway-v7
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "/tmp/runway-v7/$1.zip"; echo "$3  /tmp/runway-v7/$1.zip" | sha256sum -c; }
+          fetch render-train 15588628376 8905a8ce3ce86322589fc31da38f6d8471fc68586cc10ef9244938fb2e4a22ff
+          fetch render-validation 15589046713 120110450626d65682950bad93ae952147adcd2b3f8c257140cc88a646634838
+          fetch render-test 15589155714 54a746bdc44bd1d6b3a43b6044dfe0a66815092bac20364f3ba6a6ead1fc4752
+          fetch models 15588681553 b87c61474707ac74f573129aa0ba0973cad5351cb226ff9467d897cdbf76400f
+          fetch d3d12-regression 15589096416 0ff1b5097c28b7f44182d7938f19f52531dcbda032144d4e8c8db2bc59b57a6b
+          PYTHONPATH=experiments/realism-lite/teacher python - <<'PY'
+          import json,pathlib,zipfile,numpy as np
+          from sequence_dataset import sha
+          p=pathlib.Path('experiments/realism-lite/checkpoints/2026-12-02-runway-v7')
+          for path in sorted(pathlib.Path('/tmp/runway-v7').glob('*.zip')):
+              folder=p/path.stem;folder.mkdir()
+              with zipfile.ZipFile(path) as z:
+                  assert z.testzip() is None
+                  for info in z.infolist():
+                      if info.is_dir():continue
+                      rel=pathlib.PurePosixPath(info.filename)
+                      assert not rel.is_absolute() and '..' not in rel.parts and '\\' not in info.filename and info.file_size<32*1024*1024
+                      dst=folder.joinpath(*rel.parts);assert not dst.exists()
+                      dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(z.read(info))
+          families=[]
+          for split,count in [('train',3),('validation',2),('test',2)]:
+              paths=list((p/('render-'+split)).rglob('manifest.json'));assert len(paths)==count
+              group=set()
+              for q in paths:
+                  m=json.loads(q.read_text());assert m['split']==split and m['schema']==2 and m['license']=='CC0-1.0'
+                  group.add(m['asset_id'].rsplit('-',1)[0])
+                  for n in ('low','medium','target'):
+                      a=m['files'][n];assert sha(q.parent/a['file'])==a['sha256']
+              assert not any(group&g for g in families);families.append(group)
+          f=json.loads((p/'models'/'frozen.json').read_text());b=json.loads((p/'models'/'blind.json').read_text())
+          assert f['selected'] is None and not b['independent_gate_pass']
+          for n,d in [('pixel_local',[1,1]),('direct_local',[1,1]),('direct_context',[1,4]),('direct_wide_context',[2,8])]:
+              q=p/'models'/(n+'.npz');m=f['models'][n];assert sha(q)==m['sha256'] and m['dilations']==d
+              with np.load(q,allow_pickle=False) as z:assert sum(z[k].size for k in z.files)==1107 and all(np.isfinite(z[k]).all() for k in z.files)
+          r=json.loads((p/'d3d12-regression'/'report.json').read_text());assert not r['runtime_approved'] and len(r['cases'])==2 and all(x['scene_linear']['off_exact'] for x in r['cases'])
+          files={str(f.relative_to(p)):sha(f) for f in sorted(p.rglob('*')) if f.is_file()}
+          (p/'SHA256SUMS.json').write_text(json.dumps(files,indent=2,sort_keys=True)+'\n')
+          print('runway_v7_verified_files',len(files),'scenes',7,'models',4)
+          PY
+          branch=checkpoint/realism-runway-v7-2026-12-02
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then echo 'Checkpoint exists; refusing overwrite'; exit 1; fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/realism-lite/checkpoints/2026-12-02-runway-v7
+          git commit -m "Archive fresh context corpus, four frozen models and regression receipts"
+          git push origin "HEAD:refs/heads/$branch"
+          git rev-parse HEAD
