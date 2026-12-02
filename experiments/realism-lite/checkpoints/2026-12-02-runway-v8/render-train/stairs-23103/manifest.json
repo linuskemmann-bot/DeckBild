@@ -1,0 +1,116 @@
+{
+  "schema": 3,
+  "asset_id": "stairs-23103",
+  "split": "train",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild procedural material and textured lighting fixture",
+  "scene_sha256": "b25d31ce50a456324e1036127103540aee826fb9a8b1449e450c1a67b8bbb130",
+  "frame": 1,
+  "width": 256,
+  "height": 160,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 48,
+  "profiles": {
+    "both": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "transport": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "softness": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    },
+    "medium": {
+      "max_bounces": 6,
+      "diffuse_bounces": 2,
+      "glossy_bounces": 3,
+      "transmission_bounces": 4,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "both": {
+      "file": "both.exr",
+      "sha256": "fd919afb7bbedbca89365b40e0f7f4e6cefb3458a5b8aa2c8a700967d2761614",
+      "bytes": 1473283
+    },
+    "transport": {
+      "file": "transport.exr",
+      "sha256": "4cd6c79b5f7d2c89d0954bd51e9cacf5d52295924fb75d274444d6930d000092",
+      "bytes": 1474153
+    },
+    "softness": {
+      "file": "softness.exr",
+      "sha256": "c8d938a05c6de6ba118e7126ea4758760f1c037bf5f292b066f99f7e332274f2",
+      "bytes": 1473267
+    },
+    "medium": {
+      "file": "medium.exr",
+      "sha256": "6177b971d1d25f0d921b1c93c135454ad805a7580f6dfd5402b7f1d34167a97c",
+      "bytes": 1472597
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "c92a3769a5dbe89d69894056dfcc20fd01226bdbfa9ce2f42105c25af2925c07",
+      "bytes": 1474774
+    }
+  },
+  "quality_ladder": [
+    "both",
+    "transport",
+    "softness",
+    "medium",
+    "target"
+  ],
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "both": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "transport": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    },
+    "softness": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "medium": {
+      "area_size_factor": 0.55,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}
