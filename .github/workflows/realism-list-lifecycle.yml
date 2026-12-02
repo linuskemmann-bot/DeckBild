@@ -2,7 +2,7 @@ name: Realism actual OptiScaler list lifecycle
 on:
   push:
     branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-list-lifecycle.yml','experiments/realism-lite/optiscaler-input/RealismListLifecycle.h','experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py','experiments/realism-lite/optiscaler-input/list-lifecycle-test.cpp']
+    paths: ['.github/workflows/realism-list-lifecycle.yml','experiments/realism-lite/optiscaler-input/RealismListLifecycle.h','experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py','experiments/realism-lite/optiscaler-input/list-lifecycle-test.cpp','experiments/realism-lite/d3d12/runway-root-constants.h','experiments/realism-lite/d3d12/root-constants-test.cpp']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,10 @@ jobs:
           cl /nologo /std:c++17 /EHsc /O2 /MT list-lifecycle-test.cpp /Fe:list-lifecycle-test.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
           list-lifecycle-test.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT ..\d3d12\root-constants-test.cpp /Fe:root-constants-test.exe
+          if errorlevel 1 exit /b 1
+          root-constants-test.exe
           if errorlevel 1 exit /b 1
   upstream-build:
     runs-on: windows-2022
