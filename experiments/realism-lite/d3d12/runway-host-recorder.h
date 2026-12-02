@@ -174,7 +174,8 @@ private:
     UINT flags,UINT previousFlags,float scaleX,float scaleY,float jitterX,float jitterY,
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
-    const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr) noexcept{
+    const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
+    bool privateRecovery=false,bool extendedRender=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
@@ -182,6 +183,7 @@ private:
        if(restore&&(!lateBound||!restore->Ready(list,generation)||!hostDependencies||hostDependencies->empty()||hostDependencies->size()>24))return false;
        Evidence proof=evidence;
        Snapshot capture;
+       auto modelCurrent=current; // Never change the FSR reset or original input descriptor.
        const ffxDispatchDescUpscale* prior=&suppliedHistory;
        if(ownedHistory){
           // The caller must positively establish exact source states (not merely
@@ -191,28 +193,33 @@ private:
              (!lateBound&&(!Device(d_.Get(),queue)||!Device(d_.Get(),fence)))||!Device(d_.Get(),list)||
              current.commandList!=list)return false;
           const UINT w=current.renderSize.width,h=current.renderSize.height;
-          if(w<4||h<4||w>1280||h>800||w%2||h%2||
+          RenderPlan plan{};
+          if(!PlanRender(w,h,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||
+             (!extendedRender&&(w>1280||h>800||w%2||h%2))||
              !ColorTexture(d_.Get(),current.color,w,h,typedHalf)||
              !Texture(d_.Get(),current.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
-          if(!current.reset){
-             if(!previous_.color||!previous_.depth||previous_.native==UINT64_MAX||
-                nativeFrame!=previous_.native+1||(!lateBound&&!Same(previous_.queue.Get(),queue))||
-                !ColorTexture(d_.Get(),previous_.descriptor.color,w,h,typedHalf)||
-                !Texture(d_.Get(),previous_.descriptor.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
-          }
+          const bool havePrevious=previous_.color&&previous_.depth;
+          const bool compatible=havePrevious&&(lateBound||Same(previous_.queue.Get(),queue))&&
+             ColorTexture(d_.Get(),previous_.descriptor.color,w,h,typedHalf)&&
+             Texture(d_.Get(),previous_.descriptor.depth,w,h,DXGI_FORMAT_R32_FLOAT);
+          auto action=PrivateHistory(havePrevious,compatible,previous_.native,nativeFrame,current.reset!=0,privateRecovery);
+          if(action==HistoryAction::Deny)return false;
           capture=allocateHistory(current,queue,flags,nativeFrame);
-          // On reset the shader ignores history. Supply the newly allocated
-          // private snapshot, to be initialized before the first dispatch.
-          prior=current.reset?&capture.descriptor:&previous_.descriptor;
-          previousFlags=current.reset?flags:previous_.flags;
+          // Model-local reset on first use, lost history, or resolution change.
+          // FSR receives current.reset unchanged. Copy initializes the private
+          // snapshot before the shader reads it; never sample stale history.
+          modelCurrent.reset=action==HistoryAction::Restart;
+          prior=modelCurrent.reset?&capture.descriptor:&previous_.descriptor;
+          previousFlags=modelCurrent.reset?flags:previous_.flags;
           proof.history=true;
        }
        if(!proof.history)return false;
        const auto& history=*prior;
        Parameters params{};
-       if(!Prepare(d_.Get(),current,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true))return false;
+       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender))return false;
        const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
-       if(W%2||H%2||current.upscaleSize.width< W||current.upscaleSize.height<H||current.upscaleSize.width>1600||current.upscaleSize.height>1080)return false;
+       RenderPlan plan{};
+       if(!PlanRender(W,H,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||(!extendedRender&&(W%2||H%2)))return false;
        auto* output=static_cast<ID3D12Resource*>(current.output.resource);
        if(!Device(d_.Get(),output)||current.output.state!=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS)return false;
        const auto outputDesc=output->GetDesc();
@@ -292,10 +299,11 @@ public:
     ID3D12GraphicsCommandList* list,UINT64 generation,UINT64 nativeFrame,const Evidence& evidence,
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
-    bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate) noexcept{
+    bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
+    bool privateRecovery=false,bool extendedRender=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender);
  }
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
  bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
