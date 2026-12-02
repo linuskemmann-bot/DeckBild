@@ -79,6 +79,34 @@ void InspectRouteBefore(const Dispatch& d,bool displayMotion,bool jitterMotion,L
       unsigned(d.reset!=0),unsigned(shapeCandidate));
     if(n>0&&n<static_cast<int>(sizeof(text)))try{log(text);}catch(...){}
 }
+// The actual selected FSR backend entry, after its existing barriers and
+// optional exposure setup. Observe only, never replace the descriptor.
+inline std::atomic<unsigned long long> backendLast{0};
+template<class Dispatch,class Log>
+void InspectBackend(const Dispatch& d,ID3D12Device* device,ID3D12GraphicsCommandList* list,
+                    unsigned long long frame,bool fgOff,Log log) noexcept {
+    if(!Enabled())return;
+    const auto now=GetTickCount64();auto old=backendLast.load(std::memory_order_relaxed);
+    if(now-old<5000||!backendLast.compare_exchange_strong(old,now,std::memory_order_relaxed))return;
+    auto c=Describe(static_cast<ID3D12Resource*>(d.color.resource));
+    auto z=Describe(static_cast<ID3D12Resource*>(d.depth.resource));
+    auto m=Describe(static_cast<ID3D12Resource*>(d.motionVectors.resource));
+    auto o=Describe(static_cast<ID3D12Resource*>(d.output.resource));
+    const bool direct=list&&list->GetType()==D3D12_COMMAND_LIST_TYPE_DIRECT&&d.commandList==list;
+    const bool deviceOK=device&&SUCCEEDED(device->GetDeviceRemovedReason());
+    const bool stateRead=d.color.state==FFX_API_RESOURCE_STATE_COMPUTE_READ&&d.depth.state==FFX_API_RESOURCE_STATE_COMPUTE_READ&&d.motionVectors.state==FFX_API_RESOURCE_STATE_COMPUTE_READ;
+    char text[1024]={};
+    int n=snprintf(text,sizeof(text),
+      "stage=actual_fsr_before_dispatch feature_frame=%llu render=%ux%u target=%ux%u color_fmt=%u depth_fmt=%u motion_fmt=%u output_fmt=%u color_size=%ux%u depth_size=%ux%u motion_size=%ux%u output_size=%ux%u color_state=%u depth_state=%u motion_state=%u output_state=%u declared_read=%u direct_list=%u device_ok=%u fg_config_off=%u exposure_present=%u reactive_present=%u composition_present=%u reset=%u extension_chain=%u pre_exposure=%.6g motion_scale=%.6g,%.6g jitter=%.6g,%.6g native_id_verified=0 actual_states_verified=0 queue_verified=0 pre_ui_verified=0 execution=0",
+      frame,d.renderSize.width,d.renderSize.height,d.upscaleSize.width,d.upscaleSize.height,
+      c.format,z.format,m.format,o.format,c.width,c.height,z.width,z.height,m.width,m.height,o.width,o.height,
+      unsigned(d.color.state),unsigned(d.depth.state),unsigned(d.motionVectors.state),unsigned(d.output.state),
+      unsigned(stateRead),unsigned(direct),unsigned(deviceOK),unsigned(fgOff),
+      unsigned(d.exposure.resource!=nullptr),unsigned(d.reactive.resource!=nullptr),unsigned(d.transparencyAndComposition.resource!=nullptr),
+      unsigned(d.reset!=0),unsigned(d.header.pNext!=nullptr),double(d.preExposure),double(d.motionVectorScale.x),double(d.motionVectorScale.y),
+      double(d.jitterOffset.x),double(d.jitterOffset.y));
+    if(n>0&&n<static_cast<int>(sizeof(text)))try{log(text);}catch(...){}
+}
 template<class Dispatch,class Log>
 void Inspect(const Dispatch& d,bool hdrFlag,bool reverseDepth,bool displayMotion,bool jitterMotion,Log log) noexcept {
     const auto now=GetTickCount64();auto old=last.load(std::memory_order_relaxed);
