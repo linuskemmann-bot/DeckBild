@@ -2,6 +2,8 @@
 // observations as the instrumented host. It does not record GPU commands.
 #include "RealismBindingObserve.h"
 #include <dxgi1_6.h>
+#include <d3dcompiler.h>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 using namespace RealismBindingObserve;
@@ -25,6 +27,10 @@ int main(){try{
  range.NumDescriptors=UINT_MAX;req(!Parse(v).valid);range.NumDescriptors=1;
  D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;hd.NumDescriptors=2;hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
  ComPtr<ID3D12DescriptorHeap> h,h2;req(SUCCEEDED(d->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&h))));req(SUCCEEDED(d->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&h2))));
+ const char* source="[numthreads(1,1,1)] void main(){}";
+ ComPtr<ID3DBlob> code;req(SUCCEEDED(D3DCompile(source,strlen(source),nullptr,nullptr,nullptr,"main","cs_5_1",0,0,&code,&error)));
+ D3D12_COMPUTE_PIPELINE_STATE_DESC pd{};pd.pRootSignature=sig.Get();pd.CS={code->GetBufferPointer(),code->GetBufferSize()};
+ ComPtr<ID3D12PipelineState> pso;req(SUCCEEDED(d->CreateComputePipelineState(&pd,IID_PPV_ARGS(&pso))));
  // No dispatch is required: observations cover actual binding API calls.
  Journal j;auto before=j.Inspect(l.Get(),1);req(before.sampled&&!before.observed&&!before.complete);
  j.Created(sig.Get(),layout);
@@ -36,12 +42,18 @@ int main(){try{
  l->SetComputeRoot32BitConstants(0,2,b,2);j.Constants(l.Get(),true,0,2,2,b,5005);
  l->SetComputeRootDescriptorTable(1,h->GetGPUDescriptorHandleForHeapStart());j.Address(l.Get(),true,1,K::Table,h->GetGPUDescriptorHandleForHeapStart().ptr,5006);
  auto partial=j.Inspect(l.Get(),5007);req(partial.sampled&&partial.observed&&!partial.complete&&partial.generation==1);
+ l->SetPipelineState(pso.Get());j.Pipeline(l.Get(),pso.Get(),5008);
+ UINT all[]={5,6,7,8};l->SetGraphicsRoot32BitConstants(0,4,all,0);j.Constants(l.Get(),false,0,0,4,all,5009);
+ l->SetGraphicsRootDescriptorTable(1,h->GetGPUDescriptorHandleForHeapStart());j.Address(l.Get(),false,1,K::Table,h->GetGPUDescriptorHandleForHeapStart().ptr,5010);
+ auto full=j.Inspect(l.Get(),10008);req(full.sampled&&full.observed&&full.complete&&full.generation==1);
+ ID3D12DescriptorHeap* changed[]={h2.Get()};l->SetDescriptorHeaps(1,changed);j.Heaps(l.Get(),1,changed,10009);
+ auto invalidated=j.Inspect(l.Get(),15009);req(invalidated.sampled&&invalidated.observed&&!invalidated.complete);
  j.Close(l.Get());req(SUCCEEDED(l->Close()));
- auto closed=j.Inspect(l.Get(),10008);req(closed.sampled&&!closed.observed);
- hr=l->Reset(al.Get(),nullptr);req(SUCCEEDED(hr));j.Reset(l.Get(),nullptr,hr,10009);
- j.Signature(l.Get(),true,nullptr,10010);
- auto invalid=j.Inspect(l.Get(),15009);req(invalid.sampled&&!invalid.observed&&!invalid.complete);
+ auto closed=j.Inspect(l.Get(),20010);req(closed.sampled&&!closed.observed);
+ hr=l->Reset(al.Get(),pso.Get());req(SUCCEEDED(hr));j.Reset(l.Get(),pso.Get(),hr,20011);
+ j.Signature(l.Get(),true,nullptr,20012);
+ auto invalid=j.Inspect(l.Get(),25011);req(invalid.sampled&&!invalid.observed&&!invalid.complete);
  j.Clear();req(SUCCEEDED(l->Close()));
- std::cout<<"PASS: actual serialized layout and root binding observations; unsupported layouts, incomplete state, closed generation and unknown signature denied\n";
+ std::cout<<"PASS: actual serialized layout and complete observed root bindings; heap changes invalidate tables; unsupported layouts, incomplete state, closed generation and unknown signature denied\n";
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
