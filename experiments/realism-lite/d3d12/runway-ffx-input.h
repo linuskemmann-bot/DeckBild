@@ -1,8 +1,7 @@
 #pragma once
 // Research adapter against exact pinned SDK. No live hook or command injection.
 // Owner must positively establish all evidence; declarations are not proof.
-#include <d3d12.h>
-#include <wrl/client.h>
+#include "runway-d3d12-identity.h"
 #include <ffx_upscale.h>
 #include <dx12/ffx_api_dx12.h>
 #include <cmath>
@@ -21,13 +20,6 @@ struct Parameters {
  float previousNearM=0,previousFarM=0,pad0=0,pad1=0;
 };
 static_assert(sizeof(Parameters)==80);
-inline bool Same(IUnknown* a,IUnknown* b){
- if(!a||!b)return false;ComPtr<IUnknown>x,y;
- return SUCCEEDED(a->QueryInterface(IID_PPV_ARGS(&x)))&&SUCCEEDED(b->QueryInterface(IID_PPV_ARGS(&y)))&&x.Get()==y.Get();
-}
-inline bool Device(ID3D12Device* d,ID3D12DeviceChild* r){
- ComPtr<ID3D12Device> actual;return r&&SUCCEEDED(r->GetDevice(IID_PPV_ARGS(&actual)))&&Same(d,actual.Get());
-}
 inline bool Texture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,DXGI_FORMAT f){
  auto* t=static_cast<ID3D12Resource*>(r.resource);
  if(!Device(d,t)||r.state!=FFX_API_RESOURCE_STATE_COMPUTE_READ)return false;
