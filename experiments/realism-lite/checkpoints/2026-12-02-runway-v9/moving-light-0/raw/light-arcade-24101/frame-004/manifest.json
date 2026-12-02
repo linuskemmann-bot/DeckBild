@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "asset_id": "light-arcade-24101-4",
+  "split": "validation",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild original temporal orthographic fixture",
+  "scene_sha256": "01f701cd3d4f2b69283d9c80d143a5fbe9626d0e0c1b95ec71c14466fd3ac717",
+  "frame": 1,
+  "width": 192,
+  "height": 112,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 32,
+  "profiles": {
+    "input": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "input": {
+      "file": "input.exr",
+      "sha256": "b03b9060ae4b74eee1ae8d60c26b8533cd19fc7b4d4f571da4b22b18b33b2420",
+      "bytes": 550233
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "2956df1e60ae4fe631ae3121c9b1201705199835dbe1aa7aeae92972339cf2a1",
+      "bytes": 550439
+    }
+  },
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "input": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}

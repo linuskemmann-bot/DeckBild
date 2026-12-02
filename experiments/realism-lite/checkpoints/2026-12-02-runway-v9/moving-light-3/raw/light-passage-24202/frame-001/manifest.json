@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "asset_id": "light-passage-24202-1",
+  "split": "test",
+  "source_url": "https://github.com/linuskemmann-bot/DeckBild",
+  "license": "CC0-1.0",
+  "credit": "DeckBild original temporal orthographic fixture",
+  "scene_sha256": "68c413eb6c57234ed159b6b6cdaa905c74f71ef0a725153b763fa915b329acc8",
+  "frame": 1,
+  "width": 192,
+  "height": 112,
+  "blender": "4.2.0",
+  "encoding": "scene-linear multilayer EXR",
+  "samples": 32,
+  "profiles": {
+    "input": {
+      "max_bounces": 2,
+      "diffuse_bounces": 0,
+      "glossy_bounces": 1,
+      "transmission_bounces": 1,
+      "transparent_max_bounces": 8
+    },
+    "target": {
+      "max_bounces": 12,
+      "diffuse_bounces": 6,
+      "glossy_bounces": 6,
+      "transmission_bounces": 8,
+      "transparent_max_bounces": 8
+    }
+  },
+  "files": {
+    "input": {
+      "file": "input.exr",
+      "sha256": "3be5b4b883f5f1c772dddd4a1c9853b5125fc8aa45bee2217087f7eb618ad619",
+      "bytes": 550046
+    },
+    "target": {
+      "file": "target.exr",
+      "sha256": "de0648f89afc7a55f3618979790f81ffc143e99ab96287e975d6cfc021772bc4",
+      "bytes": 550278
+    }
+  },
+  "appearance_teacher": true,
+  "skin_ablation": false,
+  "appearance_profiles": {
+    "input": {
+      "area_size_factor": 0.08,
+      "subsurface_weights": []
+    },
+    "target": {
+      "area_size_factor": 1.0,
+      "subsurface_weights": []
+    }
+  },
+  "geometry_passes_requested": [
+    "Depth",
+    "Normal",
+    "DiffCol",
+    "IndexOB"
+  ]
+}

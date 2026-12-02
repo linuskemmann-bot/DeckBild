@@ -1,0 +1,200 @@
+{
+  "schema": 1,
+  "clip_id": "light-arcade-24101",
+  "family": "light-arcade",
+  "seed": 24101,
+  "split": "validation",
+  "width": 192,
+  "height": 112,
+  "encoding": "scene-linear multilayer EXR",
+  "motion": "current-to-previous pixels, x right y down, orthographic rigid translation",
+  "license": "CC0-1.0",
+  "frames": [
+    {
+      "directory": "frame-000",
+      "frame": 0,
+      "camera_xy_pixels": [
+        0,
+        0
+      ],
+      "object_xy_pixels": {
+        "6": [
+          0,
+          0
+        ]
+      },
+      "reset": true,
+      "light_energy": [
+        788.2921142578125,
+        283.7762451171875
+      ],
+      "light_locations": [
+        [
+          -2.0,
+          -1.0,
+          4.0
+        ],
+        [
+          2.0,
+          2.0,
+          3.799999952316284
+        ]
+      ]
+    },
+    {
+      "directory": "frame-001",
+      "frame": 1,
+      "camera_xy_pixels": [
+        2,
+        1
+      ],
+      "object_xy_pixels": {
+        "6": [
+          6,
+          1
+        ]
+      },
+      "reset": false,
+      "light_energy": [
+        670.0482788085938,
+        312.15386962890625
+      ],
+      "light_locations": [
+        [
+          -1.7999999523162842,
+          -1.0,
+          4.0
+        ],
+        [
+          1.8799999952316284,
+          2.0,
+          3.799999952316284
+        ]
+      ]
+    },
+    {
+      "directory": "frame-002",
+      "frame": 2,
+      "camera_xy_pixels": [
+        4,
+        2
+      ],
+      "object_xy_pixels": {
+        "6": [
+          12,
+          2
+        ]
+      },
+      "reset": false,
+      "light_energy": [
+        512.389892578125,
+        354.7203063964844
+      ],
+      "light_locations": [
+        [
+          -1.600000023841858,
+          -1.0,
+          4.0
+        ],
+        [
+          1.7599999904632568,
+          2.0,
+          3.799999952316284
+        ]
+      ]
+    },
+    {
+      "directory": "frame-003",
+      "frame": 3,
+      "camera_xy_pixels": [
+        6,
+        3
+      ],
+      "object_xy_pixels": {
+        "6": [
+          18,
+          3
+        ]
+      },
+      "reset": false,
+      "light_energy": [
+        945.9505615234375,
+        227.02099609375
+      ],
+      "light_locations": [
+        [
+          -1.399999976158142,
+          -1.0,
+          4.0
+        ],
+        [
+          1.6399999856948853,
+          2.0,
+          3.799999952316284
+        ]
+      ]
+    },
+    {
+      "directory": "frame-004",
+      "frame": 4,
+      "camera_xy_pixels": [
+        8,
+        4
+      ],
+      "object_xy_pixels": {
+        "6": [
+          24,
+          4
+        ]
+      },
+      "reset": false,
+      "light_energy": [
+        1064.1943359375,
+        184.45455932617188
+      ],
+      "light_locations": [
+        [
+          -1.2000000476837158,
+          -1.0,
+          4.0
+        ],
+        [
+          1.5199999809265137,
+          2.0,
+          3.799999952316284
+        ]
+      ]
+    },
+    {
+      "directory": "frame-005",
+      "frame": 5,
+      "camera_xy_pixels": [
+        10,
+        5
+      ],
+      "object_xy_pixels": {
+        "6": [
+          30,
+          5
+        ]
+      },
+      "reset": false,
+      "light_energy": [
+        630.6336669921875,
+        283.7762451171875
+      ],
+      "light_locations": [
+        [
+          -1.0,
+          -1.0,
+          4.0
+        ],
+        [
+          1.399999976158142,
+          2.0,
+          3.799999952316284
+        ]
+      ]
+    }
+  ]
+}
