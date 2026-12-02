@@ -1,0 +1,82 @@
+{
+  "run": 46842389668,
+  "artifact": 15584969260,
+  "artifact_sha256": "d29c076e57f1d485244f753a75cdded8cb050fa814f94781df64bcfb8664cf6f",
+  "archive_commit": "a852b23f7f02e5308f88f3a2db9c218cfae659b5",
+  "runtime_approved": false,
+  "software_vulkan_only": true,
+  "models": {
+    "rgb_control": {
+      "model_sha256": "ee9e0c72d1277f0991b49f904d79b66d16b886387c8e7d7c3bd3b14e5bd02801",
+      "flat_weights_sha256": "ea69be5adcd847aa1fb04ee53e5cf68f29119408d1cb33ec6a358b640b058fe4",
+      "cases": [
+        {
+          "shape": [
+            112,
+            192,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        },
+        {
+          "shape": [
+            65,
+            101,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        }
+      ]
+    },
+    "scene_compact": {
+      "model_sha256": "3399d4ee021b5b92f944be1c53bfca0ec3bf06de57748cd5f8e74a3573250369",
+      "flat_weights_sha256": "1c53f66527641c43b1abc14c34641c1b52a0b307ace6f6635708403533648796",
+      "cases": [
+        {
+          "shape": [
+            112,
+            192,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        },
+        {
+          "shape": [
+            65,
+            101,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        }
+      ]
+    },
+    "scene_context": {
+      "model_sha256": "f16c11612887cef8d69f38cfaf9181c0ab53ba97013039bf878f97282ae89e04",
+      "flat_weights_sha256": "02b0078a68cd05c5b18ece0948ee2fb155e1117140ed2fc48ed0fe026b8d80b3",
+      "cases": [
+        {
+          "shape": [
+            112,
+            192,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        },
+        {
+          "shape": [
+            65,
+            101,
+            3
+          ],
+          "max_error": 5.960464477539063e-8,
+          "off_exact": true
+        }
+      ]
+    }
+  }
+}
