@@ -17,7 +17,7 @@ void main(uint3 id:SV_DispatchThreadID){
    int2 b=int2(floor(uv)),lim=int2(lw,lh)-1;float2 f=frac(uv);
    float v=0;
    for(int y=0;y<2;y++)for(int x0=0;x0<2;x0++){
-      int2 q=clamp(b+int2(x0,y),int2(0),lim);
+      int2 q=clamp(b+int2(x0,y),int2(0,0),lim);
       v+=a[src+(uint(q.y)*lw+uint(q.x))*3+c]*(x0==0?1-f.x:f.x)*(y==0?1-f.y:f.y);
    }
    outRgb[i]=clamp(orig+v,0.,1.);return;
