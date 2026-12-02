@@ -15,7 +15,7 @@ rep('#include "runway-host-slot.h"','#include "runway-host-slot.h"\n#include "ru
 rep(' HostSlot hostSlot;', ''' HostSlot hostSlot;
  HostRecorder recorder;
  if(sameList)req(recorder.Init(t.d.Get()),"host recorder init");''')
-rep(' auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DIRECT
+rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DIRECT
  if(sameList){
     auto td=color->GetDesc();td.Width=W*2;td.Height=H*2;td.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     auto target=t.resource(td,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
@@ -66,5 +66,5 @@ rep(' auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DIRECT
     continue;
  }
  #endif
- auto packed=t.buffer(''')
+ stage("model_resources");auto packed=t.buffer(''')
 dst.write_text(s,encoding="utf-8")
