@@ -39,6 +39,43 @@ def deck_main(s):
                 report = self._observation_export(appid)
                 key = box.enqueue(report)''')
     return s
+def call_end(s,start):
+    """Match the generated JS call, ignoring quoted parentheses."""
+    depth=0;quote=None;escaped=False
+    for i in range(s.index("(",start),len(s)):
+        c=s[i]
+        if quote:
+            if escaped:escaped=False
+            elif c=="\\":escaped=True
+            elif c==quote:quote=None
+            continue
+        if c in ("'",'"',chr(96)):quote=c
+        elif c=="(":depth+=1
+        elif c==")":
+            depth-=1
+            if depth==0:return i+1
+    raise ValueError("unclosed UI call")
+def remove_call(s,name,anchor):
+    check(s.count(anchor)==1,"missing UI anchor "+anchor)
+    pos=s.index(anchor);start=s.rfind(name+"(",0,pos)
+    check(start>=0,"missing UI call")
+    end=call_end(s,start)
+    check(pos<end,"incorrect UI call boundary")
+    return s[:start]+"null"+s[end:]
+def deck_ui(s):
+    # Remove obsolete controls, not the normal Apply action.
+    s=remove_call(s,"button",'"FSR-Diagnose ausschalten"')
+    s=remove_call(s,"button",'"FSR-Bericht senden / erneut versuchen"')
+    s=remove_call(s,"note",'"Private FSR-Übertragung · "')
+    anchor='"Nur Witcher 3 DX12 · FSR 3.1/4 · interne und externe FG aus.'
+    pos=s.index(anchor)
+    start=s.rfind('id !== "292030"',0,pos)
+    note=s.rfind("note(",start,pos)
+    check(start>=0 and note>start,"diagnosis hint boundary")
+    end=call_end(s,note)
+    s=s[:start]+"null"+s[end:]
+    check(all(x not in s for x in ("FSR-Diagnose aktivieren","FSR-Diagnose ausschalten","FSR-Bericht senden / erneut versuchen","Private FSR-Übertragung")),"obsolete controls remain")
+    return s
 def lab_ui(s,lab):
     a=s.index("function Content() {");b=s.index("var index = definePlugin",a)
     return s[:a]+(lab/"fixed-ui.js").read_text()+"\n"+s[b:]
@@ -79,16 +116,17 @@ def build(deck,lab_base,lab_source,out):
     with zipfile.ZipFile(deck) as z:
         prefix="DeckBild/"
         changes={prefix+"main.py":deck_main(z.read(prefix+"main.py").decode()).encode(),
-                 prefix+"package.json":manifest(z.read(prefix+"package.json"),"0.3.76","0.3.77")}
-    pack(deck,out/"DeckBild-0.3.77.zip","DeckBild",changes,
+                 prefix+"package.json":manifest(z.read(prefix+"package.json"),"0.3.76","0.3.78"),
+                 prefix+"dist/index.js":deck_ui(z.read(prefix+"dist/index.js").decode()).encode()}
+    pack(deck,out/"DeckBild-0.3.78.zip","DeckBild",changes,
          {"DeckBild/py_modules/measurement_bridge.py":(HERE/"measurement_bridge.py").read_bytes()})
     with zipfile.ZipFile(lab_base) as z:
         prefix="DeckBild Lab/"
         changes={prefix+"main.py":(lab_source/"main.py").read_bytes(),
                  prefix+"dist/index.js":lab_ui(z.read(prefix+"dist/index.js").decode(),lab_source).encode()}
-        for name in ("plugin.json","package.json"):changes[prefix+name]=manifest(z.read(prefix+name),"0.4.29","0.4.30")
+        for name in ("plugin.json","package.json"):changes[prefix+name]=manifest(z.read(prefix+name),"0.4.29","0.4.31")
     added={prefix+n:(lab_source/n).read_bytes() for n in ("fixed_measurement.py","fixed_report.py","observation_sync.py","game_observation.py")}
-    pack(lab_base,out/"DeckBild-Lab-0.4.30.zip","DeckBild Lab",changes,added)
+    pack(lab_base,out/"DeckBild-Lab-0.4.31.zip","DeckBild Lab",changes,added)
     (out/"SHA256SUMS").write_text("".join(sha(p.read_bytes())+"  "+p.name+"\n" for p in sorted(out.glob("*.zip"))))
     print("Fixed protocol pair built; not device-qualified or released")
 if __name__=="__main__":
