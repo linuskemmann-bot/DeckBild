@@ -2,6 +2,7 @@
 // Research adapter against exact pinned SDK. No live hook or command injection.
 // Owner must positively establish all evidence; declarations are not proof.
 #include "runway-d3d12-identity.h"
+#include "runway-render-plan.h"
 #include <ffx_upscale.h>
 #include <dx12/ffx_api_dx12.h>
 #include <cmath>
@@ -39,7 +40,7 @@ inline bool Frustum(float n,float f,bool reverse,bool infinite,float& a,float& b
 }
 inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& previous,
  ID3D12GraphicsCommandList* owned,const Evidence& e,UINT flags,UINT previousFlags,bool linear,
- float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false){
+ float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false){
  if(!device||!owned||!Device(device,owned)||owned->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||
  !e.preUI||!e.native||!e.encoding||!e.projection||!e.motion||!e.states||!e.ownership||(!sameHostList&&!e.dedicatedList)||!e.externalFGOff||
  (!current.reset&&!e.history)||current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||previous.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
@@ -47,7 +48,8 @@ inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,c
  // Render-resolution motion only. Reject display-size and unresolved jitter conventions.
  if((flags|previousFlags)&FFX_UPSCALE_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS)return false;
  const UINT w=current.renderSize.width,h=current.renderSize.height;
- if(w<4||h<4||w>1280||h>800||previous.renderSize.width!=w||previous.renderSize.height!=h)return false;
+ RenderPlan plan{};
+ if((extendedRender?!PlanRender(w,h,plan):(w<4||h<4||w>1280||h>800))||previous.renderSize.width!=w||previous.renderSize.height!=h)return false;
  if(!ColorTexture(device,current.color,w,h,typedHalfColor)||
  !Texture(device,current.depth,w,h,DXGI_FORMAT_R32_FLOAT)||
  !Texture(device,current.motionVectors,w,h,DXGI_FORMAT_R32G32_FLOAT)||
