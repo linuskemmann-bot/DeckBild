@@ -135,6 +135,7 @@ int main(int argc,char** argv){try{
  };
  compose(1,params.exposure,lr);compose(0,params.exposure,lb);compose(1,0,li);
  Res tr,to,ti,ts;
+ Fixture::Pipe texComp,consumer; // keep PSOs/root signatures alive until fence completion
  if(textureHandoff){
    // Test-only extra output. Production would use direct texture output instead
    // of the baseline linear buffer; this fixture retains both for parity.
@@ -154,8 +155,8 @@ int main(int argc,char** argv){try{
    auto candidate=current;candidate.color=converted;
    req(candidate.color.resource!=originalColor.resource&&current.color.resource==color.Get()&&
        candidate.commandList==current.commandList&&candidate.output.resource==current.output.resource,"descriptor changed");
-   auto texComp=t.pipe(L"runway-linear-texture.hlsl",3,1,5);
-   auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
+   texComp=t.pipe(L"runway-linear-texture.hlsl",3,1,5);
+   consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
    t.uavTex(texture,14);t.srvTex(texture,15);t.uav(linearResult,16);t.srvTex(color,17);
    auto makeReadback=[&](){return t.buffer(UINT64(pixels)*16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);};
    tr=makeReadback();to=makeReadback();ti=makeReadback();ts=makeReadback();
