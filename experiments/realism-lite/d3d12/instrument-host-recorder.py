@@ -54,6 +54,9 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     t.l->SetGraphicsRootSignature(graphicsRoot.Get());
     HostRestore restored,unsealed;
     const UINT64 generation=frame+1;
+    char recoveryOpt[8]{};
+    const bool privateRecovery=GetEnvironmentVariableA("DECKBILD_TEST_PRIVATE_RECOVERY",recoveryOpt,8)==1&&recoveryOpt[0]=='1';
+    const UINT64 native=privateRecovery?UINT64(frame)*2:UINT64(frame);
     HostRestore::Param layout[]={{HostRestore::Kind::Table,0},{HostRestore::Kind::Table,0},{HostRestore::Kind::Constants,2}};
     ID3D12DescriptorHeap* heaps[]={t.heap.Get()};
     req(restored.Begin(t.d.Get(),t.l.Get(),generation)&&restored.Pipeline(generation,consumer.ps.Get())&&restored.Heaps(generation,1,heaps),"host snapshot setup");
@@ -63,8 +66,8 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     std::vector<ComPtr<IUnknown>> hostDeps;
     for(auto* r:{target.Get(),dst.Get(),rb.Get()}){ComPtr<IUnknown> ref=r;hostDeps.push_back(ref);}
     ffxDispatchDescUpscale next=current;
-    auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,UINT64 gen,UINT64 native,bool restore){
-        return recorder.TryRecordHistoryLateRestorable(input,t.l.Get(),gen,native,e,flags,-2,2,.25f,-.5f,restore?restored:unsealed,hostDeps,true,false,directOn,next);
+    auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,UINT64 gen,UINT64 native,bool restore,bool recovery=false){
+        return recorder.TryRecordHistoryLateRestorable(input,t.l.Get(),gen,native,e,flags,-2,2,.25f,-.5f,restore?restored:unsealed,hostDeps,true,false,directOn,next,recovery,recovery);
     };
     req(!attempt(current,own,frame+1,frame,false),"unproven restore admitted");
     req(!recorder.TryRecordHistoryLateRestorable(current,t.l.Get(),frame+1,frame,own,flags,-2,2,.25f,-.5f,restored,hostDeps,false,false,directOn,next),"unproven copy states admitted");
@@ -78,8 +81,10 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     req(!attempt(bad,own,frame+1,frame,true),"wrong host list admitted");
     req(!recorder.Busy()&&next.color.resource==current.color.resource,"denied call changed candidate");
     if(frame)req(!attempt(current,own,frame,frame-1,true),"stale generation admitted");
-    req(attempt(current,own,frame+1,frame,true),"host recorder denied valid frame");
-    req(recorder.Busy()&&!recorder.Retire()&&!recorder.HistoryReady(frame),"history promoted before submit");
+    req(attempt(current,own,frame+1,native,true,privateRecovery),"host recorder denied valid frame");
+    req(next.reset==current.reset,"private recovery modified FSR reset");
+    if(privateRecovery)std::cout<<"private_recovery_frame="<<frame<<" native="<<native<<" game_reset="<<current.reset<<" descriptor_reset_unchanged=1\\n";
+    req(recorder.Busy()&&!recorder.Retire()&&!recorder.HistoryReady(native),"history promoted before submit");
     req(next.color.resource!=current.color.resource&&next.output.resource==current.output.resource&&next.commandList==current.commandList,"descriptor changed");
     req(!attempt(current,own,frame+2,frame+1,true),"busy recorder reused");
     auto rc=provider->fn.Dispatch(&ctx,&next.header);
@@ -92,10 +97,10 @@ rep(' stage("model_resources");auto packed=t.buffer(',''' #ifdef DECKBILD_FSR_DI
     ID3D12CommandList* batch[]={t.l.Get()};t.q->ExecuteCommandLists(1,batch);
     req(recorder.LateExecuted(t.q.Get(),1,batch,frame+1),"actual late queue receipt denied");
     check(t.q->Signal(t.fence.Get(),++t.signal));t.wait();
-    req(!recorder.Retire()&&recorder.Busy()&&!recorder.HistoryReady(frame),"released before reset");
+    req(!recorder.Retire()&&recorder.Busy()&&!recorder.HistoryReady(native),"released before reset");
     check(t.al->Reset());hr=t.l->Reset(t.al.Get(),nullptr);check(hr);
     req(recorder.LateReset(t.l.Get(),frame+1,hr),"late reset denied");
-    req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire()&&recorder.HistoryReady(frame),"host recorder retirement failed");
+    req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire()&&recorder.HistoryReady(native),"host recorder retirement failed");
     std::cout<<"host_restore_frame="<<frame<<" sealed_before_record=1 replay_after_fsr=1 consumer_dispatch=1\\n";
     std::cout<<"late_owner_frame="<<frame<<" actual_queue=1 reset_gated=1 retired=1\\n";
     t.save(rb,out+"-queued-upscale.f32");t.debugCheck();
