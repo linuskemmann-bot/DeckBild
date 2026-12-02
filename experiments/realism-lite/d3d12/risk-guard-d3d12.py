@@ -87,7 +87,7 @@ def run(weights,exe,out,model_name,dilation,expected_sha):
         assert np.array_equal(actual[protected],source[protected])
         _,lininfo=check_linear(f1,rgba,source,actual)
         results.append({'scene_linear':lininfo,'case':case,'shape':[h,w],'feature_max_error':err,'cnn_max_error':e,'history_valid':int(history.sum()),'mask_exact':True,'off_exact_proxy':True,'guard_protected_exact':True,'guard_protected_count':int(protected.sum())})
-    report={'runtime_approved':False,'backend':'D3D12 WARP','model':model_name,'dilation':dilation,'model_sha256':sha(weights),'cases':results,'live_game_route':False,'logical_800p_bytes':{'original_pack':1280*800*14*4,'pooled_pack':(640*400*11+1280*800*3)*4,'original_pack_scratch_output':1280*800*17*4+640*400*16*3*4,'pooled_pack_scratch_output':(640*400*11+1280*800*6+640*400*16*3)*4}}
+    report={'runtime_approved':False,'backend':'D3D12 WARP','model':model_name,'dilation':dilation,'model_sha256':sha(weights),'cases':results,'live_game_route':False,'logical_800p_bytes':{'original_pack':1280*800*14*4,'pooled_pack':(640*400*11+1280*800*3)*4,'original_pack_scratch_output':1280*800*17*4+640*400*16*3*4,'pooled_pack_scratch_output':(640*400*11+1280*800*6+640*400*16*3)*4,'guard_validity_plane':1280*800*4,'guarded_pooled_pack':(640*400*11+1280*800*4)*4,'guarded_pooled_pack_scratch_proxy_linear_output':(640*400*11+1280*800*11+640*400*16*3)*4}}
     (out/'report.json').write_text(json.dumps(report,indent=2)+'\n');print('risk_guard_d3d12_json='+json.dumps(report))
 if __name__=='__main__':
     a=argparse.ArgumentParser()
