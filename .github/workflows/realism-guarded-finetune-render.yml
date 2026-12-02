@@ -1,0 +1,39 @@
+name: Runway guarded training independent moving-light holdout
+on:
+  push:
+    branches: [experimental/realism-lite]
+    paths: ['.github/workflows/realism-guarded-finetune-render.yml','experiments/realism-lite/teacher/runway-guarded-finetune-scenes.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install bpy==4.2.0 numpy==1.26.4 'OpenEXR>=3.3,<4'
+          python runway-guarded-finetune-scenes.py raw ${{ matrix.shard }} 4
+          python sequence_dataset.py raw dataset --partial
+          mkdir -p staged/raw
+          cp -r raw/. staged/raw/
+          find staged -type f -name '*.blend*' -delete
+          mv dataset staged/dataset
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finetune-light-${{ matrix.shard }}
+          path: experiments/realism-lite/teacher/staged/
+          if-no-files-found: error
