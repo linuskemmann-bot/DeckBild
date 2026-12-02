@@ -36,4 +36,37 @@ rep('const bool privateRecovery=GetEnvironmentVariableA','const bool privateReco
 # Check the actual target descriptor, not just the requested dimensions.
 rep('    auto rc=provider->fn.Dispatch(&ctx,&next.header);','''    req(next.upscaleSize.width==TW&&next.upscaleSize.height==TH&&target->GetDesc().Width==TW&&target->GetDesc().Height==TH,"target extent changed");
     auto rc=provider->fn.Dispatch(&ctx,&next.header);''')
+# Exercise the typed production-shaped owner adapter on the isolated fixture.
+rep('#include "runway-host-recorder.h"','#include "runway-host-recorder.h"\n#include "runway-owner-dispatch.h"')
+rep(' HostRecorder recorder;Res recycledColor,recycledDepth;',
+    ' HostRecorder recorder;OwnerDispatchSession dispatchSession;Res recycledColor,recycledDepth;')
+start=s.index('    req(attempt(current,own,frame+1,native,true,privateRecovery),')
+end=s.index('t.l->Dispatch((TW+7)/8,(TH+7)/8,1);',start)
+s=s[:start]+'''    OwnerDispatchFrame owner{};
+    owner.generation=generation;owner.nativeFrame=native;owner.flags=flags;
+    owner.scaleX=-2;owner.scaleY=2;owner.jitterX=.25f;owner.jitterY=-.5f;
+    owner.evidence=own;owner.enabled=true;owner.exactComputeRead=true;
+    owner.corrected=directOn;owner.privateRecovery=privateRecovery;owner.extendedRender=geometry;owner.poolPrivate=poolPrivate;
+    unsigned providerCalls=0;
+    bool descriptorValid=false,busyBeforeDispatch=false;
+    const auto result=dispatchSession.Invoke(recorder,current,t.l.Get(),owner,restored,hostDeps,
+      [&](const ffxDispatchDescUpscale& desc) noexcept {
+        ++providerCalls;
+        descriptorValid=desc.color.resource!=current.color.resource&&desc.output.resource==current.output.resource&&
+            desc.commandList==current.commandList&&desc.reset==current.reset&&
+            desc.upscaleSize.width==TW&&desc.upscaleSize.height==TH&&target->GetDesc().Width==TW&&target->GetDesc().Height==TH;
+        busyBeforeDispatch=recorder.Busy()&&!recorder.Retire()&&!recorder.HistoryReady(native);
+        auto local=desc;
+        auto code=provider->fn.Dispatch(&ctx,&local.header);
+        // Owner-required post-dispatch operations precede the sealed replay.
+        if(code==FFX_API_RETURN_OK)t.transition(target,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        return code;
+      });
+    req(providerCalls==1&&descriptorValid&&busyBeforeDispatch,"owner adapter did not record exactly once");
+    req(result.disposition==DispatchDisposition::RecordedRestored&&!dispatchSession.Faulted(),"owner adapter restore failed");
+    std::cout<<"direct_fsr_dispatch_rc="<<result.status<<"\\n";
+    req(result.status==FFX_API_RETURN_OK,"owner adapter FSR dispatch failed");
+    std::cout<<"owner_dispatch_transaction=1 provider_calls=1 restored=1\\n";
+    if(privateRecovery)std::cout<<"private_recovery_frame="<<frame<<" native="<<native<<" game_reset="<<current.reset<<" descriptor_reset_unchanged=1\\n";
+    '''+s[end:]
 dst.write_text(s,encoding="utf-8")
