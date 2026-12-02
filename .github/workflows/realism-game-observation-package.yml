@@ -6,6 +6,9 @@ on:
       - '.github/workflows/realism-game-observation-package.yml'
       - 'experiments/realism-lite/optiscaler-input/build_observation_package.py'
       - 'experiments/realism-lite/optiscaler-input/test_observation_package.py'
+      - 'experiments/realism-lite/optiscaler-input/game_observation.py'
+      - 'experiments/realism-lite/optiscaler-input/game_observation_export.py'
+      - 'experiments/realism-lite/optiscaler-input/test_game_observation_export.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -87,7 +90,7 @@ jobs:
           set -euo pipefail
           export HOME="$(mktemp -d)"
           (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
-          (cd experiments/realism-lite/optiscaler-input && python3 -m unittest -v test_game_observation) 2>&1 | tee out/reducer-tests.log
+          (cd experiments/realism-lite/optiscaler-input && python3 -m unittest -v test_game_observation test_game_observation_export) 2>&1 | tee out/reducer-tests.log
           cp experiments/realism-lite/optiscaler-input/game_observation.py out/
           cp /tmp/review.zip out/verified-observer-review.zip
           cat > out/README.txt <<'EOF'
