@@ -37,6 +37,9 @@ inline bool Texture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,DXGI_F
  r.description.width==b.width&&r.description.height==b.height&&r.description.depth==b.depth&&
  r.description.format==b.format&&r.description.type==b.type;
 }
+inline bool ColorTexture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,bool typedHalf){
+ return Texture(d,r,w,h,typedHalf?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R32G32B32A32_FLOAT);
+}
 inline bool Frustum(float n,float f,bool reverse,bool infinite,float& a,float& b){
  if(!std::isfinite(n)||n<=0||(!infinite&&(!std::isfinite(f)||f<=n)))return false;
  a=infinite?1.f:f/(f-n);b=infinite?-n:-f*n/(f-n);
@@ -44,7 +47,7 @@ inline bool Frustum(float n,float f,bool reverse,bool infinite,float& a,float& b
 }
 inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& previous,
  ID3D12GraphicsCommandList* owned,const Evidence& e,UINT flags,UINT previousFlags,bool linear,
- float signedX,float signedY,float jitterX,float jitterY,Parameters& out){
+ float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false){
  if(!device||!owned||!Device(device,owned)||owned->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||
  !e.preUI||!e.native||!e.encoding||!e.projection||!e.motion||!e.states||!e.ownership||!e.dedicatedList||!e.externalFGOff||
  (!current.reset&&!e.history)||current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||previous.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
@@ -53,10 +56,10 @@ inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,c
  if((flags|previousFlags)&FFX_UPSCALE_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS)return false;
  const UINT w=current.renderSize.width,h=current.renderSize.height;
  if(w<4||h<4||w>1280||h>800||previous.renderSize.width!=w||previous.renderSize.height!=h)return false;
- if(!Texture(device,current.color,w,h,DXGI_FORMAT_R32G32B32A32_FLOAT)||
+ if(!ColorTexture(device,current.color,w,h,typedHalfColor)||
  !Texture(device,current.depth,w,h,DXGI_FORMAT_R32_FLOAT)||
  !Texture(device,current.motionVectors,w,h,DXGI_FORMAT_R32G32_FLOAT)||
- !Texture(device,previous.color,w,h,DXGI_FORMAT_R32G32B32A32_FLOAT)||
+ !ColorTexture(device,previous.color,w,h,typedHalfColor)||
  !Texture(device,previous.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
  std::array<void*,5> resources={current.color.resource,current.depth.resource,current.motionVectors.resource,previous.color.resource,previous.depth.resource};
  for(size_t i=0;i<resources.size();i++){if(resources[i]==current.output.resource||resources[i]==previous.output.resource)return false;
