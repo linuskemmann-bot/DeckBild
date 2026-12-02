@@ -1,0 +1,36 @@
+{
+  "run": 46844111330,
+  "source": "f77042f4cded869b0a0cd97e60fa9847a2eb5661",
+  "artifact": 15585474192,
+  "artifact_sha256": "7105418513b8e43c77d89b2770434bba497fca636e6d8588a9bb1083c441d7da",
+  "runtime_approved": false,
+  "backend": "D3D12 WARP",
+  "model_sha256": "3399d4ee021b5b92f944be1c53bfca0ec3bf06de57748cd5f8e74a3573250369",
+  "cases": [
+    {
+      "case": "fractional",
+      "shape": [
+        24,
+        32
+      ],
+      "feature_max_error": 2.384185791015625e-7,
+      "cnn_max_error": 2.980232238769531e-7,
+      "history_valid": 665,
+      "mask_exact": true,
+      "off_exact_proxy": true
+    },
+    {
+      "case": "reset",
+      "shape": [
+        23,
+        31
+      ],
+      "feature_max_error": 2.384185791015625e-7,
+      "cnn_max_error": 2.980232238769531e-7,
+      "history_valid": 0,
+      "mask_exact": true,
+      "off_exact_proxy": true
+    }
+  ],
+  "live_game_route": false
+}
