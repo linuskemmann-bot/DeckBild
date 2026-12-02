@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/realism-game-observation-package.yml'
       - 'experiments/realism-lite/optiscaler-input/build_observation_package.py'
+      - 'experiments/realism-lite/optiscaler-input/test_observation_package.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,6 +45,10 @@ jobs:
           python3 experiments/realism-lite/optiscaler-input/build_observation_package.py /tmp/base.zip /tmp/review.zip out
           node --check out/fixture/DeckBild/dist/index.js
           python3 -m compileall -q out/fixture/DeckBild
+      - name: Run targeted candidate transaction and logging restoration regression tests
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/optiscaler-input/test_observation_package.py out/fixture/DeckBild 2>&1 | tee out/targeted-tests.log
       - name: Exercise actual packaged profile and rollback, reject active/stock paths
         run: |
           set -euo pipefail
@@ -93,7 +98,7 @@ jobs:
           Source: exact upstream 90d9568d576d93ebb2d6c1c207596d21e9900651 plus the
           pinned review patch and headers in verified-observer-review.zip.
           EOF
-          (cd out && sha256sum -c SHA256SUMS && sha256sum candidate.json game_observation.py verified-observer-review.zip rollback-test.log offline-tests.log reducer-tests.log README.txt >> SHA256SUMS)
+          (cd out && sha256sum -c SHA256SUMS && sha256sum candidate.json game_observation.py verified-observer-review.zip rollback-test.log targeted-tests.log offline-tests.log reducer-tests.log README.txt >> SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: DeckBild-0.3.74-passive-observation-CI
