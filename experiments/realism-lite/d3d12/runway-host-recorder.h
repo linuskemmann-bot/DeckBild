@@ -7,6 +7,7 @@
 #include "runway-host-slot.h"
 #include "runway-late-slot.h"
 #include "runway-host-restore.h"
+#include "runway-gpu-timing.h"
 #include <d3dcompiler.h>
 #include <cstring>
 #include <stdexcept>
@@ -24,6 +25,8 @@ class HostRecorder {
  R weights_;
  HostSlot slot_;
  LateSlot late_;
+ GpuTiming timing_;
+ GpuCost lastCost_{};
  // Raw, private history snapshots, never references to reusable engine textures.
  // Only promote after the exact host submission fence has retired.
  struct Snapshot {
@@ -198,7 +201,7 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
@@ -288,14 +291,24 @@ private:
           for(const auto& r:*hostDependencies){if(!r)return false;retain(r.Get());}
           if(!restore->Retain(deps))return false;
        }
+       GpuTiming timer;
+       // Timing is opt-in. Failure of an optional timing allocation does not
+       // reject the otherwise valid pass. Retain the query/readback resources
+       // through the same actual submission lifetime.
+       if(measureCost&&lateBound&&timer.Prepare(d_.Get(),nativeFrame)){
+           if(!timer.Retain(deps))return false;
+       }
        // All fallible allocation and descriptor validation precede the first
        // GPU command. A denied reserve cannot partially modify the host list.
        if(lateBound){
           if(!late_.Reserve(d_.Get(),list,generation,nativeFrame,proof,deps))return false;
        }else if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,proof,deps))return false;
        route_=selected;
+       lastCost_=GpuCost{};timing_=std::move(timer);
+       if(timing_.Ready())timing_.Begin(list);
        if(ownedHistory){pending_=std::move(capture);spare_=Snapshot{};copyHistory(list,current,pending_,poolPrivate);}
        record(list,s,params,corrected,poolPrivate);
+       if(timing_.Ready())timing_.End(list);
        pooledPending_=poolPrivate;
        if(poolPrivate){cached_=s;cached_.color.Reset();cachedW_=W;cachedH_=H;}
        if(scratchReused)++reusedScratch_;
@@ -339,20 +352,27 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,measureCost);
  }
  void QuarantineLate() noexcept {if(route_==Route::LateHistory)late_.Quarantine();}
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
- bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
+ bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{
+    if(route_!=Route::LateHistory||!late_.AfterExecute(q,count,batch,generation))return false;
+    timing_.Submitted(q,late_.Submissions());return true;
+ }
  bool LateReset(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.ResetObserved(l,generation,hr);}
  // Test/owner readiness only; no raw texture pointer escapes the recorder.
  bool HistoryReady(UINT64 native)const noexcept{return previous_.color&&previous_.depth&&previous_.native==native;}
  bool Submitted(ID3D12CommandQueue* q,ID3D12GraphicsCommandList* l,ID3D12Fence* f,UINT64 generation,UINT64 value,HRESULT hr){return slot_.Submitted(q,l,f,generation,value,hr);}
  bool Retire(){
-    if(route_==Route::LateHistory){if(!late_.Retire())return false;}
+    if(route_==Route::LateHistory){
+       const auto submissions=late_.Submissions();
+       if(!late_.Retire())return false;
+       lastCost_=timing_.Finish(submissions);
+    }
     else if(!slot_.Retire())return false;
     if(route_==Route::OwnedHistory||route_==Route::LateHistory){
        if(pooledPending_)spare_=std::move(previous_);else spare_=Snapshot{};
@@ -360,6 +380,7 @@ public:
     }
     return true;
  }
+ GpuCost LastCost()const noexcept{return lastCost_;}
  UINT64 ReusedScratch()const noexcept{return reusedScratch_;}
  UINT64 ReusedHistory()const noexcept{return reusedHistory_;}
  bool Busy()const noexcept{return slot_.Busy()||late_.Busy();}

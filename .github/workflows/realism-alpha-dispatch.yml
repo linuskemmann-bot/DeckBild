@@ -134,6 +134,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from pathlib import Path; rows=[f'alpha_entry_frame={i} null_owner_original=1 denied_owner_original=1 exactly_one_provider=1 corrected_descriptor=1 restored=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 calls through exact OptiScaler dispatch entry with original fallback and actual FSR')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retired model-pass GPU timestamp receipts
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; import re; rows=[re.findall(r'alpha_gpu_cost_frame=(\\d+) ticks=(\\d+) frequency=(\\d+) ms=([0-9.eE+-]+) history_copies=1 provider_excluded=1', (Path('host')/(m+'.txt')).read_text()) for m in ['same-off','same-on']]; assert all(len(r)==6 and all(int(f)==i and int(t)>0 and int(q)>0 and 0<float(ms)<=10000 for i,(f,t,q,ms) in enumerate(r)) for r in rows); print('PASS: 12 retired actual queue timestamp pairs; history copies included, FSR excluded')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Explicit context epoch and revocation evidence
         shell: pwsh
         run: |

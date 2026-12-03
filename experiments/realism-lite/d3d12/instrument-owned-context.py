@@ -17,13 +17,14 @@ rep('if(sameList)req(recorder.Init(t.d.Get()),"host recorder init");',
     req(!alphaOwner.Bind(&ctx,t.d.Get(),2,true),"context epoch rebound");
  }''')
 rep('    RealismGameDispatch::OwnerCall owner{recorder,alphaSession,alpha,restored,hostDeps,true,true};',
-'''    req(alphaOwner.Dispatch(&ctx,2,current,t.l.Get(),alpha,restored,hostDeps,true,true,fallback)==static_cast<ffxReturnCode_t>(123),
+'''    alpha.measureCost=true;
+    req(alphaOwner.Dispatch(&ctx,2,current,t.l.Get(),alpha,restored,hostDeps,true,true,fallback)==static_cast<ffxReturnCode_t>(123),
         "stale context epoch changed provider status");
     req(fallbackCalls==3&&fallbackOriginal&&!alphaOwner.Pending(),"stale epoch reserved model work");''')
 rep('    const auto rc=RealismGameDispatch::Invoke(&ctx,current,t.l.Get(),&owner,',
     '    const auto rc=alphaOwner.Dispatch(&ctx,1,current,t.l.Get(),alpha,restored,hostDeps,true,true,')
 rep('    req(recorder.Busy()&&!recorder.Retire()&&!recorder.HistoryReady(native),"history promoted before submit");',
-'''    req(alphaOwner.Pending()&&!alphaOwner.TryRetire()&&!recorder.HistoryReady(native),"history promoted before submit");
+'''    req(alphaOwner.Pending()&&!alphaOwner.TryRetire()&&!recorder.HistoryReady(native)&&!recorder.LastCost().valid,"history or timing promoted before submit");
     if(frame+1==frames){
         alphaOwner.Revoke();
         req(!alphaOwner.OwnerDrained(),"revocation dropped outstanding work");
@@ -42,6 +43,9 @@ rep('req(recorder.LateReset(t.l.Get(),frame+1,hr),"late reset denied");',
 rep('req(recorder.Retire()&&!recorder.Busy()&&!recorder.Retire()&&recorder.HistoryReady(native),"host recorder retirement failed");',
 '''req(alphaOwner.TryRetire()&&!alphaOwner.Pending()&&!alphaOwner.TryRetire()&&recorder.HistoryReady(native),"host recorder retirement failed");
     req(!alphaOwner.Faulted(),"context owner faulted unexpectedly");
+    const auto cost=recorder.LastCost();
+    req(cost.valid&&cost.nativeFrame==native&&cost.ticks>0&&cost.frequency>0,"missing exact GPU timestamp");
+    std::cout<<"alpha_gpu_cost_frame="<<frame<<" ticks="<<cost.ticks<<" frequency="<<cost.frequency<<" ms="<<cost.milliseconds<<" history_copies=1 provider_excluded=1\\n";
     if(frame+1==frames)req(alphaOwner.OwnerDrained(),"revoked owner not drained");
     std::cout<<"alpha_context_frame="<<frame<<" exact_epoch=1 stale_epoch_denied=1 retired=1 revoked="<<(frame+1==frames)<<"\\n";''')
 dst.write_text(s,encoding="utf-8")

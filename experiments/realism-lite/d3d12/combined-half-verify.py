@@ -32,6 +32,7 @@ for mode in ("bypass","same-off","same-on","pooled-on"):
         assert raw.count(b"half_io_default_denied=1")==6
         assert raw.count(b"rejected_perceptual=1 stale_descriptors_denied=1 untouched=1")==6
         assert raw.count(b"exactly_one_provider=1 corrected_descriptor=1 restored=1")==6
+    if route!="bypass":assert raw.count(b"history_copies=1 provider_excluded=1")==6
     frames[mode]=[]
     for i in range(6):
         reset=int(i in (0,3))
