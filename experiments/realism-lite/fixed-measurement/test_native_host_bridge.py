@@ -1,9 +1,10 @@
 """Host bridge native protocol tests, using a deliberately synthetic producer.
 No game files, DLLs, actual runtime data or stock launch mutation.
 """
-import asyncio,json,tempfile,unittest
+import asyncio,json,sys,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from measurement_bridge import SessionBridge
 RUN="a"*32
 OTHER="b"*32
@@ -23,6 +24,9 @@ class Producer:
         self.closed.append(lease)
 class HostTests(unittest.TestCase):
     def setUp(self):
+        # Source-only unit tests have no packaged DeckBild dependencies.
+        pin=patch.dict(sys.modules,{"realism_pin":SimpleNamespace(ID="fixture")})
+        pin.start();self.addCleanup(pin.stop)
         t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup)
         self.root=Path(t.name);self.running=False
         self.producer=Producer()
@@ -68,6 +72,19 @@ class HostTests(unittest.TestCase):
         self.producer.allowed=True
         self.assertEqual(self.call("probe")["native_evidence_protocol"],1)
         self.call("release")
+    def test_false_lease_is_denied_and_false_close_keeps_ownership(self):
+        self.running=True
+        self.producer.begin=lambda run,selection:False
+        self.assertNotIn("native_evidence_protocol",self.call("attach"))
+        with self.assertRaisesRegex(ValueError,"native_host_unavailable"):self.call("native_snapshot")
+        self.producer.begin=lambda run,selection:run
+        self.assertEqual(self.call("probe")["native_evidence_protocol"],1)
+        self.producer.close=lambda lease:False
+        with self.assertRaisesRegex(ValueError,"native_release_pending"):self.call("release")
+        self.assertTrue(self.bridge.active())
+        self.producer.close=lambda lease:True
+        self.assertEqual(self.call("release")["phase"],"released")
+        self.assertFalse(self.bridge.active())
     def test_invalid_receipt_and_failed_release(self):
         self.running=True;self.call("attach")
         self.producer.freeze=lambda lease:{"run_id":OTHER,"ffx":[]}
