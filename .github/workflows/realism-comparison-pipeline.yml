@@ -7,6 +7,9 @@ on:
       - 'experiments/realism-lite/architecture/**'
       - 'experiments/realism-lite/teacher/**'
   workflow_dispatch:
+concurrency:
+  group: deckbild-unified-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
@@ -21,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/checkout@v4
         with:
           repository: linuskemmann-bot/DeckBild-Lab
@@ -30,9 +34,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: experiments/realism-lite/architecture/requirements-comparison.txt
       - name: Install pinned comparison dependencies
         run: |
-          python -m pip install numpy==1.26.4 scipy==1.13.1 Pillow==11.3.0 'OpenEXR>=3.3,<4'
+          python -m pip install -r requirements-comparison.txt
           python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
       - name: Verify exact released Lab package
         run: |
@@ -46,12 +52,25 @@ jobs:
           export PYTHONPATH="$GITHUB_WORKSPACE/fixture/DeckBild Lab:$GITHUB_WORKSPACE/lab-source:$PWD"
           cd /tmp
           python -m unittest -v test_alpha_campaign test_comparison_campaign test_game_performance_review test_alpha_visual_review 2>&1 | tee "$GITHUB_WORKSPACE/unified-tests.log"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            experiments/realism-lite/architecture/dataset.zip
+            experiments/realism-lite/architecture/weights.zip
+          key: deckbild-corpus-6568d09c3b4e-weights-95d4ff1c5aeda
       - name: Fetch exact existing replay corpus and frozen model
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"; echo "$3  $1.zip" | sha256sum -c; python -m zipfile -e "$1.zip" "$1"; }
+          fetch() {
+            if ! echo "$3  $1.zip" | sha256sum -c --status 2>/dev/null; then
+              rm -f "$1.zip"
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"
+            fi
+            echo "$3  $1.zip" | sha256sum -c
+            python -m zipfile -e "$1.zip" "$1"
+          }
           fetch dataset 15584124962 6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e
           fetch weights 15592141685 95d4ff1c5aeda6699469bee7492c8eba9bbf5e479a7ea48e0e4684aefc7fd89b
       - name: Execute complete frozen-model and reference comparison
@@ -72,9 +91,45 @@ jobs:
           assert len(old)==1
           new=Path("campaign/combined")
           def load(p):return json.loads(p.read_text())
-          assert load(old[0])["rows"]==load(new/"temporal.json")["rows"]
-          assert load(old[0].parent/"visual/report.json")["rows"]==load(new/"visual/report.json")["rows"]
-          print("PASS: all per-frame visual, temporal and material metrics exactly match previous successful campaign")
+          def differences(a,b,path=""):
+              if type(a)!=type(b):yield path,a,b
+              elif isinstance(a,dict):
+                  if set(a)!=set(b):yield path,sorted(a),sorted(b)
+                  for k in a.keys()&b.keys():yield from differences(a[k],b[k],path+"/"+k)
+              elif isinstance(a,list):
+                  if len(a)!=len(b):yield path,len(a),len(b)
+                  for i,(x,y) in enumerate(zip(a,b)):yield from differences(x,y,path+"/"+str(i))
+              elif a!=b:yield path,a,b
+          for rel in ("temporal.json","visual/report.json"):
+              delta=list(differences(load(old[0].parent/rel)["rows"],load(new/rel)["rows"]))
+              print("CROSS_RUN_DIFF",rel,len(delta),json.dumps(delta[:20]))
+          # Same captured bytes, same process: compare old code to optimized
+          # evaluation without depending on CPU differences between CI hosts.
+          import sys,subprocess,tempfile,importlib.util
+          sys.path.insert(0,str(Path.cwd()))
+          def original(name):
+              path="experiments/realism-lite/architecture/"+name+".py"
+              source=subprocess.check_output(["git","show","20566d54f4af34bca1cefa3db2b1ac24547728b4:"+path],text=True)
+              import types
+              m=types.ModuleType("original_"+name)
+              m.__file__=str(Path.cwd()/(name+".py"))
+              exec(compile(source,m.__file__,"exec"),m.__dict__)
+              return m
+          from comparison_run import load as read
+          w=Path("campaign/workspace")
+          p=read(w/"plan.json")
+          roots=[w/k for k in ("identity","deckbild","conventional")]+[Path("campaign/synthetic-converted")]
+          receipts=[read(r/"receipt.json") for r in roots]
+          # integration test deliberately corrupts one reference after the
+          # final valid result; reconstruct that synthetic identity control.
+          import shutil
+          ref=roots[-1]/(p["cases"][0]["id"]+".npy")
+          shutil.copyfile(roots[0]/ref.name,ref)
+          assert original("comparison_reference_adapter").temporal_review(p,Path("dataset"),w/"replay",roots,receipts)["rows"]==read(new/"temporal.json")["rows"],"same-input temporal parity failed"
+          with tempfile.TemporaryDirectory() as t:
+              old_visual=original("comparison_review").evaluate(p,roots,receipts,Path(t)/"review")
+              assert old_visual["rows"]==read(new/"visual/report.json")["rows"],"same-input visual parity failed"
+          print("PASS: exact same-input parity against pre-optimization implementation; cross-run differences reported separately")
           PY
       - uses: actions/upload-artifact@v4
         with:
