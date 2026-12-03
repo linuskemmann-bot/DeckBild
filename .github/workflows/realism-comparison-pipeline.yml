@@ -1,8 +1,11 @@
-name: Qualify full comparison pipeline
+name: Qualify unified DeckBild test environment
 on:
   push:
     branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-comparison-pipeline.yml','experiments/realism-lite/architecture/comparison_*.py','experiments/realism-lite/architecture/test_comparison_pipeline.py','experiments/realism-lite/architecture/alpha_visual_review.py','experiments/realism-lite/architecture/test_alpha_visual_review.py']
+    paths:
+      - '.github/workflows/realism-comparison-pipeline.yml'
+      - 'experiments/realism-lite/architecture/**'
+      - 'experiments/realism-lite/teacher/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,13 +13,19 @@ permissions:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: experiments/realism-lite/architecture
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 5a8a0cb3c2a3ba1199e8b3fdfd65f4a3bc06e29e
+          path: lab-source
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -25,8 +34,18 @@ jobs:
         run: |
           python -m pip install numpy==1.26.4 scipy==1.13.1 Pillow==11.3.0 'OpenEXR>=3.3,<4'
           python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
-      - name: Verify immutable comparison contract
-        run: python -m unittest -v test_comparison_campaign test_alpha_visual_review
+      - name: Verify exact released Lab package
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.37/DeckBild-Lab-0.4.37.zip
+          echo '88036160cbd098b5a69e9f7ed023ce32fa6efa613c4ed3db4b5388942107ad2f  /tmp/lab.zip' | sha256sum -c
+          unzip -q /tmp/lab.zip -d "$GITHUB_WORKSPACE/fixture"
+      - name: Run comparison, visual, Lab and alpha regressions once
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$GITHUB_WORKSPACE/fixture/DeckBild Lab:$GITHUB_WORKSPACE/lab-source:$PWD"
+          cd /tmp
+          python -m unittest -v test_alpha_campaign test_comparison_campaign test_game_performance_review test_alpha_visual_review 2>&1 | tee "$GITHUB_WORKSPACE/unified-tests.log"
       - name: Fetch exact existing replay corpus and frozen model
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,3 +67,9 @@ jobs:
             experiments/realism-lite/architecture/campaign/synthetic-converted/import-provenance.json
             experiments/realism-lite/architecture/campaign/combined/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deckbild-unified-test-log
+          path: unified-tests.log
+          if-no-files-found: warn
