@@ -19,7 +19,12 @@ start=s.index('    req(attempt(current,own,frame+1,native,true,privateRecovery),
 end=s.index('    HRESULT hr=t.l->Close();',start)
 if s.count('    req(attempt(current,own,frame+1,native,true,privateRecovery),"host recorder denied valid frame");')!=1:
     raise ValueError("alpha boundary")
-s=s[:start]+'''    OwnerDispatchFrame alpha{};
+s=s[:start]+'''    // OptiScaler can send cameraFar as the physical near plane in reversed Z.
+    // Alternate descriptor order, and use the SDK default zero unit factor.
+    // Both changes must preserve the baseline's actual FSR output.
+    if(frame%2){const auto tmp=current.cameraNear;current.cameraNear=current.cameraFar;current.cameraFar=tmp;}
+    current.viewSpaceToMetersFactor=0.f;
+    OwnerDispatchFrame alpha{};
     alpha.generation=generation;alpha.nativeFrame=native;alpha.flags=flags;
     alpha.scaleX=-2;alpha.scaleY=2;alpha.jitterX=.25f;alpha.jitterY=-.5f;
     alpha.evidence=own;alpha.enabled=true;alpha.exactComputeRead=true;
@@ -46,7 +51,9 @@ s=s[:start]+'''    OwnerDispatchFrame alpha{};
            ++providerCalls;
            const auto* desc=reinterpret_cast<const ffxDispatchDescUpscale*>(h);
            changed=c==&ctx&&h!=&current.header&&desc->color.resource!=current.color.resource&&
-             desc->output.resource==current.output.resource&&desc->commandList==current.commandList&&desc->reset==current.reset;
+             desc->output.resource==current.output.resource&&desc->commandList==current.commandList&&desc->reset==current.reset&&
+             desc->cameraNear==current.cameraNear&&desc->cameraFar==current.cameraFar&&
+             desc->viewSpaceToMetersFactor==current.viewSpaceToMetersFactor;
            return provider->fn.Dispatch(c,h);
        });
     std::cout<<"direct_fsr_dispatch_rc="<<rc<<"\\n";

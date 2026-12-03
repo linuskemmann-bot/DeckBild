@@ -88,6 +88,10 @@ jobs:
           if errorlevel 1 exit /b 1
           build\render-plan-test.exe
           if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\d3d12\projection-test.cpp /Fe:build\projection-test.exe
+          if errorlevel 1 exit /b 1
+          build\projection-test.exe
+          if errorlevel 1 exit /b 1
       - name: Real late-bound queue lifetime regression
         shell: cmd
         run: |

@@ -3,6 +3,7 @@
 // Owner must positively establish all evidence; declarations are not proof.
 #include "runway-d3d12-identity.h"
 #include "runway-render-plan.h"
+#include "runway-projection.h"
 #include <ffx_upscale.h>
 #include <dx12/ffx_api_dx12.h>
 #include <cmath>
@@ -60,13 +61,12 @@ inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,c
  for(size_t j=0;j<i;j++)if(Same(static_cast<ID3D12Resource*>(resources[i]),static_cast<ID3D12Resource*>(resources[j])))return false;}
  if(!std::isfinite(current.preExposure)||!std::isfinite(previous.preExposure)||current.preExposure<1.f/1024||current.preExposure>1024||
  previous.preExposure<1.f/1024||previous.preExposure>1024||
- !std::isfinite(current.viewSpaceToMetersFactor)||!std::isfinite(previous.viewSpaceToMetersFactor)||current.viewSpaceToMetersFactor<=0||previous.viewSpaceToMetersFactor<=0||
  !std::isfinite(signedX)||!std::isfinite(signedY)||!std::isfinite(jitterX)||!std::isfinite(jitterY)||
  std::abs(signedX)!=std::abs(current.motionVectorScale.x)||std::abs(signedY)!=std::abs(current.motionVectorScale.y)||signedX==0||signedY==0)return false;
  Parameters q{};q.width=w;q.height=h;q.reset=current.reset?1:0;q.linear=linear?1:0;
  bool inf=(flags&FFX_UPSCALE_ENABLE_DEPTH_INFINITE)!=0,pinf=(previousFlags&FFX_UPSCALE_ENABLE_DEPTH_INFINITE)!=0;
- q.nearM=current.cameraNear*current.viewSpaceToMetersFactor;q.farM=inf?0:current.cameraFar*current.viewSpaceToMetersFactor;
- q.previousNearM=previous.cameraNear*previous.viewSpaceToMetersFactor;q.previousFarM=pinf?0:previous.cameraFar*previous.viewSpaceToMetersFactor;
+ if(!NormalizePlanes(current.cameraNear,current.cameraFar,current.viewSpaceToMetersFactor,inf,q.nearM,q.farM)||
+ !NormalizePlanes(previous.cameraNear,previous.cameraFar,previous.viewSpaceToMetersFactor,pinf,q.previousNearM,q.previousFarM))return false;
  if(!Frustum(q.nearM,q.farM,(flags&FFX_UPSCALE_ENABLE_DEPTH_INVERTED)!=0,inf,q.a,q.b)||
  !Frustum(q.previousNearM,q.previousFarM,(previousFlags&FFX_UPSCALE_ENABLE_DEPTH_INVERTED)!=0,pinf,q.previousA,q.previousB))return false;
  q.scaleX=signedX;q.scaleY=signedY;q.jitterX=jitterX;q.jitterY=jitterY;q.exposure=current.preExposure;q.previousExposure=previous.preExposure;
