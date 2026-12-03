@@ -4,12 +4,14 @@
 // serialized list access, all dependencies and lifecycle receipts.
 #include "runway-host-recorder.h"
 #include "runway-dispatch-transaction.h"
+#include "runway-model-budget.h"
 namespace realism::runway {
 struct OwnerDispatchFrame {
  UINT64 generation=0,nativeFrame=0;
  UINT flags=0;
  float scaleX=0,scaleY=0,jitterX=0,jitterY=0;
  Evidence evidence{};
+ ModelBudget budget{};
  bool enabled=false,exactComputeRead=false,typedHalf=false,typedHalfMotion=false;
  bool corrected=true,privateRecovery=false,extendedRender=false,poolPrivate=false,measureCost=false;
 };

@@ -14,6 +14,10 @@ class OwnedContext {
     ffxContext* context_=nullptr;
     UINT64 epoch_=0,pendingGeneration_=0;
     ComPtr<ID3D12GraphicsCommandList> pending_;
+    BudgetKey pendingKey_{};
+    BudgetSample sample_{};
+    BudgetDecision lastBudget_=BudgetDecision::Unrestricted;
+    bool probeUsed_=false;
     bool bound_=false,revoked_=false,faulted_=false,quarantined_=false;
     bool Contradiction() noexcept {
         faulted_=quarantined_=true;
@@ -38,6 +42,8 @@ public:
     void Revoke() noexcept {revoked_=true;}
     bool Faulted()const noexcept{return faulted_||session_.Faulted();}
     bool Pending()const noexcept{return recorder_.Busy();}
+    BudgetDecision LastBudgetDecision()const noexcept{return lastBudget_;}
+    BudgetSample LastBudgetSample()const noexcept{return sample_;}
     bool Quarantined()const noexcept{return quarantined_;}
     // This concerns the *owner's* resources only, not permission to delay or
     // intercept the game's actual context destruction.
@@ -51,12 +57,25 @@ public:
            recorder_.Busy()||pending_||!list||!Device(device_.Get(),list)||
            !finalBoundaryVerified||!providerCannotThrow)
             return provider(context,&original.header);
-        OwnerCall call{recorder_,session_,frame,restore,dependencies,finalBoundaryVerified,providerCannotThrow};
+        // Exact context epoch is already bound. Distinguish variants and
+        // geometry; do not extrapolate timings to a different resolution.
+        const BudgetKey key{original.renderSize.width,original.renderSize.height,
+            original.upscaleSize.width,original.upscaleSize.height,frame.flags,
+            UINT(frame.typedHalf)|(UINT(frame.typedHalfMotion)<<1)|(UINT(frame.poolPrivate)<<2)|
+            (UINT(frame.corrected)<<3)|(UINT(frame.privateRecovery)<<4)|(UINT(frame.extendedRender)<<5)};
+        lastBudget_=DecideBudget(frame.budget,key,frame.nativeFrame,sample_,probeUsed_);
+        if(!Permitted(lastBudget_))return provider(context,&original.header);
+        auto prepared=frame;
+        if(frame.budget.enabled)prepared.measureCost=true;
+        OwnerCall call{recorder_,session_,prepared,restore,dependencies,finalBoundaryVerified,providerCannotThrow};
         auto rc=Invoke(context,original,list,&call,std::forward<Provider>(provider));
         // A busy recorder after a previously idle dispatch implies that it
         // reserved and recorded commands. Only now publish the pending identity.
         // Caller serialization forbids lifecycle callbacks inside this boundary.
-        if(recorder_.Busy()){pending_=list;pendingGeneration_=frame.generation;}
+        if(recorder_.Busy()){
+            pending_=list;pendingGeneration_=frame.generation;pendingKey_=key;
+            if(lastBudget_==BudgetDecision::Probe)probeUsed_=true;
+        }
         if(session_.Faulted())faulted_=true;
         return rc;
     }
@@ -83,7 +102,10 @@ public:
     bool TryRetire() noexcept {
         // Even revoked/faulted owners must drain their known valid lifecycle.
         if(quarantined_||!pending_||!recorder_.Retire())return false;
-        pending_.Reset();pendingGeneration_=0;return true;
+        const auto cost=recorder_.LastCost();
+        sample_=BudgetSample{};
+        if(cost.valid)sample_={pendingKey_,cost.nativeFrame,cost.milliseconds,true};
+        pending_.Reset();pendingGeneration_=0;pendingKey_=BudgetKey{};return true;
     }
 };
 }
