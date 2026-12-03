@@ -1,0 +1,27 @@
+name: Native observer lease regression
+on:
+  push:
+    branches: [experimental/native-lease-failclosed]
+    paths:
+      - .github/workflows/native-observer-lease.yml
+      - experiments/realism-lite/fixed-measurement/native_protocol.py
+      - experiments/realism-lite/fixed-measurement/measurement_bridge.py
+      - experiments/realism-lite/fixed-measurement/test_native_host_bridge.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/fixed-measurement
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest test_native_host_bridge -v
