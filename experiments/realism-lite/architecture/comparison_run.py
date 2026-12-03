@@ -1,0 +1,70 @@
+"""One local evaluation entry point; no installer, capture hook or downloads.
+Reuse the existing plan, capture validators, review, temporal metrics,
+performance scope gate and alpha checklist. Missing inputs remain visible.
+"""
+import argparse,json,os,tempfile,shutil
+from pathlib import Path
+from comparison_campaign import plan,receipt,performance,require,canonical_hash,sha
+from comparison_review import evaluate
+def load(p):
+    require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=4*1024*1024,"unsafe manifest")
+    return json.loads(p.read_bytes())
+def write(p,x):
+    p.write_text(json.dumps(x,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha=None):
+    workspace=Path(workspace);out=Path(out)
+    require(not out.exists() and not out.is_symlink(),"output exists")
+    p=plan(load(workspace/"plan.json"))
+    roots=[workspace/k for k in ("identity","deckbild","conventional") if (workspace/k/"receipt.json").is_file()]
+    require(len(roots)>=2 and roots[0].name=="identity" and roots[1].name=="deckbild","baseline and candidate required")
+    require(not external or authorized is True,"explicit external comparison permission required")
+    roots.extend(Path(x) for x in external)
+    r=[receipt(p,load(x/"receipt.json")) for x in roots]
+    require(r[0]["provider"]["kind"]=="identity" and r[1]["provider"]["kind"]=="deckbild","baseline and candidate kind")
+    require(all(v["provider"]["kind"] in ("official_nvidia","community_port","unofficial_nvidia_client","synthetic_control","deckbild","conventional") for v in r[2:]),"unexpected provider")
+    require(p["lane"]!="game_capture","unaligned game capture requires separate qualitative review")
+    # Bind report generation to exact declared provider receipts. Timings
+    # refer to provider indices and existing scope-safe performance contract.
+    measured=[]
+    for i,j,ta,tb in timings:
+        require(type(i) is int and type(j) is int and 0<=i<len(r) and 0<=j<len(r) and i!=j,"timing provider index")
+        measured.append({"a":i,"b":j,"result":performance(p,r[i],r[j],load(Path(ta)),load(Path(tb)))})
+    out.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".comparison-",dir=out.parent) as temp:
+        dest=Path(temp)/"result";dest.mkdir()
+        report=evaluate(p,roots,r,dest/"visual")
+        temporal=None
+        if dataset is not None:
+            from comparison_reference_adapter import temporal_review
+            temporal=temporal_review(p,Path(dataset),workspace/"replay",roots,r)
+            write(dest/"temporal.json",temporal)
+        readiness=None
+        if alpha is not None:
+            from alpha_campaign_gate import assess
+            a=Path(alpha)
+            context=load(a/"lab-context.json") if (a/"lab-context.json").is_file() else None
+            readiness=assess(load(a/"candidate.json"),load(a/"evidence.json"),context,a/"artifacts")
+            write(dest/"alpha-readiness.json",readiness)
+        kinds={v["provider"]["kind"] for v in r}
+        stages={"visual":{"status":"complete","report":"visual/report.json"},
+            "temporal":{"status":"complete" if temporal else "not_run","report":"temporal.json" if temporal else None},
+            "timing":{"status":"complete" if measured and all(t["result"]["comparable"] for t in measured) else "partial" if measured else "not_run","comparisons":measured},
+            "alpha":{"status":"evaluated" if readiness else "not_run","report":"alpha-readiness.json" if readiness else None}}
+        references={}
+        for kind in ("official_nvidia","community_port","unofficial_nvidia_client","synthetic_control"):
+            relevant=[v for v in r if v["provider"]["kind"]==kind]
+            n=sum(sum(x["status"]=="complete" for x in v["runs"]) for v in relevant)
+            references[kind]={"status":"imported" if n else "unavailable","completed_cases":n,"provenance_independently_verified":False}
+        summary={"schema":"deckbild-comparison-run-v1","plan_sha256":canonical_hash(p),"receipt_sha256":[canonical_hash(v) for v in r],"stages":stages,"references":references,"runtime_approved":False,"automatic_release":False,"external_provider_executed":False}
+        write(dest/"summary.json",summary)
+        # No overwrite of earlier campaign results. Same-directory staging
+        # keeps a failed comparison from looking like a completed report.
+        require(not out.exists() and not out.is_symlink(),"output exists")
+        dest.rename(out)
+    return summary
+if __name__=="__main__":
+    a=argparse.ArgumentParser(description=__doc__);a.add_argument("workspace",type=Path);a.add_argument("out",type=Path)
+    a.add_argument("--reference",type=Path,action="append",default=[]);a.add_argument("--authorized-reference",action="store_true")
+    a.add_argument("--dataset",type=Path);a.add_argument("--alpha",type=Path)
+    a.add_argument("--timing",nargs=4,action="append",default=[],metavar=("A","B","A_JSON","B_JSON"))
+    x=a.parse_args();print(json.dumps(run(x.workspace,x.out,x.reference,x.authorized_reference,x.dataset,[(int(i),int(j),a,b) for i,j,a,b in x.timing],x.alpha),indent=2,allow_nan=False))
