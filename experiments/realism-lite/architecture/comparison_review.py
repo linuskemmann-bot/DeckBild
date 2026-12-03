@@ -55,14 +55,22 @@ def evaluate(p,roots,receipts,out):
         records=[]
         for t in range(c["warmup_frames"],c["frames"]):
             frames={j:frame(arrays[j][t],p["lane"]) for j in available}
+            # All provider files have already passed independent digest/shape
+            # checks, and this frame has passed pixel validation. Reuse only
+            # an identical ordered pair of content digests within this frame.
+            memo={}
+            def compare(j,k):
+                key=(receipts[j]["runs"][i]["output_sha256"],receipts[k]["runs"][i]["output_sha256"])
+                if key not in memo:memo[key]=metrics(frames[j],frames[k])
+                return memo[key]
             pairs=[]
             for j in available:
                 if j==0:continue
-                pairs.append({"provider_index":j,"vs_identity":metrics(frames[j],frames[0])})
+                pairs.append({"provider_index":j,"vs_identity":compare(j,0)})
             # Reference similarity and conventional target error are separate.
             for j in available:
                 if receipts[j]["provider"]["kind"]!="deckbild":continue
-                pairs.append({"provider_index":j,"vs_references":[{"index":k,"kind":receipts[k]["provider"]["kind"],"metrics":metrics(frames[j],frames[k])} for k in available if receipts[k]["provider"]["kind"] in ("official_nvidia","community_port","unofficial_nvidia_client","conventional","synthetic_control")]})
+                pairs.append({"provider_index":j,"vs_references":[{"index":k,"kind":receipts[k]["provider"]["kind"],"metrics":compare(j,k)} for k in available if receipts[k]["provider"]["kind"] in ("official_nvidia","community_port","unofficial_nvidia_client","conventional","synthetic_control")]})
             records.append({"frame":t,"metrics":pairs})
             if t==c["warmup_frames"] or t==c["frames"]-1:
                 images=[]
