@@ -21,7 +21,7 @@ jobs:
       - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
         run: |
           set -o pipefail
-          PYTHONPATH="$PWD/out/fixture/DeckBild:$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_checkpoint_bridge.py 2>&1 | tee out/checkpoint-tests.log
+          PYTHONPATH="$PWD/out/fixture/DeckBild:$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_checkpoint_bridge.py out/fixture/DeckBild 2>&1 | tee out/checkpoint-tests.log
       - name: Existing packaged regressions
         run: |
           set -o pipefail

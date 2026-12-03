@@ -261,12 +261,16 @@ class SessionBridge:
             if current.get("passive"):raise ValueError(current.get("observer_reason","observer_not_loaded"))
             p,target=self.profile(current)
             from observation_sync import encode
+            from game_observation_export import capture
             checkpoint=current.get("checkpoint_report")
             try:
                 started=max(current["started_ns"],p["observation_started_ns"])
                 # Complete newline-delimited records remain valid even if the
                 # last log write was interrupted or the process is still open.
-                report=log_slice(target,started,current.get("baseline"))
+                if op=="collect" and not current.get("live_attach"):
+                    try:report=capture(target,started)
+                    except ValueError:report=log_slice(target,started,current.get("baseline"))
+                else:report=log_slice(target,started,current.get("baseline"))
                 encode(report)
                 if checkpoint is not None:
                     check(all(report["sample_counts"][k]>=checkpoint["sample_counts"][k] and
@@ -282,6 +286,8 @@ class SessionBridge:
                 # Do not fabricate completeness: the old report describes
                 # its own observed sample coverage, not the entire session.
                 encode(checkpoint);report=checkpoint
+                current["observation_final_source"]="retained_checkpoint"
+            else:current["observation_final_source"]="final_log"
             current.update(phase="collected",report=report)
             save_json(self.record,current)
             return {"report":report}
