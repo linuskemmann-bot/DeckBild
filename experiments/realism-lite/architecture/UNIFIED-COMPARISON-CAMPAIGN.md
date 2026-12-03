@@ -143,3 +143,37 @@ timings, external reference and runtime approval are never interchangeable.
 The integrated regression uses the pinned existing corpus and 1107-parameter
 model, plus the old identity reference control. No external provider is run.
 Qualification: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47085312521 .
+
+## Visual alpha capture and review checkpoint
+`alpha_visual_review.py` freezes an authorized, local SDR screenshot plan
+against the exact alpha candidate manifest and common graphics-settings digest.
+The first smoke review should use two relevant scene categories (e.g. daylight
+and HUD); the full review adds interior, foliage, night and movement.
+For each category repeat the same save/position, camera, time/weather and
+graphics settings as far as the actual game permits; use OFF, ON, ON, OFF
+with identical settling procedure. Record unknown actual mode or unmatched
+conditions explicitly. This order helps expose drift; it does not align frames.
+The movement category is a qualitative screenshot check only, not a temporal
+measurement or a substitute for an authorized matched video/replay.
+
+Example:
+```sh
+python alpha_visual_review.py prepare alpha/candidate.json SETTINGS_SHA256 game-visual --scenes daylight hud
+```
+The prepare command creates plan.json and receipt-template.json, not images
+or execution approval. After separately authorized capture and explicit mode
+confirmation, create receipt.json from the template, fill exact image hashes,
+settings identity and observed conditions; keep complete or missing slots.
+Store SDR PNGs under captures/ with names like daylight-1-off.png.
+No game capture is triggered by this tool. HDR or other color paths need a
+separate verified encoding contract.
+```sh
+python comparison_run.py workspace result --dataset dataset --alpha alpha --game-visual game-visual --authorized-visual
+```
+The optional game-visual stage has its own HTML review and report. It reuses the
+candidate identity, verifies capture hashes and removes image metadata in
+review copies. It cannot grant alpha permission, infer quantitative pixel
+quality, measure FPS or upload screenshots. Missing/unmatched captures remain
+partial. No new Lab button or collection change. The pipeline qualification
+uses synthetic screenshots, not actual game images:
+https://github.com/linuskemmann-bot/DeckBild/actions/runs/47085893621 .
