@@ -141,6 +141,11 @@ int main(int argc,char** argv){try{
  const bool fp16Color=GetEnvironmentVariableA("DECKBILD_FSR_FP16_COLOR",halfFlag,8)==1&&halfFlag[0]=='1';
  req(!fp16Color||(!direct&&textureHandoff&&!queuedHandoff),"FP16 color is isolated diagnostic only");
  const auto colorFormat=fp16Color?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R32G32B32A32_FLOAT;
+ #ifdef DECKBILD_FUSED_LINEAR
+ const bool fused=direct&&queuedHandoff;
+ #else
+ const bool fused=false;
+ #endif
  Fixture t;
  req(!direct||(queuedHandoff&&reset&&W>=64&&H>=64),"direct fixture requires queued reset mode");
 #ifdef DECKBILD_FSR_DIRECT
@@ -205,12 +210,12 @@ int main(int argc,char** argv){try{
  req(!accept(current,previous,ev,flags|FFX_UPSCALE_ENABLE_DISPLAY_RESOLUTION_MOTION_VECTORS,v),"display motion accepted");
  auto packed=t.buffer((UINT64(pooled?lp:pixels)*Ch+UINT64(pixels)*(guarded?4:3))*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
  auto scratch=t.buffer(UINT64(size)*(compact?2:3)*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
- auto result=t.buffer(UINT64(pixels)*3*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+ Res result;if(!fused)result=t.buffer(UINT64(pixels)*3*4,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
  auto weights=t.buffer(count*4,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
  auto k=read(argv[2],count);void* ptr=nullptr;D3D12_RANGE no{0,0};check(weights->Map(0,&no,&ptr));std::memcpy(ptr,k.data(),count*4);weights->Unmap(0,nullptr);
  auto pack=t.pipe(pooled?L"runway-scene-pool.hlsl":L"runway-scene-pack.hlsl",5,1,20),cnn=t.pipe(L"runway-cnn.hlsl",2,2,12);
  t.srvTex(color,0);t.srvTex(depth,1);t.srvTex(motion,2);t.srvTex(oldColor,3);t.srvTex(oldDepth,4);t.uav(packed,5);
- t.srvBuf(packed,6);t.srvBuf(weights,7);t.uav(scratch,8);t.uav(result,9);
+ t.srvBuf(packed,6);t.srvBuf(weights,7);t.uav(scratch,8);t.uav(fused?scratch:result,9);
  t.bind(pack,0,5);float guardFlag=guarded?1.f:0.f;static_assert(sizeof(Parameters)==80);UINT packConstants[20];std::memcpy(packConstants,&params,80);std::memcpy(&packConstants[18],&guardFlag,4);t.l->SetComputeRoot32BitConstants(2,20,packConstants,0);t.l->Dispatch(pooled?(W+15)/16:(W+7)/8,pooled?(H+15)/16:(H+7)/8,1);
  Res pr;if(!direct)pr=t.buffer(packed->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
  if(direct)t.transition(packed,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -219,9 +224,10 @@ int main(int argc,char** argv){try{
  // Compact residual: mode 2 reads only its own active element plus the disjoint depth plane.
  UINT active=0,other=compact?0:size*2,dep=size,off=0;dispatch(0,0,0,active,off,1,size);t.sync(scratch);off+=N*Ch+N;
  for(UINT b=0;b<B;b++){dispatch(1,active,b==0?d1:d2,dep,off,1,size);t.sync(scratch);off+=N*9+N;dispatch(2,active,dep,other,off,1,size);t.sync(scratch);off+=N*N+N;std::swap(active,other);}
- dispatch(3,active,0,dep,off,1,lp*3);t.sync(scratch);off+=3*N+3;req(off==count,"weight ABI");dispatch(4,dep,guarded?1u:0u,0,0,1,pixels*3);
+ dispatch(3,active,0,dep,off,1,lp*3);t.sync(scratch);off+=3*N+3;req(off==count,"weight ABI");if(!fused)dispatch(4,dep,guarded?1u:0u,0,0,1,pixels*3);
  Res rr,br;if(!direct){rr=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);br=t.buffer(result->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);}
- if(direct)t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+ if(fused)t.transition(scratch,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+ else if(direct)t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
  else{t.transition(result,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rr.Get(),result.Get());t.transition(result,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);}
  // The CNN's display-domain correction is carried back to original scene-linear
  // RGBA on the same owned list. Readbacks only in this research fixture.
@@ -234,7 +240,7 @@ int main(int argc,char** argv){try{
    li=t.buffer(linearResult->GetDesc().Width,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
    t.uav(linearResult,13);
  }
- t.srvTex(color,10);t.srvBuf(packed,11);t.srvBuf(result,12);
+ t.srvTex(color,10);t.srvBuf(packed,11);t.srvBuf(fused?scratch:result,12);
  struct ComposeConstants{UINT width,height,sourceOffset,enabled;float exposure;};
  static_assert(sizeof(ComposeConstants)==20);
  auto compose=[&](UINT enabled,float exp,Res readback){
@@ -266,7 +272,7 @@ int main(int argc,char** argv){try{
    auto candidate=current;candidate.color=converted;
    req(candidate.color.resource!=originalColor.resource&&current.color.resource==color.Get()&&
        candidate.commandList==current.commandList&&candidate.output.resource==current.output.resource,"descriptor changed");
-   texComp=t.pipe(L"runway-linear-texture.hlsl",3,1,5);
+   texComp=t.pipe(fused?L"runway-fused-linear.hlsl":L"runway-linear-texture.hlsl",3,1,5);
    consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
    t.uavTex(texture,14);t.srvTex(texture,15);if(!direct){t.uav(linearResult,16);t.srvTex(color,17);}
    auto makeReadback=[&](){return t.buffer(UINT64(pixels)*16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);};
@@ -295,7 +301,7 @@ int main(int argc,char** argv){try{
      if(!direct)upscale=t.pipe(L"runway-upscale-standin.hlsl",1,1,2);
      t.uavTex(queuedTarget,18);t.srvTex(queuedTarget,19);t.uav(queuedBuffer,20);
      // Final producer write; the separate consumer list will read this resource.
-     ComposeConstants c{W,H,lp*Ch,direct&&!directOn?0u:1u,params.exposure};
+     ComposeConstants c{W,H,fused?dep:lp*Ch,direct&&!directOn?0u:1u,params.exposure};
      t.bind(texComp,10,14);t.l->SetComputeRoot32BitConstants(2,5,&c,0);t.l->Dispatch((W+7)/8,(H+7)/8,1);
      t.transition(queuedTexture,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
      if(!sameList)check(t.original->Reset(t.upAl.Get(),nullptr));
@@ -341,7 +347,8 @@ int main(int argc,char** argv){try{
      std::vector<ComPtr<IUnknown>> deps;
      auto retain=[&](IUnknown* v){req(v!=nullptr,"host slot missing dependency");ComPtr<IUnknown> p=v;deps.push_back(p);};
      for(auto& r:t.keep)retain(r.Get());
-     for(auto* r:{color.Get(),depth.Get(),motion.Get(),oldColor.Get(),oldDepth.Get(),packed.Get(),scratch.Get(),result.Get(),weights.Get(),queuedTexture.Get(),queuedTarget.Get(),queuedBuffer.Get(),queuedRead.Get()})retain(r);
+     for(auto* r:{color.Get(),depth.Get(),motion.Get(),oldColor.Get(),oldDepth.Get(),packed.Get(),scratch.Get(),weights.Get(),queuedTexture.Get(),queuedTarget.Get(),queuedBuffer.Get(),queuedRead.Get()})retain(r);
+     if(result)retain(result.Get());
      retain(t.heap.Get());retain(t.al.Get());
      for(auto* p:{&pack,&cnn,&texComp,&consumer}){retain(p->root.Get());retain(p->ps.Get());}
      auto reserve=[&](const Evidence& evidence,UINT64 generation,UINT64 nativeFrame){return hostSlot.Reserve(t.d.Get(),t.q.Get(),t.l.Get(),t.fence.Get(),generation,nativeFrame,t.signal+1,evidence,deps);};
@@ -397,7 +404,7 @@ int main(int argc,char** argv){try{
    }
    t.save(queuedRead,out+"-queued-upscale.f32");
 #ifdef DECKBILD_FSR_DIRECT
-   if(direct){req(!pr&&!rr&&!br&&!linearResult&&!lr&&!lb&&!li&&!tr&&!to&&!ti&&!ts,"diagnostic allocation in direct route");t.debugCheck();if(sameList)std::cout<<"same_list_fsr=1 frame="<<frame<<" reset="<<reset<<" on="<<directOn<<" fence="<<t.signal<<" submissions=1 intermediate_cpu_wait=0\n";else std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";if(frames>1){
+   if(direct){req(!pr&&!rr&&!br&&!linearResult&&!lr&&!lb&&!li&&!tr&&!to&&!ti&&!ts,"diagnostic allocation in direct route");req(!fused||!result,"fused intermediate unexpectedly allocated");if(fused)std::cout<<"fused_linear_frame="<<frame<<" intermediate_rgb_bytes=0 removed_bytes="<<UINT64(pixels)*12<<" removed_dispatches=1\n";t.debugCheck();if(sameList)std::cout<<"same_list_fsr=1 frame="<<frame<<" reset="<<reset<<" on="<<directOn<<" fence="<<t.signal<<" submissions=1 intermediate_cpu_wait=0\n";else std::cout<<"direct_fsr_status=dispatched provider="<<provider->name<<" id="<<provider->version<<" on="<<directOn<<" producer_fence="<<t.signal-1<<" consumer_fence="<<t.signal<<" intermediate_readbacks=0 intermediate_uploads=0 no_intermediate_cpu_wait=1\n";if(frames>1){
        historyColor=color;historyDepth=depth;historyFrame=frame;
        std::cout<<"sequence_frame="<<frame<<" reset="<<reset<<" consumer_fence="<<t.signal<<" gpu_history="<<gpuHistory<<" history_reuploads="<<(gpuHistory?0:2)<<"\n";
      }
