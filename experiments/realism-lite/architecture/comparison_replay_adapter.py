@@ -16,7 +16,7 @@ from comparison_campaign import SCHEMA,canonical_hash,sha,plan,receipt
 from comparison_review import evaluate
 HASH="02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e"
 
-def run(dataset,weights,out):
+def run(dataset,weights,out,*,render_review=True):
     torch.set_num_threads(2)
     assert sha(weights)==HASH
     model=Guard(restore(weights,(1,4)),.1,False)
@@ -64,6 +64,9 @@ def run(dataset,weights,out):
     for root,r in zip(roots,receipts):
         receipt(p,r)
         (root/"receipt.json").write_text(json.dumps(r,indent=2)+"\n")
+    # The central pipeline already performs the full visual review. Only
+    # standalone callers need an additional independently rendered report.
+    if not render_review:return p
     result=evaluate(p,roots,receipts,out/"review")
     # Verify a non-vacuous result on the actual frozen candidate and target.
     assert len(result["rows"])==len(p["cases"])
