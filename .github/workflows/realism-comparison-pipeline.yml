@@ -2,7 +2,7 @@ name: Qualify full comparison pipeline
 on:
   push:
     branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-comparison-pipeline.yml','experiments/realism-lite/architecture/comparison_*.py','experiments/realism-lite/architecture/test_comparison_pipeline.py']
+    paths: ['.github/workflows/realism-comparison-pipeline.yml','experiments/realism-lite/architecture/comparison_*.py','experiments/realism-lite/architecture/test_comparison_pipeline.py','experiments/realism-lite/architecture/alpha_visual_review.py','experiments/realism-lite/architecture/test_alpha_visual_review.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,7 +26,7 @@ jobs:
           python -m pip install numpy==1.26.4 scipy==1.13.1 Pillow==11.3.0 'OpenEXR>=3.3,<4'
           python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
       - name: Verify immutable comparison contract
-        run: python -m unittest -v test_comparison_campaign
+        run: python -m unittest -v test_comparison_campaign test_alpha_visual_review
       - name: Fetch exact existing replay corpus and frozen model
         env:
           GH_TOKEN: ${{ github.token }}
