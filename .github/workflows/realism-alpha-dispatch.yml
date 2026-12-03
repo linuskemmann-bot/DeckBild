@@ -2,7 +2,7 @@ name: Realism exact OptiScaler dispatch entry with actual FSR
 on:
   push:
     branches: [experimental/native-lease-failclosed]
-    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/d3d12/runway-*.h']
+    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/d3d12/runway-*.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -60,6 +60,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$d/instrument-alpha-dispatch.py" "$d/host-fixture.cpp" "$d/alpha-fixture.cpp"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-combined-half.py" "$d/alpha-fixture.cpp" "$d/half-io-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build precompiled host recorder
         shell: cmd
         run: |
@@ -74,6 +76,8 @@ jobs:
           copy /y candidate\deckbild-precompiled.h experiments\realism-lite\d3d12\deckbild-precompiled.h
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\alpha-fixture.cpp /Fe:build\direct-fsr.exe /link d3d12.lib dxgi.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\half-io-fixture.cpp /Fe:build\half-io-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
           dumpbin /imports build\direct-fsr.exe > build\imports.txt
           findstr /i "d3dcompiler D3DCompile" build\imports.txt
@@ -122,11 +126,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from pathlib import Path; rows=[f'alpha_entry_frame={i} null_owner_original=1 denied_owner_original=1 exactly_one_provider=1 corrected_descriptor=1 restored=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 calls through exact OptiScaler dispatch entry with original fallback and actual FSR')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Combined FP16 inputs through the exact alpha seam
+        shell: pwsh
+        run: |
+          Copy-Item build/half-io-fsr.exe candidate/half-io-fsr.exe
+          python experiments/realism-lite/d3d12/combined-half-verify.py 'baseline/DeckBild Lab/fsr-preflight.exe' candidate ffx-sdk/Kits/FidelityFX/signedbin half-io
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: alpha-dispatch-entry-evidence
           path: |
             host/*.txt
+            half-io/*.txt
+            half-io/*.json
             build/imports.txt
           if-no-files-found: warn
