@@ -183,7 +183,7 @@ https://github.com/linuskemmann-bot/DeckBild/actions/runs/47085893621 .
 No new Lab button, measurement mode, renderer dependency or private upload.
 A local plan binds the alpha manifest, device/driver/power/configuration
 fingerprint, scene, resolution, nominal capture duration and FG-off condition.
-For the first controlled performance study use one reproducible scene, 60s
+For the first controlled performance study use one reproducible scene, 120s
 per capture, OFF/ON/ON/OFF, with the same warmup and settling procedure.
 This is a later acceptance benchmark, not a prerequisite for exploratory
 visual play. The ±5s duration and ±15% sample-time coverage checks are
@@ -231,3 +231,19 @@ paths are preserved. No new rendering model, measurement stage or plugin
 controls were introduced. Next priority is actual input-route qualification
 using device evidence; additional speculative tooling is not required.
 Qualification: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47087884342 .
+
+## Qualification and device handoff
+The optimization audit at run 47089359042 passed exact same-input visual,
+material and temporal metric parity. Routine comparison qualification retains
+unit and end-to-end gates; the old historical artifact audit is opt-in via
+workflow_dispatch (verify_historical_parity). This avoids a perpetual
+dependency on an expiring historical artifact and repeated redundant work.
+The fused direct FSR research fixture passed 24 output frame comparisons at
+run 47090077398, not a physical GPU result or game integration approval.
+Next device step: existing Lab 0.4.37 unified measurement, all games closed
+before start; wait for both isolated tests and the DX12 launch prompt, then
+play stock FSR Quality with FG off for at least 120 seconds, stop, close game,
+verify private delivery. A single run is sufficient for the next diagnosis;
+no ABBA campaign, screenshot upload or manual observer installation yet.
+The later four-run controlled benchmark now defaults to 120 seconds per
+capture to match the released UI; explicit historical plans remain valid.
