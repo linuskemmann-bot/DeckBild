@@ -91,7 +91,8 @@ class HostRecorder {
     next.queue=queue;next.flags=flags;next.native=native;
     // Keep only owned resource handles and the scalar metadata consumed by Prepare.
     auto& d=next.descriptor;d.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
-    d.renderSize=current.renderSize;d.preExposure=current.preExposure;
+    d.renderSize=current.renderSize;d.upscaleSize=current.upscaleSize;d.preExposure=current.preExposure;
+    d.flags=current.flags;d.jitterOffset=current.jitterOffset;d.cameraFovAngleVertical=current.cameraFovAngleVertical;
     d.cameraNear=current.cameraNear;d.cameraFar=current.cameraFar;
     d.viewSpaceToMetersFactor=current.viewSpaceToMetersFactor;
     d.color=ffxApiGetResourceDX12(next.color.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
@@ -219,10 +220,17 @@ private:
           RenderPlan plan{};
           if(!PlanRender(w,h,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||
              (!extendedRender&&(w>1280||h>800||w%2||h%2))||
+             current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||current.header.pNext||
+             !SceneScalars(current,flags,scaleX,scaleY,jitterX,jitterY)||
              !ColorTexture(d_.Get(),current.color,w,h,typedHalf)||
-             !Texture(d_.Get(),current.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
+             !Texture(d_.Get(),current.depth,w,h,DXGI_FORMAT_R32_FLOAT)||
+             !Texture(d_.Get(),current.motionVectors,w,h,typedHalfMotion?DXGI_FORMAT_R16G16_FLOAT:DXGI_FORMAT_R32G32_FLOAT)||
+             !OutputTexture(d_.Get(),current.output,current.upscaleSize.width,current.upscaleSize.height))return false;
           const bool havePrevious=previous_.color&&previous_.depth;
           const bool compatible=havePrevious&&(lateBound||Same(previous_.queue.Get(),queue))&&
+             HistorySemantics(previous_.flags,flags)&&
+             previous_.descriptor.upscaleSize.width==current.upscaleSize.width&&
+             previous_.descriptor.upscaleSize.height==current.upscaleSize.height&&
              ColorTexture(d_.Get(),previous_.descriptor.color,w,h,typedHalf)&&
              Texture(d_.Get(),previous_.descriptor.depth,w,h,DXGI_FORMAT_R32_FLOAT);
           auto action=PrivateHistory(havePrevious,compatible,previous_.native,nativeFrame,current.reset!=0,privateRecovery);
@@ -244,9 +252,7 @@ private:
        RenderPlan plan{};
        if(!PlanRender(W,H,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||(!extendedRender&&(W%2||H%2)))return false;
        auto* output=static_cast<ID3D12Resource*>(current.output.resource);
-       if(!Device(d_.Get(),output)||current.output.state!=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS)return false;
-       const auto outputDesc=output->GetDesc();
-       if(outputDesc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||outputDesc.Width!=current.upscaleSize.width||outputDesc.Height!=current.upscaleSize.height||outputDesc.SampleDesc.Count!=1)return false;
+       if(!OutputTexture(d_.Get(),current.output,current.upscaleSize.width,current.upscaleSize.height))return false;
        auto* color=static_cast<ID3D12Resource*>(current.color.resource);auto* depth=static_cast<ID3D12Resource*>(current.depth.resource);auto* motion=static_cast<ID3D12Resource*>(current.motionVectors.resource);
        auto* oldColor=static_cast<ID3D12Resource*>(history.color.resource);auto* oldDepth=static_cast<ID3D12Resource*>(history.depth.resource);
        const bool scratchReused=poolPrivate&&cached_.heap&&cachedW_==W&&cachedH_==H;

@@ -19,7 +19,26 @@ start=s.index('    req(attempt(current,own,frame+1,native,true,privateRecovery),
 end=s.index('    HRESULT hr=t.l->Close();',start)
 if s.count('    req(attempt(current,own,frame+1,native,true,privateRecovery),"host recorder denied valid frame");')!=1:
     raise ValueError("alpha boundary")
-s=s[:start]+'''    // OptiScaler can send cameraFar as the physical near plane in reversed Z.
+s=s[:start]+'''    // Negative format/semantic controls must not reserve or modify a list.
+    auto invalid=current;invalid.flags=FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_PQ;
+    req(!attempt(invalid,own,generation,native,true,privateRecovery),"PQ admitted to linear model");
+    invalid=current;invalid.flags=FFX_UPSCALE_FLAG_NON_LINEAR_COLOR_SRGB;
+    req(!attempt(invalid,own,generation,native,true,privateRecovery),"sRGB admitted to linear model");
+    invalid=current;invalid.flags=FFX_UPSCALE_FLAG_DRAW_DEBUG_VIEW;
+    req(!attempt(invalid,own,generation,native,true,privateRecovery),"debug output admitted");
+    invalid=current;invalid.motionVectors.description.mipCount=2;
+    req(!attempt(invalid,own,generation,native,true,privateRecovery),"stale mip descriptor admitted");
+    invalid=current;invalid.output.description.mipCount=2;
+    req(!attempt(invalid,own,generation,native,true,privateRecovery),"stale output descriptor admitted");
+    req(!recorder.TryRecordHistoryLateRestorable(current,t.l.Get(),generation,native,own,
+       flags|FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE,-2,2,.25f,-.5f,restored,hostDeps,true,false,directOn,next),
+       "nonlinear context admitted");
+    req(!recorder.Busy()&&next.color.resource==current.color.resource,"denied descriptor changed recorder");
+    if(frame&&!reset&&!privateRecovery)req(!recorder.TryRecordHistoryLateRestorable(current,t.l.Get(),generation,native,own,
+       flags|FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE,-2,2,.25f,-.5f,restored,hostDeps,true,false,directOn,next),
+       "incompatible prior color semantics admitted");
+    std::cout<<"alpha_admission_frame="<<frame<<" rejected_perceptual=1 stale_descriptors_denied=1 untouched=1\\n";
+    // OptiScaler can send cameraFar as the physical near plane in reversed Z.
     // Alternate descriptor order, and use the SDK default zero unit factor.
     // Both changes must preserve the baseline's actual FSR output.
     if(frame%2){const auto tmp=current.cameraNear;current.cameraNear=current.cameraFar;current.cameraFar=tmp;}
