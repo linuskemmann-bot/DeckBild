@@ -71,7 +71,10 @@ def temporal_review(p,dataset,replay,roots,receipts):
     rows=[]
     for i,c in enumerate(p["cases"]):
         with np.load(dataset/clips[c["id"]]["file"],allow_pickle=False) as z:
-            x=z["input"];target=z["target"];history=z["history"]
+            # NPZ indexing decompresses the member on every access. Decode
+            # each needed array once per clip, not once per provider/frame.
+            arrays={k:z[k] for k in ("input","target","history","motion","object_index")}
+            x=arrays["input"];target=arrays["target"];history=arrays["history"]
             a=[]
             for j,(root,r) in enumerate(zip(roots,receipts)):
                 if r["runs"][i]["status"]!="complete":continue
@@ -80,7 +83,7 @@ def temporal_review(p,dataset,replay,roots,receipts):
                 kind=r["provider"]["kind"]
                 if kind=="identity":require(np.array_equal(v,x),"identity is not original source")
                 if kind=="conventional":require(np.array_equal(v,target),"conventional target is not paired render")
-                a.append({"provider_index":j,"kind":kind,"metrics":legacy.metrics(v,z)})
+                a.append({"provider_index":j,"kind":kind,"metrics":legacy.metrics(v,arrays)})
             rows.append({"id":c["id"],"frames":c["frames"],"verified_history_pixels":int(history.sum()),"providers":a})
     return {"schema":"deckbild-temporal-review-v1","plan_sha256":canonical_hash(p),"motion":"integer backward pixels, validated visibility from paired original corpus",
             "metric_scope":"synthetic holdout only; target-relative temporal residual, not generic flicker","rows":rows,"runtime_approved":False}
