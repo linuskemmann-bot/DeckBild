@@ -17,7 +17,15 @@ def resample(src,dst,w,h,channels):
     dst.write_bytes(result.tobytes())
 for i,(w,h) in enumerate(dims):
     for suffix,n in (("color",4),("depth",1),("motion",2),("old-color",4),("old-depth",1)):
-        resample(payload/"data"/f"frame-{i}-{suffix}.f32",out/f"frame-{i}-{suffix}.f32",w,h,n)
+        # The pinned six-frame fixture ships explicit old color/depth only
+        # for the first frame; later frames normally use retained GPU history.
+        # At a geometry change the external preflight needs a same-size
+        # synthetic prior. The actual owner uses its independently copied
+        # history, never these resampled preflight resources.
+        source=f"frame-{i}-{suffix}.f32"
+        if i and suffix.startswith("old-"):
+            source=f"frame-{i-1}-{suffix[4:]}.f32"
+        resample(payload/"data"/source,out/f"frame-{i}-{suffix}.f32",w,h,n)
 env=os.environ.copy()
 for key in ("DECKBILD_FSR_PHYSICAL_AMD","DECKBILD_TEST_HALF_IO","DECKBILD_TEST_PRIVATE_POOL","DECKBILD_TEST_PRIVATE_RECOVERY"):
     env.pop(key,None)
