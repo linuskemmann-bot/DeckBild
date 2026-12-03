@@ -125,7 +125,8 @@ def build(deck,lab_base,lab_source,out):
                  prefix+"package.json":manifest(z.read(prefix+"package.json"),"0.3.76","0.3.78"),
                  prefix+"dist/index.js":deck_ui(z.read(prefix+"dist/index.js").decode()).encode()}
     pack(deck,out/"DeckBild-0.3.78.zip","DeckBild",changes,
-         {"DeckBild/py_modules/measurement_bridge.py":(HERE/"measurement_bridge.py").read_bytes()})
+         {"DeckBild/py_modules/measurement_bridge.py":(HERE/"measurement_bridge.py").read_bytes(),
+          "DeckBild/py_modules/native_protocol.py":(HERE/"native_protocol.py").read_bytes()})
     with zipfile.ZipFile(lab_base) as z:
         prefix="DeckBild Lab/"
         changes={prefix+"main.py":(lab_source/"main.py").read_bytes(),
