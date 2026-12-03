@@ -36,6 +36,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Validate fixture generator syntax before expensive GPU setup
+        shell: pwsh
+        run: |
+          python -m py_compile experiments/realism-lite/d3d12/instrument-alpha-dispatch.py experiments/realism-lite/d3d12/instrument-combined-half.py experiments/realism-lite/d3d12/instrument-owned-context.py experiments/realism-lite/d3d12/instrument-quarantine.py experiments/realism-lite/d3d12/combined-half-verify.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Restore exact hardware-qualified 0.4.28 and baseline frames
         shell: pwsh
         run: |
@@ -141,7 +146,7 @@ jobs:
       - name: Retired model-pass GPU timestamp receipts
         shell: pwsh
         run: |
-          python -c "from pathlib import Path; import re; rows=[re.findall(r'alpha_gpu_cost_frame=(\\d+) ticks=(\\d+) frequency=(\\d+) ms=([0-9.eE+-]+) history_copies=1 provider_excluded=1', (Path('host')/(m+'.txt')).read_text()) for m in ['same-off','same-on']]; assert all(len(r)==6 and all(int(f)==i and int(t)>0 and int(q)>0 and 0<float(ms)<=10000 for i,(f,t,q,ms) in enumerate(r)) for r in rows); print('PASS: 12 retired actual queue timestamp pairs; history copies included, FSR excluded')"
+          python -c "from pathlib import Path; import re; rows=[re.findall(r'alpha_gpu_cost_frame=(\d+) ticks=(\d+) frequency=(\d+) ms=([0-9.eE+-]+) history_copies=1 provider_excluded=1', (Path('host')/(m+'.txt')).read_text()) for m in ['same-off','same-on']]; assert all(len(r)==6 and all(int(f)==i and int(t)>0 and int(q)>0 and 0<float(ms)<=10000 for i,(f,t,q,ms) in enumerate(r)) for r in rows); print('PASS: 12 retired actual queue timestamp pairs; history copies included, FSR excluded')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Actual model budget admission and no-work fallback
         shell: pwsh

@@ -29,10 +29,10 @@ rep('    RealismGameDispatch::OwnerCall owner{recorder,alphaSession,alpha,restor
         "stale context epoch changed provider status");
     req(fallbackCalls==4&&fallbackOriginal&&!alphaOwner.Pending(),"stale epoch reserved model work");''')
 rep('    const auto rc=RealismGameDispatch::Invoke(&ctx,current,t.l.Get(),&owner,',
-    '    // Exercise a one-time permitted warm-up then use the exact retired
+'''    // Exercise a one-time permitted warm-up then use the exact retired
     // sample from the preceding pass. Very generous CI-only WARP budget.
     alpha.budget={true,true,1000.0,0.0,256ull*1024*1024};
-    const auto rc=alphaOwner.Dispatch(&ctx,1,current,t.l.Get(),alpha,restored,hostDeps,true,true,')
+    const auto rc=alphaOwner.Dispatch(&ctx,1,current,t.l.Get(),alpha,restored,hostDeps,true,true,''')
 rep('    req(recorder.Busy()&&!recorder.Retire()&&!recorder.HistoryReady(native),"history promoted before submit");',
 '''    req(alphaOwner.Pending()&&!alphaOwner.TryRetire()&&!recorder.HistoryReady(native)&&!recorder.LastCost().valid,"history or timing promoted before submit");
     if(frame+1==frames){
