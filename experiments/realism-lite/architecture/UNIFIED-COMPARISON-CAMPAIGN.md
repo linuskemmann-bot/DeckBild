@@ -211,3 +211,23 @@ python comparison_run.py workspace result --dataset dataset --alpha alpha --game
 The report remains local. The central output stage is distinct from
 visual/replay and model-GPU timing. Synthetic tests exercise the released
 Lab validator, not a device measurement or release qualification.
+
+## Consolidated qualification checkpoint
+Use `.github/workflows/realism-comparison-pipeline.yml` as the single
+automatic campaign qualification workflow. It runs the current Lab/alpha,
+visual and performance unit tests once, then the pinned corpus/frozen model
+end-to-end comparison. Lab package and corpus/model checksums remain pinned.
+The two former campaign-only and alpha-only workflows are retained as
+manual-only targeted diagnostics; historical runs and artifacts remain
+available. Native GPU and shader qualification workflows are independent
+and unchanged. No release or game deployment is triggered.
+
+The local comparison result now includes `index.html`, a single offline
+entry page linking the available stages and reference status. Open it after
+extraction. `integrity.json` lists SHA256 for the result files (excluding
+itself); this detects accidental file changes when compared with a trusted
+copy, not authenticity. The existing JSON schemas and optional input
+paths are preserved. No new rendering model, measurement stage or plugin
+controls were introduced. Next priority is actual input-route qualification
+using device evidence; additional speculative tooling is not required.
+Qualification: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47087884342 .
