@@ -22,6 +22,7 @@ def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha
     r=[receipt(p,load(x/"receipt.json")) for x in roots]
     require(r[0]["provider"]["kind"]=="identity" and r[1]["provider"]["kind"]=="deckbild","baseline and candidate kind")
     require(all(v["provider"]["kind"] in ("official_nvidia","community_port","unofficial_nvidia_client","synthetic_control","deckbild","conventional") for v in r[2:]),"unexpected provider")
+    require(all(x["status"]=="complete" for x in r[0]["runs"]),"complete identity coverage required")
     require(p["lane"]!="game_capture","unaligned game capture requires separate qualitative review")
     # Bind report generation to exact declared provider receipts. Timings
     # refer to provider indices and existing scope-safe performance contract.
@@ -45,8 +46,8 @@ def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha
             context=load(a/"lab-context.json") if (a/"lab-context.json").is_file() else None
             readiness=assess(load(a/"candidate.json"),load(a/"evidence.json"),context,a/"artifacts")
             write(dest/"alpha-readiness.json",readiness)
-        kinds={v["provider"]["kind"] for v in r}
-        stages={"visual":{"status":"complete","report":"visual/report.json"},
+        coverage=all(x["status"]=="complete" for v in r for x in v["runs"])
+        stages={"visual":{"status":"complete" if coverage else "partial","report":"visual/report.json"},
             "temporal":{"status":"complete" if temporal else "not_run","report":"temporal.json" if temporal else None},
             "timing":{"status":"complete" if measured and all(t["result"]["comparable"] for t in measured) else "partial" if measured else "not_run","comparisons":measured},
             "alpha":{"status":"evaluated" if readiness else "not_run","report":"alpha-readiness.json" if readiness else None}}
