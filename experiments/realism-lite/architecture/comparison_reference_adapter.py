@@ -16,6 +16,7 @@ def replay_cases(p,dataset,replay):
     plan(p)
     require(p["lane"]=="temporal_proxy_fp32" and p["stage"]=="pre_ui","wrong replay lane")
     d=validate(dataset);r=legacy.check_replay(dataset,replay)
+    require(r["motion"]=="current-to-previous pixels, x right y down" and r["depth"]=="orthographic camera distance in synthetic meters" and r["stage"]=="synthetic pre-UI" and r["native_provider_input"] is False and r["raw_linear_color_available"] is False,"replay convention")
     clips={c["clip_id"]:c for c in d["clips"]}
     inputs={c["clip_id"]:c for c in r["clips"]}
     for c in p["cases"]:
