@@ -5,7 +5,7 @@ The provider's declaration is not independent proof of authenticity.
 import json,sys,shutil
 from pathlib import Path
 import numpy as np
-from comparison_campaign import SCHEMA,plan,receipt,canonical_hash,require,sha
+from comparison_campaign import SCHEMA,plan,receipt,canonical_hash,require,sha,digest
 from comparison_review import read_frames
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parent/"teacher"))
@@ -26,26 +26,32 @@ def replay_cases(p,dataset,replay):
         require(c["input_sha256"]==v["sha256"] and c["settings_sha256"]==canonical_hash(settings) and c["frames"]==t and c["reset_indices"]==[0] and c["warmup_frames"]==0 and c["output_extent"]==c["render_extent"]==[w,h],"replay mismatch")
     return clips,r
 
-def import_legacy(p,dataset,replay,external,out,features,authorized=False):
+def import_legacy(p,dataset,replay,external,out,features,authorized=False,binary_sha256=None,model_sha256=None):
     require(authorized is True,"explicit local reference comparison permission required")
     _,r=replay_cases(p,dataset,replay)
     # Bound legacy files before the old reader loads them. Trusted local
     # corpus; external capture files can be untrusted and may not be symlinks.
+    total=0
     for c in r["clips"]:
         f=external/(c["clip_id"]+".npy");t,h,w=c["shape"];size=t*h*w*12
+        total+=size;require(total<=1024*1024*1024,"reference corpus memory limit")
         require(f.is_file() and not f.is_symlink() and size<=512*1024*1024 and size<=f.stat().st_size<=size+65536,"reference file size")
     m,images=legacy.import_output(dataset,replay,external)
+    if m["kind"]=="synthetic_control":
+        binary_sha256=m["binary_or_model_sha256"]
+    require(digest(binary_sha256) and (model_sha256 is None or digest(model_sha256)) and m["binary_or_model_sha256"] in (binary_sha256,model_sha256),"explicit binary/model provenance required")
     v={"kind":m["kind"],"name":m["implementation"],"version":m["version"],
-       "binary_sha256":m["binary_or_model_sha256"],"model_sha256":None,
+       "binary_sha256":binary_sha256,"model_sha256":model_sha256,
        "hardware":m["hardware"],"driver":m["driver"],"precision":m["precision"],
        "license_basis":m["license_basis"],"route":"legacy proxy replay; declared conversion: "+m["input_conversion"],
        "input_features":sorted(features)}
     # Legacy field may identify a binary OR model. Do not claim it identifies
     # both. Record the original declaration alongside the converted receipt.
     rows=[]
+    original_hashes={c["clip_id"]:c["sha256"] for c in m["clips"]}
     for c in p["cases"]:
         rows.append({**{k:c[k] for k in ("id","input_sha256","settings_sha256","output_extent","frames","reset_indices")},
-                     "output_sha256":sha(external/(c["id"]+".npy")),"aligned":True,"status":"complete"})
+                     "output_sha256":original_hashes[c["id"]],"aligned":True,"status":"complete"})
     converted={"schema":SCHEMA,"plan_sha256":canonical_hash(p),"provider":v,"runs":rows}
     receipt(p,converted)
     out.mkdir(parents=True,exist_ok=False)
