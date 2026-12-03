@@ -177,3 +177,37 @@ quality, measure FPS or upload screenshots. Missing/unmatched captures remain
 partial. No new Lab button or collection change. The pipeline qualification
 uses synthetic screenshots, not actual game images:
 https://github.com/linuskemmann-bot/DeckBild/actions/runs/47085893621 .
+
+## Gameplay performance checkpoint
+`game_performance_review.py` reuses existing canonical Lab gameplay reports.
+No new Lab button, measurement mode, renderer dependency or private upload.
+A local plan binds the alpha manifest, device/driver/power/configuration
+fingerprint, scene, resolution, nominal capture duration and FG-off condition.
+For the first controlled performance study use one reproducible scene, 60s
+per capture, OFF/ON/ON/OFF, with the same warmup and settling procedure.
+This is a later acceptance benchmark, not a prerequisite for exploratory
+visual play. The ±5s duration and ±15% sample-time coverage checks are
+initial protocol choices; do not silently relax them after seeing results.
+Each capture is one existing Lab run. Record exact outbox digest, actual
+mode, native frame identity and matched scene/conditions separately;
+these are operator declarations, not independently verified GPU facts.
+Freeze common configuration before capture; model ON/OFF is the intended
+difference. Keep Lab version and requested graphics profile unchanged.
+The optional stage accepts a partial gameplay envelope when its performance
+data are complete, but never substitutes zero for missing performance.
+No aggregated P95/P99 is inferred from segment histogram upper bins.
+Retain segment bounds, frame counts, sample-weighted mean frametime and
+FPS, slow-frame percentages, available sensor averages/maxima, equal-weight
+run comparisons and repeat-run drift. Host sensor values are not model
+allocations or model-only timings. Existing raw timing comparison retains
+scope/device/protocol checks and now returns exact sample P99, mean, max
+and deltas. Do not compare RTX vs Deck FPS as if hardware were identical.
+```sh
+python game_performance_review.py prepare alpha/candidate.json SETTINGS_SHA256 DEVICE_SHA256 daylight game-performance
+# Populate receipt.json from the template and reports/1.json ... reports/4.json
+# with the existing exact canonical Lab outbox bytes. Use actual declarations.
+python comparison_run.py workspace result --dataset dataset --alpha alpha --game-performance game-performance --lab-modules TRUSTED_LAB_MODULE_DIR
+```
+The report remains local. The central output stage is distinct from
+visual/replay and model-GPU timing. Synthetic tests exercise the released
+Lab validator, not a device measurement or release qualification.
