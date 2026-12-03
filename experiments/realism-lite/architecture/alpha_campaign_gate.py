@@ -30,7 +30,7 @@ def evidence(m,e,lab=None):
     else:
         require(lab is not None and e["scope"]=="physical_device_preflight" and e["lab_sha256"]==lab["report_sha256"],"physical evidence scope")
     return e
-def assess(m,records,lab=None):
+def assess(m,records,lab=None,artifact_dir=None):
     manifest(m)
     if lab is not None:
         require(lab.get("schema")=="deckbild-lab-context-v1" and digest(lab.get("report_sha256")) and lab.get("runtime_approved") is False,"Lab context")
@@ -38,6 +38,8 @@ def assess(m,records,lab=None):
     require(type(records) is list and len(records)<=32,"evidence count")
     for e in records:
         evidence(m,e,lab);require(e["gate"] not in seen,"duplicate gate")
+        if artifact_dir is not None:
+            require(sha(artifact_dir/(e["gate"]+".json"))==e["artifact_sha256"],"evidence artifact digest mismatch")
         seen[e["gate"]]=e["status"]
     def missing(gates):return [k for k in gates if seen.get(k)!="passed"]
     build=missing(BUILD_GATES)
@@ -50,17 +52,17 @@ def assess(m,records,lab=None):
     # physical model performance and safe restore are later acceptance tests.
     return {"schema":"deckbild-alpha-readiness-v1","candidate_sha256":canonical_hash(m),
             "candidate":m["candidate"],"route":m["route"],"extent":m["extent"],
-            "build_review_ready":not build,"build_missing":build,
-            "device_trial_checklist_complete":not build and not device,"device_missing":device,
-            "evidence_operator_declared":True,"physical_acceptance_required":True,
+            "build_review_ready":not build and artifact_dir is not None,"build_missing":build,
+            "device_trial_checklist_complete":not build and not device and artifact_dir is not None,"device_missing":device,
+            "evidence_operator_declared":True,"artifact_contents_hash_verified":artifact_dir is not None,"physical_acceptance_required":True,
             "installation_authorized_by_tool":False,"runtime_approved":False,"automatic_release":False}
 def check_packages(m,candidate,stable):
     manifest(m)
     require(sha(candidate)==m["package_sha256"] and sha(stable)==m["stable_package_sha256"],"package identity mismatch")
     return {"candidate_sha256":canonical_hash(m),"candidate_package_verified":True,"stable_package_verified":True,"rollback_executed":False}
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("manifest",type=Path);p.add_argument("evidence",type=Path);p.add_argument("out",type=Path);p.add_argument("--lab-context",type=Path)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("manifest",type=Path);p.add_argument("evidence",type=Path);p.add_argument("out",type=Path);p.add_argument("--lab-context",type=Path);p.add_argument("--artifact-dir",required=True,type=Path)
     a=p.parse_args()
     load=lambda x:json.loads(x.read_text())
-    d=assess(load(a.manifest),load(a.evidence),load(a.lab_context) if a.lab_context else None)
+    d=assess(load(a.manifest),load(a.evidence),load(a.lab_context) if a.lab_context else None,a.artifact_dir)
     with a.out.open("x",encoding="utf-8") as f:json.dump(d,f,indent=2,allow_nan=False)
