@@ -57,6 +57,25 @@ jobs:
       - name: Execute complete frozen-model and reference comparison
         run: |
           OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python test_comparison_pipeline.py dataset weights/blend-0.125.npz campaign
+      - name: Verify unchanged metrics against pre-optimization result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15709217917/zip" > previous.zip
+          echo '40bce49fa21f8bbfefdd4bf4c97e931811dc98ac21be7a3058fd7432651680b2  previous.zip' | sha256sum -c
+          python -m zipfile -e previous.zip previous
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          old=list(Path("previous").rglob("temporal.json"))
+          assert len(old)==1
+          new=Path("campaign/combined")
+          def load(p):return json.loads(p.read_text())
+          assert load(old[0])["rows"]==load(new/"temporal.json")["rows"]
+          assert load(old[0].parent/"visual/report.json")["rows"]==load(new/"visual/report.json")["rows"]
+          print("PASS: all per-frame visual, temporal and material metrics exactly match previous successful campaign")
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: deckbild-complete-comparison-fixture
