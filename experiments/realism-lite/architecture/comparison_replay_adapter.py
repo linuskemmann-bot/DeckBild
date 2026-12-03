@@ -34,7 +34,7 @@ def run(dataset,weights,out):
         # The input hash binds the target-free replay; the settings hash
         # binds identical capture geometry/encoding and reset semantics.
         settings={"encoding":replay_manifest["encoding"],"motion":replay_manifest["motion"],"depth":replay_manifest["depth"],"stage":replay_manifest["stage"],"extent":[w,h],"reset":[0],"fg":"off"}
-        p["cases"].append({"id":c["clip_id"],"family":c["clip_id"].rsplit("-",1)[0],"split":"holdout","input_sha256":r["sha256"],"render_extent":[w,h],"output_extent":[w,h],"frames":t,"reset_indices":[0],"warmup_frames":0,"settings_sha256":canonical_hash(settings)})
+        p["cases"].append({"id":c["clip_id"],"family":c["family"],"split":"holdout","input_sha256":r["sha256"],"render_extent":[w,h],"output_extent":[w,h],"frames":t,"reset_indices":[0],"warmup_frames":0,"settings_sha256":canonical_hash(settings)})
         cases.append(c)
     plan(p)
     (out/"plan.json").write_text(json.dumps(p,indent=2)+"\n")
