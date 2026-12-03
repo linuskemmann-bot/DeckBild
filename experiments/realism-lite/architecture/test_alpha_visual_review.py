@@ -58,4 +58,23 @@ class VisualTests(unittest.TestCase):
         with self.assertRaises(ValueError):freeze(self.m,"a"*64,["hud","hud"])
         self.run_review()
         with self.assertRaises(ValueError):self.run_review()
+    def test_central_pipeline_optional_stage(self):
+        import numpy as np
+        from comparison_run import run,write
+        from test_comparison_campaign import fixture
+        p,a,b=fixture()
+        w=self.root/"workspace";w.mkdir();write(w/"plan.json",p)
+        for k,r,x in (("identity",a,.25),("deckbild",b,.5)):
+            d=w/k;d.mkdir();f=d/"scene-1.npy";np.save(f,np.full((3,6,8,3),x,"f4"));r["runs"][0]["output_sha256"]=sha(f);write(d/"receipt.json",r)
+        alpha=self.root/"alpha";alpha.mkdir();(alpha/"artifacts").mkdir()
+        write(alpha/"candidate.json",self.m);write(alpha/"evidence.json",[])
+        write(self.root/"plan.json",self.p);write(self.root/"receipt.json",self.r)
+        out=self.root/"combined"
+        with self.assertRaises(ValueError):run(w,out,alpha=alpha,game_visual=self.root)
+        self.assertFalse(out.exists())
+        v=run(w,out,alpha=alpha,game_visual=self.root,authorized_visual=True)
+        self.assertEqual(v["stages"]["game_visual"]["status"],"complete")
+        self.assertFalse(v["stages"]["game_visual"]["quantitative_metrics"])
+        self.assertFalse(v["runtime_approved"])
+        self.assertFalse(json.loads((out/"alpha-readiness.json").read_text())["device_trial_checklist_complete"])
 if __name__=="__main__":unittest.main()
