@@ -1,8 +1,7 @@
 name: Qualify unified comparison campaign
+# Retained for targeted manual diagnostics and historical reproducibility.
+# Default qualification now runs in realism-comparison-pipeline.yml.
 on:
-  push:
-    branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-comparison-campaign.yml','experiments/realism-lite/architecture/comparison_*.py','experiments/realism-lite/architecture/test_comparison_campaign.py']
   workflow_dispatch:
 permissions:
   contents: read
