@@ -79,7 +79,7 @@ class FixedBridgeTests(Observation):
         p=self.call("prepare",before=old_launch,consent=True)
         self.call("confirm",options=p["launch"]);self.call("arm",options=p["launch"])
         log=self.target/"DeckBildFSRObservation.log"
-        log.write_text("\\n".join((A,B,L,S,D))+"\\npartial")
+        log.write_text("\n".join((A,B,L,S,D))+"\npartial")
         self.running=True
         self.call("probe")
         checkpoint=self.bridge.state()["checkpoint_report"]
@@ -98,7 +98,7 @@ class FixedBridgeTests(Observation):
         self.call("confirm",options=p["launch"]);self.call("arm",options=p["launch"])
         self.running=True;self.call("probe")
         self.running=False
-        log=self.target/"DeckBildFSRObservation.log";log.write_text(A+"\\n")
+        log=self.target/"DeckBildFSRObservation.log";log.write_text(A+"\n")
         with patch("observation_sync.encode",side_effect=ValueError("private arbitrary exception")):
             with self.assertRaisesRegex(ValueError,"observation_invalid_receipt"):self.call("collect")
     def test_restore_regular_profile(self):
