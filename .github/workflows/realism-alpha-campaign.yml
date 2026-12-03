@@ -1,8 +1,7 @@
 name: Qualify alpha campaign and Lab evidence adapter
+# Retained for targeted manual diagnostics and historical reproducibility.
+# Default qualification now runs in realism-comparison-pipeline.yml.
 on:
-  push:
-    branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-alpha-campaign.yml','experiments/realism-lite/architecture/alpha_campaign_gate.py','experiments/realism-lite/architecture/comparison_lab_adapter.py','experiments/realism-lite/architecture/test_alpha_campaign.py','experiments/realism-lite/architecture/game_performance_review.py','experiments/realism-lite/architecture/test_game_performance_review.py']
   workflow_dispatch:
 permissions:
   contents: read
