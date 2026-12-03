@@ -1,0 +1,3 @@
+# Managed FSR observation retention
+
+Exact v0.3.78 bridge overlay (not the experimental native-lease branch's bridge). The existing Lab probe opportunistically persists an independently canonicalized observation prefix every 15 seconds only for an armed managed profile. Collection keeps the last validated prefix if the final log is absent, incomplete or changed. No raw log export, no additional UI or GPU dispatch. Preserve existing profile identity checks and rollback. Do not equate complete retained sample coverage with complete game session. The underlying device's missing observer cause remains unconfirmed. CI only; actual device report not copied into public repository.

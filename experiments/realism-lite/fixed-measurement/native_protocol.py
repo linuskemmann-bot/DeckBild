@@ -21,7 +21,7 @@ class NativeProtocol:
         if self.run is not None:return self.run==run and self.lease is not None
         try:
             lease=self.producer.begin(run,dict(selection))
-            if lease is None:return False
+            if lease is None or lease is False:return False
         except (OSError,ValueError,TypeError,RuntimeError):return False
         self.run=run;self.lease=lease;self.frozen=None
         return True
@@ -46,7 +46,8 @@ class NativeProtocol:
     def release(self,run):
         if self.run is None:return True
         if self.run!=run:return False
-        try:self.producer.close(self.lease)
+        try:
+            if self.producer.close(self.lease) is False:return False
         except (OSError,ValueError,TypeError,RuntimeError):return False
         self.run=None;self.lease=None;self.frozen=None
         return True

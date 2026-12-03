@@ -1,0 +1,37 @@
+name: Qualify managed FSR live checkpoints on exact released package
+on:
+  push:
+    branches: [experimental/native-lease-failclosed]
+    paths: ['.github/workflows/realism-observation-checkpoint.yml','experiments/realism-lite/fixed-measurement/*checkpoint*.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact current DeckBild
+        run: |
+          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.79/DeckBild-0.3.79.zip
+          echo 'b82b72727140b4bcf13b7a5d52291a42e2993e6708575f7ebdfab4b8a2735f95  /tmp/base.zip' | sha256sum -c
+          python3 experiments/realism-lite/fixed-measurement/build_checkpoint_package.py /tmp/base.zip out
+      - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild:$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_checkpoint_bridge.py out/fixture/DeckBild 2>&1 | tee out/checkpoint-tests.log
+      - name: Existing packaged regressions
+        run: |
+          set -o pipefail
+          export HOME="$(mktemp -d)"
+          (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: managed-fsr-checkpoint-ci-only
+          path: |
+            out/*.zip
+            out/SHA256SUMS
+            out/*.log
+          if-no-files-found: error
