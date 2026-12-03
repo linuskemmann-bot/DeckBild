@@ -1,0 +1,50 @@
+name: Qualify full comparison pipeline
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/realism-comparison-pipeline.yml','experiments/realism-lite/architecture/comparison_*.py','experiments/realism-lite/architecture/test_comparison_pipeline.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/architecture
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned comparison dependencies
+        run: |
+          python -m pip install numpy==1.26.4 scipy==1.13.1 Pillow==11.3.0 'OpenEXR>=3.3,<4'
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+      - name: Verify immutable comparison contract
+        run: python -m unittest -v test_comparison_campaign
+      - name: Fetch exact existing replay corpus and frozen model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$2/zip" > "$1.zip"; echo "$3  $1.zip" | sha256sum -c; python -m zipfile -e "$1.zip" "$1"; }
+          fetch dataset 15584124962 6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e
+          fetch weights 15592141685 95d4ff1c5aeda6699469bee7492c8eba9bbf5e479a7ea48e0e4684aefc7fd89b
+      - name: Execute complete frozen-model and reference comparison
+        run: |
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python test_comparison_pipeline.py dataset weights/blend-0.125.npz campaign
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deckbild-complete-comparison-fixture
+          path: |
+            experiments/realism-lite/architecture/campaign/workspace/plan.json
+            experiments/realism-lite/architecture/campaign/workspace/*/receipt.json
+            experiments/realism-lite/architecture/campaign/synthetic-converted/receipt.json
+            experiments/realism-lite/architecture/campaign/synthetic-converted/import-provenance.json
+            experiments/realism-lite/architecture/campaign/combined/
+          if-no-files-found: error
