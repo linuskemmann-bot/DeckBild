@@ -83,6 +83,10 @@ public:
     phase_=Phase::Empty;return true;
  }
  bool Busy()const noexcept{return phase_!=Phase::Empty;}
+ // An upstream owner with contradictory identity/lifecycle evidence must
+ // quarantine the actual slot too. Never reinterpret a later notification
+ // as retroactive proof of a missed or ambiguous submission.
+ void Quarantine() noexcept {if(phase_!=Phase::Empty)Poison();}
  bool Poisoned()const noexcept{return phase_==Phase::Poisoned;}
  UINT64 Submissions()const noexcept{return serial_;}
 };

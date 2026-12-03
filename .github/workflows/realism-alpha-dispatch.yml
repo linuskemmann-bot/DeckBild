@@ -2,7 +2,7 @@ name: Realism exact OptiScaler dispatch entry with actual FSR
 on:
   push:
     branches: [experimental/native-lease-failclosed]
-    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/optiscaler-input/RealismOwnedContext.h','experiments/realism-lite/d3d12/instrument-owned-context.py','experiments/realism-lite/d3d12/runway-*.h']
+    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/optiscaler-input/RealismOwnedContext.h','experiments/realism-lite/d3d12/instrument-owned-context.py','experiments/realism-lite/d3d12/instrument-quarantine.py','experiments/realism-lite/d3d12/runway-*.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -66,6 +66,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$d/instrument-owned-context.py" "$d/half-io-fixture.cpp" "$d/owned-half-io-fixture.cpp"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-quarantine.py" "$d/owned-alpha-fixture.cpp" "$d/quarantine-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build precompiled host recorder
         shell: cmd
         run: |
@@ -82,6 +84,8 @@ jobs:
           cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\owned-alpha-fixture.cpp /Fe:build\direct-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\owned-half-io-fixture.cpp /Fe:build\half-io-fsr.exe /link d3d12.lib dxgi.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\quarantine-fixture.cpp /Fe:build\quarantine-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
           dumpbin /imports build\direct-fsr.exe > build\imports.txt
           findstr /i "d3dcompiler D3DCompile" build\imports.txt
@@ -140,6 +144,19 @@ jobs:
         run: |
           Copy-Item build/half-io-fsr.exe candidate/half-io-fsr.exe
           python experiments/realism-lite/d3d12/combined-half-verify.py 'baseline/DeckBild Lab/fsr-preflight.exe' candidate ffx-sdk/Kits/FidelityFX/signedbin half-io
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual owner quarantine survives a later successful Reset
+        shell: pwsh
+        run: |
+          $probe=(Resolve-Path 'baseline/DeckBild Lab/fsr-preflight.exe').Path
+          $exe=(Resolve-Path 'build/quarantine-fsr.exe').Path
+          $data=(Resolve-Path 'candidate/data').Path
+          $loader=(Resolve-Path 'ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll').Path
+          $log=Join-Path (Get-Location) 'host/quarantine.txt'
+          $prefix=Join-Path (Get-Location) 'host/quarantine'
+          & $probe exec $log $exe "$data/frame" "$data/weights.f32" $prefix 96 64 1 pooled 1 4 guard-compact-texture-queued $loader same-on 6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "from pathlib import Path; s=Path('host/quarantine.txt').read_text(); assert 'probe_child_exit=0' in s and 'alpha_quarantine=1 later_reset_denied=1 owner_drained=0' in s; print('PASS: ambiguous owner notification quarantines actual recorder dependencies')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()

@@ -344,6 +344,7 @@ public:
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
       scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion);
  }
+ void QuarantineLate() noexcept {if(route_==Route::LateHistory)late_.Quarantine();}
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
  bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
  bool LateReset(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.ResetObserved(l,generation,hr);}

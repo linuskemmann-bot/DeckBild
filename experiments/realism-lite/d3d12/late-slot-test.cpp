@@ -73,6 +73,17 @@ int main(){try{
  LateSlot stale;req(stale.Reserve(a.d.Get(),a.l.Get(),5,4,proof,deps));
  req(stale.Closed(a.l.Get(),5,S_OK));
  req(!stale.AfterExecute(a.q.Get(),1,batch,4)&&stale.Poisoned());
+ // Quarantine must remain sticky even if a later apparently valid receipt
+ // arrives. These synthetic notifications never submit an invalid batch.
+ LateSlot quarantined;req(quarantined.Reserve(a.d.Get(),a.l.Get(),6,5,proof,deps));
+ req(quarantined.Closed(a.l.Get(),6,S_OK));
+ a.q->ExecuteCommandLists(1,batch);req(quarantined.AfterExecute(a.q.Get(),1,batch,6));a.wait();
+ quarantined.Quarantine();
+ req(quarantined.Poisoned()&&quarantined.Busy());
+ hr=a.l->Reset(a.al.Get(),nullptr);req(SUCCEEDED(hr));
+ req(!quarantined.ResetObserved(a.l.Get(),6,hr)&&!quarantined.Retire());
+ req(!quarantined.Reserve(a.d.Get(),a.l.Get(),7,6,proof,deps));
+ std::cout<<"PASS: explicit quarantine retains dependencies despite later successful reset and completed fence\n";
  std::cout<<"PASS: actual late queue binding, repeated execution, reset plus fence retirement, pending GPU gate and poisoned wrong/duplicate/stale notifications\n";
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

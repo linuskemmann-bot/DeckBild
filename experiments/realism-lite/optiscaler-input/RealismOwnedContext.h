@@ -14,10 +14,15 @@ class OwnedContext {
     ffxContext* context_=nullptr;
     UINT64 epoch_=0,pendingGeneration_=0;
     ComPtr<ID3D12GraphicsCommandList> pending_;
-    bool bound_=false,revoked_=false,faulted_=false;
+    bool bound_=false,revoked_=false,faulted_=false,quarantined_=false;
+    bool Contradiction() noexcept {
+        faulted_=quarantined_=true;
+        recorder_.QuarantineLate();
+        return false;
+    }
     bool notification(UINT64 epoch,ID3D12GraphicsCommandList* list,UINT64 generation) noexcept {
         if(!pending_||!Same(pending_.Get(),list))return false;
-        if(epoch!=epoch_||generation!=pendingGeneration_){faulted_=true;return false;}
+        if(epoch!=epoch_||generation!=pendingGeneration_){return Contradiction();}
         return true;
     }
 public:
@@ -33,6 +38,7 @@ public:
     void Revoke() noexcept {revoked_=true;}
     bool Faulted()const noexcept{return faulted_||session_.Faulted();}
     bool Pending()const noexcept{return recorder_.Busy();}
+    bool Quarantined()const noexcept{return quarantined_;}
     // This concerns the *owner's* resources only, not permission to delay or
     // intercept the game's actual context destruction.
     bool OwnerDrained()const noexcept{return revoked_&&!recorder_.Busy()&&!pending_;}
@@ -56,27 +62,27 @@ public:
     }
     bool Closed(UINT64 epoch,ID3D12GraphicsCommandList* list,UINT64 generation,HRESULT hr) noexcept {
         if(!notification(epoch,list,generation))return false;
-        if(!recorder_.LateClosed(list,generation,hr)){faulted_=true;return false;}
+        if(!recorder_.LateClosed(list,generation,hr)){return Contradiction();}
         return true;
     }
     bool AfterExecute(UINT64 epoch,ID3D12CommandQueue* queue,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept {
         if(!pending_)return false;
-        if(!batch||!count||count>256){faulted_=true;return false;}
+        if(!batch||!count||count>256){return Contradiction();}
         bool matched=false;
         for(UINT i=0;i<count;i++)if(Same(pending_.Get(),batch[i]))matched=true;
         if(!matched)return false;
-        if(epoch!=epoch_||generation!=pendingGeneration_){faulted_=true;return false;}
-        if(!recorder_.LateExecuted(queue,count,batch,generation)){faulted_=true;return false;}
+        if(epoch!=epoch_||generation!=pendingGeneration_){return Contradiction();}
+        if(!recorder_.LateExecuted(queue,count,batch,generation)){return Contradiction();}
         return true;
     }
     bool ResetObserved(UINT64 epoch,ID3D12GraphicsCommandList* list,UINT64 generation,HRESULT hr) noexcept {
         if(!notification(epoch,list,generation))return false;
-        if(!recorder_.LateReset(list,generation,hr)){faulted_=true;return false;}
+        if(!recorder_.LateReset(list,generation,hr)){return Contradiction();}
         return true;
     }
     bool TryRetire() noexcept {
         // Even revoked/faulted owners must drain their known valid lifecycle.
-        if(!pending_||!recorder_.Retire())return false;
+        if(quarantined_||!pending_||!recorder_.Retire())return false;
         pending_.Reset();pendingGeneration_=0;return true;
     }
 };
