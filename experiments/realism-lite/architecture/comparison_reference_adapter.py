@@ -83,3 +83,13 @@ def temporal_review(p,dataset,replay,roots,receipts):
             rows.append({"id":c["id"],"frames":c["frames"],"verified_history_pixels":int(history.sum()),"providers":a})
     return {"schema":"deckbild-temporal-review-v1","plan_sha256":canonical_hash(p),"motion":"integer backward pixels, validated visibility from paired original corpus",
             "metric_scope":"synthetic holdout only; target-relative temporal residual, not generic flicker","rows":rows,"runtime_approved":False}
+
+if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    for k in ("plan","dataset","replay","external","out"):parser.add_argument(k,type=Path)
+    parser.add_argument("--features",nargs="+",required=True)
+    parser.add_argument("--authorized-reference",action="store_true")
+    parser.add_argument("--binary-sha256");parser.add_argument("--model-sha256")
+    x=parser.parse_args()
+    import_legacy(json.loads(x.plan.read_text()),x.dataset,x.replay,x.external,x.out,x.features,x.authorized_reference,x.binary_sha256,x.model_sha256)
