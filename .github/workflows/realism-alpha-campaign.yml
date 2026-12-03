@@ -1,0 +1,41 @@
+name: Qualify alpha campaign and Lab evidence adapter
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/realism-alpha-campaign.yml','experiments/realism-lite/architecture/alpha_campaign_gate.py','experiments/realism-lite/architecture/comparison_lab_adapter.py','experiments/realism-lite/architecture/test_alpha_campaign.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 5a8a0cb3c2a3ba1199e8b3fdfd65f4a3bc06e29e
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch and verify exact released Lab package
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.37/DeckBild-Lab-0.4.37.zip
+          echo '88036160cbd098b5a69e9f7ed023ce32fa6efa613c4ed3db4b5388942107ad2f  /tmp/lab.zip' | sha256sum -c
+          unzip -q /tmp/lab.zip -d fixture
+      - name: Test real Lab validator and alpha gates
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/fixture/DeckBild Lab:$PWD/lab-source:$PWD/experiments/realism-lite/architecture"
+          python3 -m pip install numpy==1.26.4 Pillow==11.3.0
+          cd /tmp
+          python3 -m unittest -v test_alpha_campaign test_comparison_campaign 2>&1 | tee "$GITHUB_WORKSPACE/alpha-campaign-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha-campaign-gate-tests
+          path: alpha-campaign-tests.log
+          if-no-files-found: warn
