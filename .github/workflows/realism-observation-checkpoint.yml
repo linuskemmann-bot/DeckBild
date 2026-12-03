@@ -15,8 +15,8 @@ jobs:
           persist-credentials: false
       - name: Fetch exact current DeckBild
         run: |
-          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.78/DeckBild-0.3.78.zip
-          echo '7dca5801ea7a6b00ec0a286d362814b515223f0e38c4aaef80a0298f95ecbccc  /tmp/base.zip' | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.79/DeckBild-0.3.79.zip
+          echo 'b82b72727140b4bcf13b7a5d52291a42e2993e6708575f7ebdfab4b8a2735f95  /tmp/base.zip' | sha256sum -c
           python3 experiments/realism-lite/fixed-measurement/build_checkpoint_package.py /tmp/base.zip out
       - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
         run: |

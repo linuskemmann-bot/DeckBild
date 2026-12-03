@@ -101,6 +101,45 @@ class FixedBridgeTests(Observation):
         log=self.target/"DeckBildFSRObservation.log";log.write_text(A+"\n")
         with patch("observation_sync.encode",side_effect=ValueError("private arbitrary exception")):
             with self.assertRaisesRegex(ValueError,"observation_invalid_receipt"):self.call("collect")
+    def test_cache_write_failure_keeps_valid_report(self):
+        p=self.activate("fsr3",self.original)
+        self.call("prepare",before=p["launch"],consent=True)
+        self.call("confirm",options=p["launch"]);self.call("arm",options=p["launch"])
+        self.running=True;self.call("probe");self.running=False
+        log=self.target/"DeckBildFSRObservation.log";log.write_text(A+"\n")
+        with patch("measurement_bridge.save_json",side_effect=OSError("private path")):
+            result=self.call("collect")
+        self.assertEqual(result["observation_cache"],"write_failed")
+        self.assertEqual(len(result["report"]["samples"]["actual_fsr_before_dispatch"]),1)
+        self.assertEqual(self.bridge.state()["phase"],"armed")
+        self.assertEqual(self.call("release")["phase"],"released")
+    def test_socket_full_lifecycle_and_exact_errors(self):
+        async def exercise():
+            self.plugin.lock=asyncio.Lock()
+            await self.bridge.start()
+            async def rpc(op,**kw):
+                reader,writer=await asyncio.open_unix_connection(str(self.bridge.path))
+                writer.write(json.dumps(dict(schema=1,run=RUN,op=op,**kw)).encode()+b"\n")
+                await writer.drain()
+                raw=await reader.readline()
+                writer.close();await writer.wait_closed()
+                return json.loads(raw)
+            try:
+                p=self.activate("fsr3",self.original)
+                for op,kw in (("prepare",dict(before=p["launch"],consent=True)),("confirm",dict(options=p["launch"])),("arm",dict(options=p["launch"]))):
+                    self.assertTrue((await rpc(op,**kw))["ok"])
+                self.running=True
+                log=self.target/"DeckBildFSRObservation.log";log.write_text(A+"\n")
+                self.assertTrue((await rpc("probe"))["ok"])
+                self.running=False
+                with patch.object(self.bridge,"profile",side_effect=RuntimeError("/private/path")):
+                    self.assertEqual(await rpc("collect"),{"ok":False,"error":"observer_profile_check_failed"})
+                reply=await rpc("collect")
+                self.assertTrue(reply["ok"])
+                self.assertEqual(len(reply["result"]["report"]["samples"]["actual_fsr_before_dispatch"]),1)
+                self.assertEqual((await rpc("release"))["result"]["phase"],"released")
+            finally:await self.bridge.stop()
+        asyncio.run(exercise())
     def test_restore_regular_profile(self):
         old_launch=self.apply("fsr3","off",self.original)
         old=self.plugin._read(self.appid)
@@ -189,5 +228,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())

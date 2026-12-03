@@ -130,7 +130,11 @@ class SessionBridge:
                 "observation_log_missing","observation_log_unsafe","observation_log_stale",
                 "observation_log_changed","observation_backend_missing","profile_changed",
                 "profile_not_confirmed"} else "observation_invalid_receipt"
-        save_json(self.record,current)
+        try:save_json(self.record,current)
+        except (OSError,ValueError,TypeError):
+            # A measurement-only checkpoint must not interrupt game polling.
+            # The prior durable transaction record is unchanged on atomic write failure.
+            current["observation_checkpoint_status"]="observation_journal_failed"
     def invoke(self,r):
         check(type(r) is dict and r.get("schema")==SCHEMA and type(r.get("run")) is str and RUN.fullmatch(r["run"]),"invalid_request")
         run=r["run"];op=r.get("op")
@@ -253,15 +257,26 @@ class SessionBridge:
             if running and not current.get("seen_running"):
                 current["seen_running"]=True;save_json(self.record,current)
             if running and current.get("seen_running"):self.checkpoint_observation(current)
-            return {"running":running,"seen_running":current.get("seen_running",False)}
+            result={"running":running,"seen_running":current.get("seen_running",False)}
+            if "observation_checkpoint_status" in current:
+                result["observation_checkpoint_status"]=current["observation_checkpoint_status"]
+            return result
         if op in ("collect","snapshot"):
-            if current.get("phase")=="collected":return {"report":current["report"]}
+            if current.get("phase")=="collected":return {"report":current["report"],"observation_source":current.get("observation_final_source","final_log"),"observation_cache":"saved"}
             check(current.get("phase")=="armed" and current.get("seen_running") is True,"game_not_observed")
             if op=="collect":check(not self.runtime.processes(APP),"game_running")
             if current.get("passive"):raise ValueError(current.get("observer_reason","observer_not_loaded"))
-            p,target=self.profile(current)
-            from observation_sync import encode
-            from game_observation_export import capture
+            # Keep each failure boundary explicit, including imports and
+            # profile revalidation which used to escape as bridge_failed.
+            try:p,target=self.profile(current)
+            except ValueError as e:
+                if str(e) in ("profile_changed","profile_not_confirmed"):raise
+                raise ValueError("observer_profile_check_failed") from None
+            except Exception:raise ValueError("observer_profile_check_failed") from None
+            try:
+                from observation_sync import encode
+                from game_observation_export import capture
+            except Exception:raise ValueError("observation_module_unavailable") from None
             checkpoint=current.get("checkpoint_report")
             try:
                 started=max(current["started_ns"],p["observation_started_ns"])
@@ -289,8 +304,16 @@ class SessionBridge:
                 current["observation_final_source"]="retained_checkpoint"
             else:current["observation_final_source"]="final_log"
             current.update(phase="collected",report=report)
-            save_json(self.record,current)
-            return {"report":report}
+            # Do not duplicate the potentially large report in the journal.
+            current.pop("checkpoint_report",None)
+            source=current["observation_final_source"]
+            try:save_json(self.record,current)
+            except (OSError,ValueError,TypeError):
+                # No profile state is mutated by collection. A canonical report
+                # is still useful if its optional host cache cannot be written.
+                # Lab persists the receipt before releasing the profile.
+                return {"report":report,"observation_source":source,"observation_cache":"write_failed"}
+            return {"report":report,"observation_source":source,"observation_cache":"saved"}
         if op=="release":
             # Live attach and a borrowed observer never own the productive profile.
             if current.get("live_attach") or current.get("borrowed"):
@@ -367,7 +390,13 @@ class SessionBridge:
             body={"ok":True,"result":result}
         except Exception as e:
             codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observation_invalid_receipt","observer_not_loaded","observer_profile_changed","peer_invalid","request_limit"}
+            codes.update({"observer_profile_check_failed","observation_module_unavailable","observation_journal_failed"})
             code=str(e) if isinstance(e,ValueError) and str(e) in codes else "bridge_failed"
+            # Never include exception messages, paths or stack traces.
+            if code=="bridge_failed" and type(locals().get("r")) is dict:
+                operation=r.get("op")
+                if operation in ("collect","snapshot"):code="observation_collect_failed"
+                elif operation=="probe":code="bridge_probe_failed"
             body={"ok":False,"error":code}
         try:
             raw=json.dumps(body,allow_nan=False,separators=(",",":")).encode()
