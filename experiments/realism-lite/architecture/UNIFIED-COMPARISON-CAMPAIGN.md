@@ -75,3 +75,31 @@ B. Add authorized local capture/import and reproducible device benchmark
    provider adapters behind the common contract, then qualify actual route
    after the device evidence. Do not invent a DLSS5 runner or API before
    compatible supported software is available.
+
+## Alpha campaign checkpoint (2026-12-03)
+- `comparison_lab_adapter.py` imports the exact private canonical Lab envelope
+  using the trusted released Lab validator and existing analysis module.
+  The original outbox SHA256 is required; blocked stages and missing inputs
+  remain distinct. The derived context is local; it does not grant route
+  or model execution permission.
+- `alpha_campaign_gate.py` binds the candidate package, stable rollback package,
+  model and shader hashes, revision, route, extent and default-off/FG-off
+  policy. Each receipt is tied to the exact candidate; physical preflight
+  records must also match the Lab report hash. Local evidence artifact hashes
+  are checked. Artifact content is still an attestation, not automatic proof.
+- Isolated build review requires shader parity, exact bypass, lifecycle and
+  package rollback. Physical trial checklist additionally requires verified
+  actual route/owner/state/lifetime/encoding/native order, route-specific
+  geometry and pre-UI proof or explicitly accepted presentation HUD scope,
+  owner authorization and rollback preflight. It is not install approval.
+- Physical game acceptance and promotion remain separate and subsequent.
+  No physical quality/timing proof is required before preparing a build
+  review, but none is inferred from that review either.
+- The latest recorded device run is still Lab 0.4.36 with stock DX12 mapping,
+  blocked hardware/FSR stages and unavailable depth/motion statistics. Its
+  metadata can be used to prioritize routes, not to choose one automatically.
+  No raw private device report is committed or included in CI.
+- Qualification: [run 47083196284](https://github.com/linuskemmann-bot/DeckBild/actions/runs/47083196284)
+  validated the earlier comparison campaign. The alpha campaign workflow
+  separately tests the actual released Lab 0.4.37 package with synthetic
+  legacy/current canonical envelopes. No alpha package published.
