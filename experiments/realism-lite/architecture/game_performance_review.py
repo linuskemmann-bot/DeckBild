@@ -10,7 +10,7 @@ SCHEMA="deckbild-game-performance-v1"
 ORDER=("off","on","on","off")
 LIMIT=4*1024*1024
 SENSORS=("gpu_busy_pct","gpu_temp_c","gpu_power_w","gpu_clock_mhz","ram_used_mib","vram_used_mib","gtt_used_mib")
-def freeze(m,settings,device,scene,duration=60):
+def freeze(m,settings,device,scene,duration=120):
     manifest(m)
     require(digest(settings) and digest(device) and token(scene) and integer(duration,30,300),"performance plan")
     return {"schema":SCHEMA,"candidate_sha256":canonical_hash(m),"settings_sha256":settings,
@@ -108,7 +108,7 @@ if __name__=="__main__":
     from comparison_run import load,write
     a=argparse.ArgumentParser(description=__doc__);sub=a.add_subparsers(dest="command",required=True)
     s=sub.add_parser("prepare")
-    s.add_argument("candidate",type=Path);s.add_argument("settings_sha256");s.add_argument("device_sha256");s.add_argument("scene");s.add_argument("out",type=Path);s.add_argument("--duration",type=int,default=60)
+    s.add_argument("candidate",type=Path);s.add_argument("settings_sha256");s.add_argument("device_sha256");s.add_argument("scene");s.add_argument("out",type=Path);s.add_argument("--duration",type=int,default=120)
     s=sub.add_parser("evaluate")
     for k in ("candidate","plan","receipt","reports","out"):s.add_argument(k,type=Path)
     s.add_argument("--lab-modules",required=True,type=Path)
