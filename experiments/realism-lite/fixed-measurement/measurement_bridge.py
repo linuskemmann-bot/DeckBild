@@ -3,6 +3,7 @@ No generic RPC, shell, credentials, public network, or active rendering.
 """
 import asyncio, hashlib, json, os, re, socket, stat, struct, tempfile, time
 from pathlib import Path
+from native_protocol import NativeProtocol
 APP="292030"
 SCHEMA=1
 REQUEST_LIMIT=32768
@@ -80,10 +81,12 @@ def log_slice(target,started_ns,baseline=None,baseline_only=False):
     finally:os.close(dfd)
 
 class SessionBridge:
-    def __init__(self,plugin,settings,runtime):
+    def __init__(self,plugin,settings,runtime,native_producer=None,native_validator=None):
         self.plugin=plugin;self.settings=Path(settings);self.runtime=runtime
         self.path=self.settings/"fixed-measurement.sock";self.record=self.settings/"fixed-measurement.json"
         self.server=None;self.identity=None
+        # Only trusted internal construction can supply an already qualified producer.
+        self.native=NativeProtocol(native_producer,native_validator)
     def state(self):
         safe_dir(self.settings)
         try:return read_json(self.record,RESPONSE_LIMIT)
@@ -101,6 +104,15 @@ class SessionBridge:
         check(str(target)==p.get("target") and patcher._patched_as(target,ID,"dxgi.dll"),"profile_changed")
         if record:check(digest(p["launch"])==record.get("launch_sha"),"profile_changed")
         return p,target
+    def native_offer(self,record,result,running):
+        # Never instantiate a producer or install an observer here. Only a
+        # verified, existing host can acquire a lease for the selected stock route.
+        if record.get("selection",{}).get("scale")!="stock":return result
+        run=record["run"]
+        if running and record.get("phase")=="armed" and not self.native.advertised(run):
+            self.native.begin(run,record["selection"])
+        if self.native.advertised(run):result["native_evidence_protocol"]=1
+        return result
     def invoke(self,r):
         check(type(r) is dict and r.get("schema")==SCHEMA and type(r.get("run")) is str and RUN.fullmatch(r["run"]),"invalid_request")
         run=r["run"];op=r.get("op")
@@ -126,7 +138,7 @@ class SessionBridge:
                 record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
                         "live_attach":True,"passive":True,"selection":requested,"observer_reason":reason}
             save_json(self.record,record)
-            return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason")}
+            return self.native_offer(record,{"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason")},True)
         if op=="prepare":
             before=r["before"]
             check(r["consent"] is True and (before is None or type(before) is str and len(before.encode())<=16384 and "\0" not in before),"invalid_consent")
@@ -216,13 +228,16 @@ class SessionBridge:
             if current["phase"]=="confirmed":
                 current.update(phase="armed",started_ns=time.time_ns(),seen_running=False)
                 save_json(self.record,current)
-            return {"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason")}
+            return self.native_offer(current,{"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason")},bool(self.runtime.processes(APP)))
         if op=="probe":
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
             running=bool(self.runtime.processes(APP))
             if running and not current.get("seen_running"):
                 current["seen_running"]=True;save_json(self.record,current)
-            return {"running":running,"seen_running":current.get("seen_running",False)}
+            return self.native_offer(current,{"running":running,"seen_running":current.get("seen_running",False)},running)
+        if op=="native_snapshot":
+            check(current.get("phase") in ("armed","collected") and current.get("seen_running") is True,"game_not_observed")
+            return {"evidence":self.native.snapshot(run)}
         if op in ("collect","snapshot"):
             if current.get("phase")=="collected":return {"report":current["report"]}
             check(current.get("phase")=="armed" and current.get("seen_running") is True,"game_not_observed")
@@ -248,6 +263,9 @@ class SessionBridge:
             save_json(self.record,current)
             return {"report":report}
         if op=="release":
+            # Keep the journal if the optional host cannot revoke its lease.
+            # Ordinary graphics/profile rollback must not proceed ambiguously.
+            check(self.native.release(run),"native_release_pending")
             # Live attach and a borrowed observer never own the productive profile.
             if current.get("live_attach") or current.get("borrowed"):
                 self.record.unlink(missing_ok=True)
@@ -322,7 +340,7 @@ class SessionBridge:
             result=await self.plugin._run(self.invoke,r)
             body={"ok":True,"result":result}
         except Exception as e:
-            codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observer_not_loaded","observer_profile_changed","peer_invalid","request_limit"}
+            codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observer_not_loaded","observer_profile_changed","peer_invalid","request_limit","native_host_unavailable","native_receipt_invalid","native_release_pending"}
             code=str(e) if isinstance(e,ValueError) and str(e) in codes else "bridge_failed"
             body={"ok":False,"error":code}
         try:
@@ -350,6 +368,10 @@ class SessionBridge:
         st=self.path.lstat();self.identity=(st.st_dev,st.st_ino)
     async def stop(self):
         if self.server:self.server.close();await self.server.wait_closed();self.server=None
+        if self.native.run is not None:
+            # Producer is responsible for lease expiration on host death. Keep
+            # the durable bridge record; normal release remains recoverable.
+            await self.plugin._run(self.native.release,self.native.run)
         try:
             st=self.path.lstat()
             if (st.st_dev,st.st_ino)==self.identity:self.path.unlink()
