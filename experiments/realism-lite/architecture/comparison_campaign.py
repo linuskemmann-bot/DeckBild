@@ -43,7 +43,7 @@ def receipt(p,r):
     require(v["kind"] in KINDS and digest(v["binary_sha256"]) and (v["model_sha256"] is None or digest(v["model_sha256"])),"provider identity")
     require(all(text(v[k]) for k in ("name","version","hardware","driver","precision","license_basis","route")),"provider provenance")
     f=v["input_features"]
-    require(type(f) is list and f==sorted(set(f)) and set(f)<={"color","depth","motion","validity","exposure","history","jitter","reset","material","normal"} and "color" in f,"feature declaration")
+    require(type(f) is list and f==sorted(set(f)) and set(f)<={"color","depth","motion","validity","exposure","history","jitter","reset","material","normal","scene"} and ("color" in f or (v["kind"]=="conventional" and f==["scene"])),"feature declaration")
     require(type(r["runs"]) is list and len(r["runs"])==len(p["cases"]),"missing cases")
     for c,a in zip(p["cases"],r["runs"]):
         require(fields(a,"id input_sha256 settings_sha256 output_sha256 output_extent frames reset_indices aligned status"),"run fields")
