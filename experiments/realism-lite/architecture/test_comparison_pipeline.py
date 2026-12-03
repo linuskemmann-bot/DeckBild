@@ -5,7 +5,7 @@ from pathlib import Path
 from comparison_replay_adapter import run as generate
 from comparison_reference_adapter import import_legacy,legacy
 from comparison_run import run,load,write
-from comparison_campaign import canonical_hash
+from comparison_campaign import canonical_hash,sha
 def expect_reject(fn):
     try:fn()
     except (ValueError,AssertionError):return
@@ -25,7 +25,15 @@ def exercise(dataset,weights,out):
     assert v["references"]["official_nvidia"]["status"]==v["references"]["community_port"]["status"]=="unavailable"
     assert v["references"]["synthetic_control"]["completed_cases"]==len(p["cases"])
     assert v["external_provider_executed"] is v["runtime_approved"] is False
-    temporal=load(out/"combined"/"temporal.json")
+    result=out/"combined"
+    inventory=load(result/"integrity.json")
+    assert inventory["authenticated"] is False
+    assert inventory["plan_sha256"]==canonical_hash(p)
+    assert set(inventory["files"])=={f.relative_to(result).as_posix() for f in result.rglob("*") if f.is_file() and f.name!="integrity.json"}
+    assert all(sha(result/name)==digest for name,digest in inventory["files"].items())
+    assert "visual/review.html" in (result/"index.html").read_text()
+    assert "official_nvidia" in (result/"index.html").read_text()
+    temporal=load(result/"temporal.json")
     assert len(temporal["rows"])==len(p["cases"])
     for row in temporal["rows"]:
         a={x["kind"]:x["metrics"] for x in row["providers"]}
