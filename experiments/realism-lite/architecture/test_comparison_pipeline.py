@@ -12,7 +12,8 @@ def expect_reject(fn):
     raise AssertionError("invalid input accepted")
 def exercise(dataset,weights,out):
     out.mkdir(parents=True,exist_ok=False)
-    workspace=out/"workspace";generate(dataset,weights,workspace)
+    workspace=out/"workspace";generate(dataset,weights,workspace,render_review=False)
+    assert not (workspace/"review").exists()
     p=load(workspace/"plan.json")
     ext=out/"synthetic-legacy";legacy.control(dataset,workspace/"replay",ext)
     expect_reject(lambda:import_legacy(p,dataset,workspace/"replay",ext,out/"unauthorized",["color"]))
@@ -33,6 +34,22 @@ def exercise(dataset,weights,out):
     assert all(sha(result/name)==digest for name,digest in inventory["files"].items())
     assert "visual/review.html" in (result/"index.html").read_text()
     assert "official_nvidia" in (result/"index.html").read_text()
+    # Retain the former non-vacuity and target-relative MAE checks in the
+    # actual integrated review rather than rendering a second report.
+    visual=load(result/"visual"/"report.json")
+    errors=[]
+    for c in visual["rows"]:
+        for frame in c["frames"]:
+            rows=frame["metrics"]
+            candidate=next(r for r in rows if r["provider_index"]==1 and "vs_references" in r)
+            ref=next(r for r in candidate["vs_references"] if r["kind"]=="conventional")
+            base=next(r for r in rows if r["provider_index"]==2 and "vs_identity" in r)
+            errors.append((base["vs_identity"]["rgb_mae"],ref["metrics"]["rgb_mae"]))
+    assert len(errors)==sum(c["frames"] for c in p["cases"]) and sum(x for x,y in errors)>0
+    import numpy as np
+    # Pinned previous successful run 47087884342, same inputs and model.
+    assert abs(float(np.mean([x for x,y in errors]))-.02214055222978257)<1e-10
+    assert abs(float(np.mean([y for x,y in errors]))-.02170069583502525)<1e-10
     temporal=load(result/"temporal.json")
     assert len(temporal["rows"])==len(p["cases"])
     for row in temporal["rows"]:
