@@ -76,5 +76,6 @@ def performance(p,a,b,ta,tb):
     if not match:return {"comparable":False,"reason":"scope_device_workload_or_coverage_mismatch"}
     def stat(t):
         import statistics
-        x=sorted(t["samples_ms"]);return {"median_ms":statistics.median(x),"p95_ms":x[math.ceil(.95*len(x))-1],"n":len(x)}
-    return {"comparable":True,"scope":ta["scope"],"a":stat(ta),"b":stat(tb),"provenance_declared":True}
+        x=sorted(t["samples_ms"]);return {"mean_ms":statistics.mean(x),"median_ms":statistics.median(x),"p95_ms":x[math.ceil(.95*len(x))-1],"p99_ms":x[math.ceil(.99*len(x))-1],"max_ms":x[-1],"n":len(x)}
+    a_stats,b_stats=stat(ta),stat(tb)
+    return {"comparable":True,"scope":ta["scope"],"a":a_stats,"b":b_stats,"b_minus_a_ms":{k:b_stats[k]-a_stats[k] for k in ("mean_ms","median_ms","p95_ms","p99_ms","max_ms")},"provenance_declared":True}
