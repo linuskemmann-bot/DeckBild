@@ -2,7 +2,7 @@ name: Qualify alpha campaign and Lab evidence adapter
 on:
   push:
     branches: [experimental/realism-host-recorder]
-    paths: ['.github/workflows/realism-alpha-campaign.yml','experiments/realism-lite/architecture/alpha_campaign_gate.py','experiments/realism-lite/architecture/comparison_lab_adapter.py','experiments/realism-lite/architecture/test_alpha_campaign.py']
+    paths: ['.github/workflows/realism-alpha-campaign.yml','experiments/realism-lite/architecture/alpha_campaign_gate.py','experiments/realism-lite/architecture/comparison_lab_adapter.py','experiments/realism-lite/architecture/test_alpha_campaign.py','experiments/realism-lite/architecture/game_performance_review.py','experiments/realism-lite/architecture/test_game_performance_review.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
           export PYTHONPATH="$PWD/fixture/DeckBild Lab:$PWD/lab-source:$PWD/experiments/realism-lite/architecture"
           python3 -m pip install numpy==1.26.4 Pillow==11.3.0
           cd /tmp
-          python3 -m unittest -v test_alpha_campaign test_comparison_campaign 2>&1 | tee "$GITHUB_WORKSPACE/alpha-campaign-tests.log"
+          python3 -m unittest -v test_alpha_campaign test_comparison_campaign test_game_performance_review test_alpha_visual_review 2>&1 | tee "$GITHUB_WORKSPACE/alpha-campaign-tests.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
