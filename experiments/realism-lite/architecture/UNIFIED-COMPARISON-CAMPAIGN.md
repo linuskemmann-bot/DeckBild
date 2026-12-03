@@ -103,3 +103,43 @@ B. Add authorized local capture/import and reproducible device benchmark
   validated the earlier comparison campaign. The alpha campaign workflow
   separately tests the actual released Lab 0.4.37 package with synthetic
   legacy/current canonical envelopes. No alpha package published.
+
+## Central evaluation pipeline — 2026-12-03
+The existing campaign and alpha modules now share one local evaluation entry
+point, `comparison_run.py`. It reads a frozen workspace and produces one new
+result directory, never modifies the input captures, and never starts a game,
+installs a candidate, executes an external provider or uploads anything.
+
+Example from the architecture directory, with already-qualified original
+dataset and frozen weights:
+```sh
+python comparison_replay_adapter.py dataset weights/blend-0.125.npz workspace
+python comparison_run.py workspace result --dataset dataset
+```
+For a lawfully obtained, locally produced legacy proxy replay output:
+```sh
+python comparison_reference_adapter.py workspace/plan.json dataset workspace/replay external converted --features color --authorized-reference --binary-sha256 ACTUAL_SHA256
+python comparison_run.py workspace result-with-reference --dataset dataset --reference converted --authorized-reference
+```
+Use actual declared provider input features and hashes; do not copy the example
+feature list if the provider uses other inputs. A legacy binary-or-model hash
+does not by itself establish the actual executable identity. The synthetic
+control is only a pipeline test, never a stand-in for official output.
+
+Optional `--alpha` points to a locally prepared candidate/evidence directory;
+`--timing A B A_JSON B_JSON` pairs existing provider indices and scope-validated
+timing receipts. These stages remain not_run when data are absent. Visual
+review requires full identity coverage and marks missing provider output
+partial. Temporal/material evaluation reuses the established corpus visibility
+and reprojection checks only after exact replay/hash/settings verification.
+Game capture remains a separate lane until alignment is established. Use
+local-only, authorized qualitative review for non-aligned screenshots.
+
+Output: summary.json, visual/report.json, visual/review.html and review PNGs,
+optional temporal.json and alpha-readiness.json. The HTML images are review
+previews, not measurements of HDR pixel values. Every provider retains its
+declared provenance; synthetic controls, unsupported cases, actual physical
+timings, external reference and runtime approval are never interchangeable.
+The integrated regression uses the pinned existing corpus and 1107-parameter
+model, plus the old identity reference control. No external provider is run.
+Qualification: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47085312521 .
