@@ -1,0 +1,42 @@
+name: Exact DeckBild and Lab package transport integration
+on:
+  push:
+    branches: [experimental/native-lease-failclosed]
+    paths: ['.github/workflows/managed-pair-transport.yml','experiments/realism-lite/fixed-measurement/test_paired_transport.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch independently qualified DeckBild bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47209734900 | jq -e '.conclusion=="success" and .head_sha=="e5913aa3880c77ec42959c2a45b102cbf9ed10b2"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15775848116/zip > deck-artifact.zip
+          echo 'be20b79f6f050c8381eb7f701a25e6caefe0237633c61a2bc888d3c6221060a8  deck-artifact.zip' | sha256sum -c
+          unzip -q deck-artifact.zip -d deck
+          (cd deck && sha256sum -c SHA256SUMS)
+      - name: Fetch independently qualified Lab bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47209943769 | jq -e '.conclusion=="success" and .head_sha=="57f40348507d44fa23a2a1de163bc11c8be16278"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15776943544/zip > lab-artifact.zip
+          echo '880e43e20317ef1e3354d517e94d48ba4328b13ce0e72e70fb1d81f7ff0a9755  lab-artifact.zip' | sha256sum -c
+          unzip -q lab-artifact.zip -d lab
+          (cd lab && sha256sum -c SHA256SUMS)
+      - name: Cross-package real socket and fault recovery
+        run: |
+          set -euo pipefail
+          unzip -q deck/DeckBild-0.3.80.zip -d fixtures
+          unzip -q lab/DeckBild-Lab-0.4.47.zip -d fixtures
+          python3 experiments/realism-lite/fixed-measurement/test_paired_transport.py fixtures/DeckBild 'fixtures/DeckBild Lab'
