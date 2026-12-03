@@ -11,7 +11,7 @@ def load(p):
     return json.loads(p.read_bytes())
 def write(p,x):
     p.write_text(json.dumps(x,indent=2,allow_nan=False)+"\n",encoding="utf-8")
-def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha=None,game_visual=None,authorized_visual=False):
+def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha=None,game_visual=None,authorized_visual=False,game_performance=None):
     workspace=Path(workspace);out=Path(out)
     require(not out.exists() and not out.is_symlink(),"output exists")
     p=plan(load(workspace/"plan.json"))
@@ -52,12 +52,20 @@ def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha
             from alpha_visual_review import review as review_game
             g=Path(game_visual)
             game=review_game(load(g/"plan.json"),load(Path(alpha)/"candidate.json"),load(g/"receipt.json"),g/"captures",dest/"game-visual",authorized_visual)
+        gp=None
+        if game_performance is not None:
+            require(alpha is not None,"alpha candidate required for gameplay comparison")
+            from game_performance_review import from_local
+            g=Path(game_performance)
+            gp=from_local(load(g/"plan.json"),load(Path(alpha)/"candidate.json"),load(g/"receipt.json"),g/"reports")
+            write(dest/"game-performance.json",gp)
         coverage=all(x["status"]=="complete" for v in r for x in v["runs"])
         stages={"visual":{"status":"complete" if coverage else "partial","report":"visual/report.json"},
             "temporal":{"status":"complete" if temporal else "not_run","report":"temporal.json" if temporal else None},
             "timing":{"status":"complete" if measured and all(t["result"]["comparable"] for t in measured) else "partial" if measured else "not_run","comparisons":measured},
             "alpha":{"status":"evaluated" if readiness else "not_run","report":"alpha-readiness.json" if readiness else None},
-            "game_visual":{"status":game["status"] if game else "not_run","report":"game-visual/report.json" if game else None,"quantitative_metrics":False}}
+            "game_visual":{"status":game["status"] if game else "not_run","report":"game-visual/report.json" if game else None,"quantitative_metrics":False},
+            "game_performance":{"status":gp["status"] if gp else "not_run","report":"game-performance.json" if gp else None}}
         references={}
         for kind in ("official_nvidia","community_port","unofficial_nvidia_client","synthetic_control"):
             relevant=[v for v in r if v["provider"]["kind"]==kind]
@@ -75,5 +83,11 @@ if __name__=="__main__":
     a.add_argument("--reference",type=Path,action="append",default=[]);a.add_argument("--authorized-reference",action="store_true")
     a.add_argument("--dataset",type=Path);a.add_argument("--alpha",type=Path)
     a.add_argument("--game-visual",type=Path);a.add_argument("--authorized-visual",action="store_true")
+    a.add_argument("--game-performance",type=Path);a.add_argument("--lab-modules",type=Path)
     a.add_argument("--timing",nargs=4,action="append",default=[],metavar=("A","B","A_JSON","B_JSON"))
-    x=a.parse_args();print(json.dumps(run(x.workspace,x.out,x.reference,x.authorized_reference,x.dataset,[(int(i),int(j),a,b) for i,j,a,b in x.timing],x.alpha,x.game_visual,x.authorized_visual),indent=2,allow_nan=False))
+    x=a.parse_args()
+    if x.game_performance is not None:
+        import sys
+        require(x.lab_modules is not None and x.lab_modules.is_dir(),"trusted Lab modules required")
+        sys.path.insert(0,str(x.lab_modules.resolve()))
+    print(json.dumps(run(x.workspace,x.out,x.reference,x.authorized_reference,x.dataset,[(int(i),int(j),a,b) for i,j,a,b in x.timing],x.alpha,x.game_visual,x.authorized_visual,x.game_performance),indent=2,allow_nan=False))
