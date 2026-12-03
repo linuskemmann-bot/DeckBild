@@ -16,7 +16,7 @@ class NativeProtocol:
         self.producer=producer;self.validator=validator
         self.run=None;self.lease=None;self.frozen=None
     def begin(self,run,selection):
-        if not self.producer or not callable(self.validator):return False
+        if self.producer is None or not callable(self.validator):return False
         if not isinstance(run,str) or not RUN.fullmatch(run):return False
         if self.run is not None:return self.run==run and self.lease is not None
         try:
@@ -37,7 +37,8 @@ class NativeProtocol:
                 data=json.dumps(raw,separators=(",",":"),allow_nan=False).encode()
                 if len(data)>MAX_BYTES:raise ValueError("native_receipt_limit")
                 value=json.loads(data)
-                self.validator(value,run)
+                checked=self.validator(value,run)
+                if checked is False:raise ValueError("native_receipt_invalid")
                 self.frozen=data
             except (OSError,ValueError,TypeError,KeyError,RuntimeError,OverflowError):
                 raise ValueError("native_receipt_invalid") from None
