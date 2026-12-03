@@ -1,0 +1,51 @@
+name: Qualify fused scene-linear reconstruction
+on:
+  push:
+    branches: [experimental/realism-host-recorder]
+    paths: ['.github/workflows/realism-fused-linear.yml','experiments/realism-lite/d3d12/runway-fused-linear.hlsl','experiments/realism-lite/d3d12/runway-fused-linear-fixture.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/d3d12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - name: Compile real D3D12 shaders and fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /I "..\..\..\ffx-sdk\Kits\FidelityFX\api\include" /I "..\..\..\ffx-sdk\Kits\FidelityFX\upscalers\include" runway-fused-linear-fixture.cpp /Fe:fused.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          fused.exe > fused.log
+          if errorlevel 1 exit /b 1
+          type fused.log
+      - name: Validate parity and logical memory savings
+        shell: pwsh
+        run: |
+          python -c "import json;from pathlib import Path;r=[json.loads(s[11:]) for s in Path('fused.log').read_text().splitlines() if s.startswith('FUSED_CASE ')];assert len(r)==5;assert all(x['max_error']<2e-5 and x['logical_intermediate_bytes_removed']==x['width']*x['height']*12 and x['dispatches_removed']==1 and x['off_exact'] and x['invalid_exposure_exact'] and x['alpha_exact'] for x in r);Path('fused-evidence.json').write_text(json.dumps({'runtime_approved':False,'software_warp_only':True,'cases':r,'logical_bytes_saved':{f'{w}x{h}':w*h*12 for w,h in [(1280,800),(1120,1080),(1600,900)]}},indent=2));print('PASS: five dimensions, four modes each; original and fused GPU output parity')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-fused-linear-evidence
+          path: |
+            experiments/realism-lite/d3d12/fused.log
+            experiments/realism-lite/d3d12/fused-evidence.json
+          if-no-files-found: warn
