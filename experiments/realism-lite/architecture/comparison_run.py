@@ -2,7 +2,7 @@
 Reuse the existing plan, capture validators, review, temporal metrics,
 performance scope gate and alpha checklist. Missing inputs remain visible.
 """
-import argparse,json,os,tempfile,shutil
+import argparse,json,html,tempfile
 from pathlib import Path
 from comparison_campaign import plan,receipt,performance,require,canonical_hash,sha
 from comparison_review import evaluate
@@ -11,6 +11,28 @@ def load(p):
     return json.loads(p.read_bytes())
 def write(p,x):
     p.write_text(json.dumps(x,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+def index_result(root,summary):
+    """Single local navigation page and integrity list, not authentication.
+    Only fixed output links; no active content or external resources.
+    """
+    links={"visual":"visual/review.html","temporal":"temporal.json",
+           "alpha":"alpha-readiness.json","game_visual":"game-visual/review.html",
+           "game_performance":"game-performance.json"}
+    h=["<!doctype html><meta charset=utf-8><title>DeckBild campaign</title>",
+       "<style>body{font:16px system-ui;max-width:900px;margin:32px auto;padding:0 16px;background:#15191e;color:#eef}a{color:#8ed0ff}td,th{padding:10px;text-align:left;border-bottom:1px solid #444}small{color:#bbb}</style>",
+       "<h1>DeckBild campaign</h1><p>Local results, not installation or release approval.</p>",
+       "<h2>Stages</h2><table><tr><th>Stage</th><th>Status</th><th>Review</th></tr>"]
+    for k,v in summary["stages"].items():
+        link=links.get(k)
+        cell=f'<a href="{link}">Open</a>' if link and (root/link).is_file() else ("<a href='summary.json'>Summary</a>" if k=="timing" else "—")
+        h.append(f"<tr><td>{html.escape(k)}</td><td>{html.escape(v['status'])}</td><td>{cell}</td></tr>")
+    h.append("</table><h2>References</h2><table><tr><th>Provider kind</th><th>Status</th><th>Completed cases</th></tr>")
+    for k,v in summary["references"].items():
+        h.append(f"<tr><td>{html.escape(k)}</td><td>{html.escape(v['status'])}</td><td>{v['completed_cases']}</td></tr>")
+    h.append("</table><p>Imported provenance is declared, not independently verified. Synthetic results are not physical game measurements.</p><p><a href='summary.json'>Machine-readable summary</a> · <a href='integrity.json'>File digest list</a></p>")
+    (root/"index.html").write_text("\n".join(h),encoding="utf-8")
+    files={p.relative_to(root).as_posix():sha(p) for p in sorted(root.rglob("*")) if p.is_file()}
+    write(root/"integrity.json",{"schema":"deckbild-result-integrity-v1","plan_sha256":summary["plan_sha256"],"files":files,"authenticated":False})
 def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha=None,game_visual=None,authorized_visual=False,game_performance=None):
     workspace=Path(workspace);out=Path(out)
     require(not out.exists() and not out.is_symlink(),"output exists")
@@ -73,6 +95,7 @@ def run(workspace,out,external=(),authorized=False,dataset=None,timings=(),alpha
             references[kind]={"status":"imported" if n else "unavailable","completed_cases":n,"provenance_independently_verified":False}
         summary={"schema":"deckbild-comparison-run-v1","plan_sha256":canonical_hash(p),"receipt_sha256":[canonical_hash(v) for v in r],"stages":stages,"references":references,"runtime_approved":False,"automatic_release":False,"external_provider_executed":False}
         write(dest/"summary.json",summary)
+        index_result(dest,summary)
         # No overwrite of earlier campaign results. Same-directory staging
         # keeps a failed comparison from looking like a completed report.
         require(not out.exists() and not out.is_symlink(),"output exists")
