@@ -124,7 +124,7 @@ jobs:
           # final valid result; reconstruct that synthetic identity control.
           import shutil
           ref=roots[-1]/(p["cases"][0]["id"]+".npy")
-          shutil.copyfile(roots[0]/ref.name,ref)
+          shutil.copyfile(Path("campaign/synthetic-legacy")/ref.name,ref)
           assert original("comparison_reference_adapter").temporal_review(p,Path("dataset"),w/"replay",roots,receipts)["rows"]==read(new/"temporal.json")["rows"],"same-input temporal parity failed"
           with tempfile.TemporaryDirectory() as t:
               old_visual=original("comparison_review").evaluate(p,roots,receipts,Path(t)/"review")
