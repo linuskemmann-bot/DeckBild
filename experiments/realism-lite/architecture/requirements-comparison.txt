@@ -1,0 +1,5 @@
+numpy==1.26.4
+scipy==1.13.1
+Pillow==11.3.0
+OpenEXR==3.5.5
+# torch==2.6.0 CPU is installed separately using the PyTorch CPU index.
