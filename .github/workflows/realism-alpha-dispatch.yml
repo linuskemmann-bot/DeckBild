@@ -2,7 +2,7 @@ name: Realism exact OptiScaler dispatch entry with actual FSR
 on:
   push:
     branches: [experimental/native-lease-failclosed]
-    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/d3d12/runway-*.h']
+    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/optiscaler-input/RealismOwnedContext.h','experiments/realism-lite/d3d12/instrument-owned-context.py','experiments/realism-lite/d3d12/runway-*.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -62,6 +62,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$d/instrument-combined-half.py" "$d/alpha-fixture.cpp" "$d/half-io-fixture.cpp"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-owned-context.py" "$d/alpha-fixture.cpp" "$d/owned-alpha-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-owned-context.py" "$d/half-io-fixture.cpp" "$d/owned-half-io-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build precompiled host recorder
         shell: cmd
         run: |
@@ -75,9 +79,9 @@ jobs:
           popd
           copy /y candidate\deckbild-precompiled.h experiments\realism-lite\d3d12\deckbild-precompiled.h
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\alpha-fixture.cpp /Fe:build\direct-fsr.exe /link d3d12.lib dxgi.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\owned-alpha-fixture.cpp /Fe:build\direct-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\half-io-fixture.cpp /Fe:build\half-io-fsr.exe /link d3d12.lib dxgi.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\owned-half-io-fixture.cpp /Fe:build\half-io-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
           dumpbin /imports build\direct-fsr.exe > build\imports.txt
           findstr /i "d3dcompiler D3DCompile" build\imports.txt
@@ -125,6 +129,11 @@ jobs:
           python -c "from pathlib import Path; rows=[f'host_restore_frame={i} sealed_before_record=1 replay_after_fsr=1 consumer_dispatch=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 sealed host binding restores after actual FSR dispatch')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -c "from pathlib import Path; rows=[f'alpha_entry_frame={i} null_owner_original=1 denied_owner_original=1 exactly_one_provider=1 corrected_descriptor=1 restored=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 calls through exact OptiScaler dispatch entry with original fallback and actual FSR')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Explicit context epoch and revocation evidence
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; rows=[f'alpha_context_frame={i} exact_epoch=1 stale_epoch_denied=1 retired=1 revoked={int(i==5)}' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 exact context epochs, stale-epoch bypass, and revocation drained only after retirement')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Combined FP16 inputs through the exact alpha seam
         shell: pwsh

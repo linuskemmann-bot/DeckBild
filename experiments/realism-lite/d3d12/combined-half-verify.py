@@ -40,6 +40,7 @@ for mode in ("bypass","same-off","same-on","pooled-on"):
         else:
             assert f"late_owner_frame={i} actual_queue=1 reset_gated=1 retired=1".encode() in raw
             assert f"host_restore_frame={i} sealed_before_record=1 replay_after_fsr=1 consumer_dispatch=1".encode() in raw
+            assert f"alpha_context_frame={i} exact_epoch=1 stale_epoch_denied=1 retired=1 revoked={int(i==5)}".encode() in raw
             if mode=="pooled-on":
                 assert f"alpha_pool_frame={i} scratch_reuses={i} history_reuses={max(0,i-1)} game_reset={reset}".encode() in raw
         path=Path(f"{target}-{i}-"+("bypass" if route=="bypass" else "queued-upscale")+".f32")
