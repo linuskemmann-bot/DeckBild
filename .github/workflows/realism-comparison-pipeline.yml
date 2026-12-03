@@ -7,6 +7,11 @@ on:
       - 'experiments/realism-lite/architecture/**'
       - 'experiments/realism-lite/teacher/**'
   workflow_dispatch:
+    inputs:
+      verify_historical_parity:
+        description: 'Repeat one-time historical exact-input parity audit (requires retained reference artifact)'
+        type: boolean
+        default: false
 concurrency:
   group: deckbild-unified-${{ github.ref }}
   cancel-in-progress: true
@@ -77,6 +82,7 @@ jobs:
         run: |
           OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python test_comparison_pipeline.py dataset weights/blend-0.125.npz campaign
       - name: Verify unchanged metrics against pre-optimization result
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_historical_parity }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
