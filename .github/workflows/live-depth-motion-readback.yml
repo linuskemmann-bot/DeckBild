@@ -2,7 +2,7 @@ name: Actual FFX sparse live GPU readback – review build
 on:
   push:
     branches: [experimental/live-depth-motion-readback-2026-12-04]
-    paths: ['.github/workflows/live-depth-motion-readback.yml','experiments/realism-lite/optiscaler-input/DeckBildLiveReadback.h','experiments/realism-lite/optiscaler-input/instrument-live-readback.py']
+    paths: ['.github/workflows/live-depth-motion-readback.yml','experiments/realism-lite/optiscaler-input/DeckBildLiveReadback.h','experiments/realism-lite/optiscaler-input/instrument-live-readback.py','experiments/realism-lite/optiscaler-input/live-readback-fixture.cpp']
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,3 +91,52 @@ jobs:
           path: review/
           if-no-files-found: error
           retention-days: 30
+
+  real-provider-fixture:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 56f9486d28f9875b0d5e68d3c867c4e169cb2b33
+          path: lab
+          sparse-checkout: experiments/native-render-probe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - name: Real FSR 3.1.6 sparse same-list readback with lifecycle guard and bit parity
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ilab\experiments\native-render-probe /Ipinned-source\experiments\realism-lite\d3d12 experiments\realism-lite\optiscaler-input\live-readback-fixture.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:live-readback-fixture.exe
+          if errorlevel 1 exit /b 1
+          set DECKBILD_PROVIDER_VERSION=3.1.6
+          live-readback-fixture.exe lab\experiments\native-render-probe\PairedDepthMotion.hlsl ffx-sdk\Kits\FidelityFX\signedbin\amd_fidelityfx_loader_dx12.dll > fixture.log
+          set result=%errorlevel%
+          type fixture.log
+          if not "%result%"=="0" exit /b %result%
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sparse-readback-provider-fixture
+          path: fixture.log
+          if-no-files-found: error

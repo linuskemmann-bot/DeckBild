@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
+#include <locale.h>
 namespace DeckBildLiveReadback {
 using Microsoft::WRL::ComPtr;
 inline thread_local bool internal=false;
@@ -62,6 +63,19 @@ class Journal {
  std::mutex lock_;std::array<Entry,16> entries_{};Slot slot_{};
  uint64_t serial_=0,last_=0;UINT reports_=0;UINT next_=0;bool disabled_=false,hooksReady_=false;
  const void* const* listVtable_=nullptr;
+#if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
+ const void* const* v4_=nullptr;const void* const* v7_=nullptr;
+#endif
+ static const void* const* vtable(IUnknown* p)noexcept{return p?*reinterpret_cast<const void* const* const*>(p):nullptr;}
+ bool covered(ID3D12GraphicsCommandList* l)const noexcept{
+  if(!hooksReady_||vtable(l)!=listVtable_)return false;
+#if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
+  ComPtr<ID3D12GraphicsCommandList4> a;ComPtr<ID3D12GraphicsCommandList7> b;
+  return SUCCEEDED(l->QueryInterface(IID_PPV_ARGS(&a)))&&SUCCEEDED(l->QueryInterface(IID_PPV_ARGS(&b)))&&vtable(a.Get())==v4_&&vtable(b.Get())==v7_;
+#else
+  return false;
+#endif
+ }
  static constexpr UINT64 Interval=5000;
  Entry* find(IUnknown* id)noexcept{for(auto& e:entries_)if(id&&e.id.Get()==id)return &e;return nullptr;}
  static UINT pitch(UINT w)noexcept{return (w*4+255u)&~255u;}
@@ -122,7 +136,13 @@ class Journal {
 public:
  Journal()=default;
  void HooksReady(bool ready,ID3D12GraphicsCommandList* sample=nullptr)noexcept{
-  std::scoped_lock lock(lock_);hooksReady_=ready&&sample;listVtable_=sample?*reinterpret_cast<const void* const* const*>(sample):nullptr;
+  std::scoped_lock lock(lock_);hooksReady_=false;listVtable_=vtable(sample);
+#if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
+  ComPtr<ID3D12GraphicsCommandList4> a;ComPtr<ID3D12GraphicsCommandList7> b;
+  if(ready&&sample&&SUCCEEDED(sample->QueryInterface(IID_PPV_ARGS(&a)))&&SUCCEEDED(sample->QueryInterface(IID_PPV_ARGS(&b)))){
+   v4_=vtable(a.Get());v7_=vtable(b.Get());hooksReady_=v4_&&v7_;
+  }
+#endif
  }
  Journal(const Journal&)=delete;Journal& operator=(const Journal&)=delete;
  // The actual Reset hook must run on the same thread that records this generation.
@@ -179,7 +199,7 @@ public:
      d.renderSize.width>d.depth.description.width||d.renderSize.width>d.motionVectors.description.width||
      d.renderSize.height>d.depth.description.height||d.renderSize.height>d.motionVectors.description.height)return false;
   auto id=identity(l);if(!id)return false;std::scoped_lock lock(lock_);
-  auto* e=find(id.Get());if(!hooksReady_||*reinterpret_cast<const void* const* const*>(l)!=listVtable_||disabled_||slot_.phase!=Phase::Empty||reports_>=32||
+  auto* e=find(id.Get());if(!covered(l)||disabled_||slot_.phase!=Phase::Empty||reports_>=32||
      (last_&&(now<last_||now-last_<Interval))||!e||!e->open||e->thread!=GetCurrentThreadId()||
      !known(*e,z)||!known(*e,m))return false;
   Slot s{};s.listId=id;s.list=l;s.depth=z;s.motion=m;s.generation=e->gen;
@@ -246,7 +266,8 @@ public:
 inline Journal& state(){static auto* j=new Journal;return *j;}
 template<class Log>void Report(const Result& r,Log log)noexcept{
  char line[1200]{};
- int n=snprintf(line,sizeof(line),"stage=live_depth_motion generation=%llu render=%ux%u depth=%ux%u motion=%ux%u grid=16x16 scale=%.9g,%.9g copy_bytes=%llu readback_bytes=%llu counters=",
+ static _locale_t loc=_create_locale(LC_NUMERIC,"C");if(!loc)return;
+ int n=_snprintf_l(line,sizeof(line),"stage=live_depth_motion generation=%llu render=%ux%u depth=%ux%u motion=%ux%u grid=16x16 scale=%.9g,%.9g copy_bytes=%llu readback_bytes=%llu counters=",loc,
   static_cast<unsigned long long>(r.generation),r.rw,r.rh,r.dw,r.dh,r.mw,r.mh,double(r.sx),double(r.sy),
   static_cast<unsigned long long>(r.copiedBytes),static_cast<unsigned long long>(r.readbackBytes));
  if(n<=0||n>=int(sizeof(line)))return;
