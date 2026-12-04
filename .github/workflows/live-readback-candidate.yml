@@ -20,13 +20,13 @@ jobs:
         run: |
           set -euo pipefail
           curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.84/DeckBild-0.3.84.zip
-          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47440604152 | jq -e '.conclusion=="success" and .head_sha=="f662ce98c6478b42c0ccb6d591834c70996960e7"'
-          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47440604303 | jq -e '.conclusion=="success" and .head_sha=="f662ce98c6478b42c0ccb6d591834c70996960e7"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47441731424 | jq -e '.conclusion=="success" and .head_sha=="eaf7758c586f0c878c865b9194cd02013199d6c9"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47441731337 | jq -e '.conclusion=="success" and .head_sha=="eaf7758c586f0c878c865b9194cd02013199d6c9"'
           gh api repos/linuskemmann-bot/DeckBild/actions/runs/47440911472 | jq -e '.conclusion=="success"'
           gh api repos/linuskemmann-bot/DeckBild/actions/runs/47438915783 | jq -e '.conclusion=="success" and .head_sha=="7e5d628b4f63a58b223049617dd5f646230fb70b"'
-          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15897417178/zip > /tmp/review.zip
-          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15897441281/zip > /tmp/fixture.zip
-          echo '388fc4c48bfad8aba7fbcf8d9d9fb91670afb702330985010c1f99d0f9eea9e8  /tmp/fixture.zip' | sha256sum -c
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15898531603/zip > /tmp/review.zip
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15898633104/zip > /tmp/fixture.zip
+          echo '04c6a30709be6999662d7d47e251755904a86a34ba2ba9b5557cef72cfa5d8a3  /tmp/fixture.zip' | sha256sum -c
           unzip -q /tmp/fixture.zip -d gpu-fixture
           python3 experiments/realism-lite/fixed-measurement/build_live_readback_candidate.py /tmp/base.zip /tmp/review.zip out
           (cd out && sha256sum -c SHA256SUMS)
