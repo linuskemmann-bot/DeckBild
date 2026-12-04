@@ -1,0 +1,92 @@
+name: Publish exact qualified DeckBild 0.3.85 managed checkpoint
+on:
+  push:
+    branches: [experimental/live-depth-motion-readback-2026-12-04]
+    paths: ['.github/workflows/publish-live-readback-0.3.85.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-deckbild-0.3.85
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 6dd85e28e1ec5417000d54c09998d83337396840
+      TEST_RUN: '47442342429'
+      ARTIFACT_ID: '15897432804'
+      ARTIFACT_SHA: '6aaa2dd5e34d7983920cb033d992c1447347752b16a4697c81208396005d3428'
+    steps:
+      - name: Fetch exact successful package and corresponding new measurement DLL source
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/47442342429" | jq -e '.conclusion=="success" and .head_sha=="6dd85e28e1ec5417000d54c09998d83337396840"'
+          gh api "repos/$GH_REPO/actions/runs/47442198224" | jq -e '.conclusion=="success" and .head_sha=="868341b0456766a4f058761ca3ff96c0ff263603"'
+          gh api "repos/$GH_REPO/actions/runs/47441731337" | jq -e '.conclusion=="success" and .head_sha=="eaf7758c586f0c878c865b9194cd02013199d6c9"'
+          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .head_branch=="experimental/live-depth-motion-readback-2026-12-04" and .path==".github/workflows/live-readback-candidate.yml"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="DeckBild-0.3.85-live-readback-CI" and .expired==false and .digest==$digest and .workflow_run.id==$run'
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.tmp && echo "$ARTIFACT_SHA  qualified.tmp" | sha256sum -c -; then
+              mv qualified.tmp qualified.zip
+              break
+            fi
+            rm -f qualified.tmp
+            sleep "$((attempt * 3))"
+          done
+          test -f qualified.zip
+          echo "$ARTIFACT_SHA  qualified.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile,hashlib,json
+          names={"DeckBild-0.3.85.zip","OptiScaler-corresponding-source-patch.zip","SHA256SUMS","checkpoint-tests.log","offline-tests.log","pair-tests.log"}
+          with zipfile.ZipFile("qualified.zip") as z:
+              assert len(z.infolist())==len(names) and set(z.namelist())==names and z.testzip() is None
+              out=Path("release");out.mkdir()
+              for n in sorted(names):(out/n).write_bytes(z.read(n))
+          p=out/"DeckBild-0.3.85.zip"
+          assert (out/"SHA256SUMS").read_text()=="".join(hashlib.sha256((out/n).read_bytes()).hexdigest()+"  "+n+"\n" for n in ("DeckBild-0.3.85.zip","OptiScaler-corresponding-source-patch.zip"))
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild/package.json"))["version"]=="0.3.85"
+              c=json.loads(z.read("DeckBild/realism/candidate.json"))
+              assert all(c[k] is False for k in ("default_enabled","actual_game_route","runtime_approved","model_execution","installation_approved"))
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()==c["dll_sha256"]=="5ce90e5a1451e65eb3cbb165cf921d90e0e03b6a560255b3819303c2fc20a372"
+          PY
+          gh release download v0.3.84 --pattern OptiScaler-LICENSE.txt --dir release
+          (cd release && echo '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  OptiScaler-LICENSE.txt' | sha256sum -c -)
+          (cd release && sha256sum OptiScaler-LICENSE.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish tested bytes and independently verify updater assets
+        run: |
+          set -euo pipefail
+          if gh release view v0.3.85 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.84
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.3.85" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            cat > notes.md <<'EOF'
+          **Experimentelle GPU-Depth-/Motion-Inhaltsabfrage für die gebündelte Geräteabnahme.**
+
+          Sparse Readback nur während einer gültigen lokalen Messfreigabe und bei nachgewiesenem Ressourcen-/Befehlslistenzustand. Kein aktives neuronales Rendering, kein Rohdatenexport, keine native Loader-Ersetzung. Isolierte WARP-/FSR-Prüfung inklusive echter DirectX-Detours erfolgreich; physische Steam-Deck-Abnahme steht aus. Spiel vor Profiländerungen beenden. Altes bereits angewendetes Beobachterprofil über den bestehenden Rücksetz-/Anwendungsweg aktualisieren. Messung vor Spielstart aktivieren.
+          DLL-Build: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47441731424
+          Auflösungsmatrix: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47441731337
+          Detour-Test: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47442198224
+          Gemeinsame Paketprüfung: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47442342429
+          EOF
+            gh release create v0.3.85 release/* --target "$TESTED_SHA" --latest --title 'DeckBild 0.3.85 – Experimentelle GPU-Messung' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.3.85 --pattern DeckBild-0.3.85.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-0.3.85.zip release/DeckBild-0.3.85.zip
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum release/DeckBild-0.3.85.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.3.85" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-0.3.85.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.3.85" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
