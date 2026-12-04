@@ -1,0 +1,52 @@
+name: Realism phase11 missing-history model robustness
+on:
+  push:
+    branches: [experimental/native-lease-failclosed]
+    paths: ['.github/workflows/realism-history-robustness.yml','experiments/realism-lite/teacher/history_robustness.py','experiments/realism-lite/teacher/test_history_robustness.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  research:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: experiments/realism-lite/teacher
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a08f42249cf2aa7c0c762f876bb854078f93b1d2
+          path: frozen-v10
+          persist-credentials: false
+          sparse-checkout: experiments/realism-lite/checkpoints/2026-12-02-runway-v10-qualified
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch exact pinned split dataset and frozen baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C "$GITHUB_WORKSPACE/frozen-v10" rev-parse HEAD)" = a08f42249cf2aa7c0c762f876bb854078f93b1d2
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15584124962/zip" > dataset.zip
+          echo '6568d09c3b4e6b76e3c4b06160698412e160ffc9adb77e39e18ae25c5d70403e  dataset.zip' | sha256sum -c
+          python -m zipfile -e dataset.zip dataset
+          echo "02037681689532012d4ccd9a0f5d1679b1bf4630834335c6243a236cffdc289e  $GITHUB_WORKSPACE/frozen-v10/experiments/realism-lite/checkpoints/2026-12-02-runway-v10-qualified/blend/blend-0.125.npz" | sha256sum -c
+      - name: Evaluate exact ABI and train fixed-size challengers
+        run: |
+          set -euo pipefail
+          python -m pip install numpy==1.26.4 scipy==1.13.1 'OpenEXR>=3.3,<4'
+          python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          python -m unittest -v test_history_robustness
+          OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python history_robustness.py dataset "$GITHUB_WORKSPACE/frozen-v10/experiments/realism-lite/checkpoints/2026-12-02-runway-v10-qualified" result --steps 200
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runway-phase11-history-robustness-research
+          path: experiments/realism-lite/teacher/result/
+          if-no-files-found: warn
