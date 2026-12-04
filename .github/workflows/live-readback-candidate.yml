@@ -1,0 +1,61 @@
+name: Complete lease-gated GPU readback candidate pair – no publication
+on:
+  push:
+    branches: [experimental/live-depth-motion-readback-2026-12-04]
+    paths: ['.github/workflows/live-readback-candidate.yml','experiments/realism-lite/fixed-measurement/build_live_readback_candidate.py','experiments/realism-lite/fixed-measurement/test_live_readback_candidate_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch immutable tested DLL, fixture and Lab candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.84/DeckBild-0.3.84.zip
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47438837705 | jq -e '.conclusion=="success" and .head_sha=="23fef14bfa26f4f5f04d2aca0a41a2e69cefc0f2"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47438915783 | jq -e '.conclusion=="success" and .head_sha=="7e5d628b4f63a58b223049617dd5f646230fb70b"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15897525236/zip > /tmp/review.zip
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15896715513/zip > /tmp/fixture.zip
+          echo 'c648e92190715cf736c6562efedefd5582bdf938d6ea96f24750e05c6ffeef1e  /tmp/fixture.zip' | sha256sum -c
+          unzip -q /tmp/fixture.zip -d gpu-fixture
+          python3 experiments/realism-lite/fixed-measurement/build_live_readback_candidate.py /tmp/base.zip /tmp/review.zip out
+          (cd out && sha256sum -c SHA256SUMS)
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47439106718 | jq -e '.conclusion=="success" and .head_sha=="b50fbc1cee9fd6532095c07034229b8556ac8668"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15895604166/zip > lab.zip
+          echo 'a749bdf6132ab1d354878aa700bfac2dbdd8c632e7db9fddd0cab496561ef84a  lab.zip' | sha256sum -c
+          unzip -q lab.zip -d lab
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q lab/DeckBild-Lab-0.4.51.zip -d out/fixture
+      - name: Host regression suite on exact new binary package
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/out/fixture/DeckBild:$PWD/out/fixture/DeckBild/py_modules"
+          for test in test_checkpoint_bridge test_observer_route test_direct_inputs test_live_readback test_live_measurement_lease; do
+            if [ "$test" = test_checkpoint_bridge ]; then
+              python3 "experiments/realism-lite/fixed-measurement/$test.py" out/fixture/DeckBild
+            else
+              python3 "experiments/realism-lite/fixed-measurement/$test.py"
+            fi
+          done 2>&1 | tee out/checkpoint-tests.log
+          export HOME="$(mktemp -d)"
+          (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
+      - name: Real isolated GPU receipt through exact candidate socket and lease revocation
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/fixed-measurement/test_live_readback_candidate_pair.py out/fixture/DeckBild 'out/fixture/DeckBild Lab' gpu-fixture/fixture.log 2>&1 | tee out/pair-tests.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-0.3.85-live-readback-CI
+          path: |
+            out/*.zip
+            out/SHA256SUMS
+            out/*.log
+          if-no-files-found: error
