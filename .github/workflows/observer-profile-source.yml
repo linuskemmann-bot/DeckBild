@@ -1,0 +1,28 @@
+name: Inspect exact released observer profile check
+on:
+  push:
+    branches: [experimental/native-lease-failclosed]
+    paths: ['.github/workflows/observer-profile-source.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fetch and inspect exact published DeckBild source
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.80/DeckBild-0.3.80.zip
+          echo '6ba26a74e602d53d8fa9891fea02cebb582020dd1126b7a5032f35c8a5729c8b  /tmp/base.zip' | sha256sum -c
+          python3 - <<'PY'
+          import ast,zipfile
+          with zipfile.ZipFile('/tmp/base.zip') as z:
+              for n in z.namelist():
+                  if not n.endswith('.py') or '/tests/' in n:continue
+                  s=z.read(n).decode('utf-8-sig')
+                  for x in ast.walk(ast.parse(s)):
+                      if isinstance(x,(ast.FunctionDef,ast.AsyncFunctionDef)) and x.name in ('_game','_patched_as','_read','_file','_observation_export','_run','find_game','locate_game','game_path','install_dir'):
+                          print('PROFILE_SOURCE:',n,x.name)
+                          print(ast.get_source_segment(s,x))
+          PY
