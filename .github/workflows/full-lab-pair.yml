@@ -1,0 +1,49 @@
+name: Full exact host-Lab controller and report acceptance – no publication
+on:
+  push:
+    branches: [experimental/launch-contract-2026-12-05]
+    paths: ['.github/workflows/full-lab-pair.yml','experiments/realism-lite/fixed-measurement/test_full_lab_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 5353cea7334eca1053f7efb90ff30de8f0acfa3f
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch exact successful candidates and actual Detours WARP receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47446665934 | jq -e '.conclusion=="success" and .head_sha=="9e96577c66be6713941ae9fd27cdd4207b5d62d8"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47447601573 | jq -e '.conclusion=="success" and .head_sha=="5353cea7334eca1053f7efb90ff30de8f0acfa3f"'
+          fetch DeckBild 15900476257 host 77fa083501430ce783b7e037f7ef3b47e8a85d7e60d08d8cdba8474ba2643dcd
+          fetch DeckBild-Lab 15899693901 lab 500024c304f686088044ef0f592d38c6464376282e3a2178854ac2f31ef39842
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47447183483 | jq -e '.conclusion=="success" and .head_sha=="c82592480689d5d00eb76d70b9acd57d6880c62e"'
+          fetch DeckBild 15901281674 gpu 2e36c9f0842d6637d4f783935287a1148cb8dce4e77a36aa435f0d620a8dca4e
+          (cd host && sha256sum -c SHA256SUMS)
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.87.zip -d pair
+          unzip -q lab/DeckBild-Lab-0.4.52.zip -d pair
+      - name: Full actual controller and socket with isolated or synthetic receipt
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/pair/DeckBild:$PWD/pair/DeckBild/py_modules"
+          python3 experiments/realism-lite/fixed-measurement/test_full_lab_pair.py pair/DeckBild 'pair/DeckBild Lab' lab-source gpu/fixture.log 2>&1 | tee full-pair.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-lab-pair-evidence
+          path: full-pair.log
+          if-no-files-found: warn
