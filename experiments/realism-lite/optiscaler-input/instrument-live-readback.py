@@ -102,7 +102,7 @@ s=edit(s,a,a+'''
             DeckBildLiveReadback::Result sample{};
             if(DeckBildLiveReadback::state().Poll(sample))
                 DeckBildLiveReadback::Report(sample,[](const char* msg){LOG_INFO("DeckBild Realism live readback: {}",msg);});
-            DeckBildLiveReadback::state().Record(desc,GetTickCount64());
+            if(DeckBildLiveReadback::permit())DeckBildLiveReadback::state().Record(desc,GetTickCount64());
         }''')
 proxy.write_text(s,encoding="utf-8")
 print("Instrumented actual FFX provider and strict reset/barrier/close/execute path; experimental gate OFF by default")

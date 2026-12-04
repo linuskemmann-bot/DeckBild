@@ -84,7 +84,7 @@ jobs:
           Copy-Item upstream/OptiScaler/inputs/DeckBildGameInput.h review/
           Copy-Item upstream/OptiScaler/inputs/DeckBildLiveReadback.h review/
           Copy-Item upstream/OptiScaler/inputs/runway-*.h review/
-          @{"purpose"="experimental_live_readback_review_only";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"actual_game_route"=$false;"runtime_approved"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
+          @{"purpose"="experimental_live_readback_lease_review_only";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"actual_game_route"=$false;"runtime_approved"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
       - uses: actions/upload-artifact@v4
         with:
           name: live-depth-motion-readback-review

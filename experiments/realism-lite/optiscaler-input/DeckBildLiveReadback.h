@@ -28,12 +28,48 @@ inline bool sameDevice(ID3D12Device* d,ID3D12DeviceChild* r)noexcept{
  ComPtr<ID3D12Device> owner;return d&&r&&SUCCEEDED(r->GetDevice(IID_PPV_ARGS(&owner)))&&identity(d).Get()==identity(owner.Get()).Get();
 }
 inline bool enabled()noexcept{
- static const bool result=[](){char app[32]{},inspect[8]{},submit[8]{},live[8]{};
+ static const bool result=[](){char app[32]{},inspect[8]{},submit[8]{};
  return GetEnvironmentVariableA("SteamAppId",app,32)==6&&std::memcmp(app,"292030",6)==0&&
  GetEnvironmentVariableA("DECKBILD_REALISM_INSPECT",inspect,8)==1&&inspect[0]=='1'&&
- GetEnvironmentVariableA("DECKBILD_REALISM_SUBMIT_OBSERVE",submit,8)==1&&submit[0]=='1'&&
- GetEnvironmentVariableA("DECKBILD_LIVE_DEPTH_MOTION",live,8)==1&&live[0]=='1';}();
+ GetEnvironmentVariableA("DECKBILD_REALISM_SUBMIT_OBSERVE",submit,8)==1&&submit[0]=='1';}();
  return result;
+}
+// The existing profile opts in to passive hooks; only a fresh local Lab
+// lease permits copying. No launch-option flag enables GPU work. Open a fixed
+// adjacent filename, never a user-provided path. Fail closed on every error.
+inline bool freshPermit() noexcept {
+ if(!enabled())return false;
+ HMODULE module=nullptr;
+ if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+      reinterpret_cast<LPCWSTR>(&freshPermit),&module))return false;
+ wchar_t path[32768]{};auto n=GetModuleFileNameW(module,path,32768);
+ if(!n||n>=32768)return false;
+ while(n&&path[n-1]!=L'\\'&&path[n-1]!=L'/')--n;
+ constexpr wchar_t name[]=L"DeckBildLiveMeasurement.lease";
+ if(!n||n+sizeof(name)/sizeof(wchar_t)>32768)return false;
+ std::memcpy(path+n,name,sizeof(name));
+ HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,
+      OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_OPEN_REPARSE_POINT,nullptr);
+ if(f==INVALID_HANDLE_VALUE)return false;
+ BY_HANDLE_FILE_INFORMATION info{};char raw[80]{};DWORD bytes=0;
+ bool ok=GetFileInformationByHandle(f,&info)&&!(info.dwFileAttributes&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))&&
+      info.nNumberOfLinks==1&&info.nFileSizeHigh==0&&info.nFileSizeLow==53&&ReadFile(f,raw,sizeof(raw),&bytes,nullptr)&&bytes==53;
+ CloseHandle(f);
+ if(!ok||std::memcmp(raw,"DBLIVE1 ",8)||raw[40]!=' '||raw[52]!='\n')return false;
+ for(unsigned i=8;i<40;++i)if(!((raw[i]>='0'&&raw[i]<='9')||(raw[i]>='a'&&raw[i]<='f')))return false;
+ UINT64 expiry=0;for(unsigned i=41;i<52;++i){if(raw[i]<'0'||raw[i]>'9')return false;expiry=expiry*10+unsigned(raw[i]-'0');}
+ FILETIME ft{};GetSystemTimeAsFileTime(&ft);ULARGE_INTEGER t{};t.LowPart=ft.dwLowDateTime;t.HighPart=ft.dwHighDateTime;
+ constexpr UINT64 epoch=116444736000000000ull;if(t.QuadPart<epoch)return false;
+ UINT64 now=(t.QuadPart-epoch)/10000000ull;
+ return expiry>now&&expiry-now<=15;
+}
+inline bool permit()noexcept{
+ // At most one filesystem check per second, no cached positive authorization.
+ // The check is performed only on a candidate recording opportunity.
+ static std::mutex m;static UINT64 last=0;
+ std::scoped_lock lock(m);auto now=GetTickCount64();
+ if(last&&now>=last&&now-last<1000)return false;last=now;
+ return freshPermit();
 }
 inline float half(uint16_t h)noexcept {
  const unsigned e=(h>>10)&31,m=h&1023;
