@@ -1,0 +1,91 @@
+name: Direct FFX input resource capture – review build
+on:
+  push:
+    branches: [experimental/direct-render-inputs-2026-12-04]
+    paths: ['.github/workflows/direct-render-inputs.yml','experiments/realism-lite/optiscaler-input/DeckBildGameInput.h','experiments/realism-lite/optiscaler-input/instrument-direct-inputs.py','experiments/realism-lite/optiscaler-input/direct-input-test.cpp']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: direct-render-inputs
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify actual root layouts and binding observation on WARP
+        working-directory: experiments/realism-lite/optiscaler-input
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /I ..\d3d12 binding-observe-test.cpp /Fe:binding-observe-test.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          binding-observe-test.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT ..\d3d12\root-constants-test.cpp /Fe:root-constants-test.exe
+          if errorlevel 1 exit /b 1
+          root-constants-test.exe
+          if errorlevel 1 exit /b 1
+  upstream-build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python experiments/realism-lite/optiscaler-input/instrument-submit-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-binding-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-session-details.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-direct-inputs.py upstream
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile exact upstream with passive FSR binding observation
+        working-directory: upstream
+        run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+      - name: Test actual FFX input ABI and capture output
+        shell: pwsh
+        run: |
+          $ffx = @(Get-ChildItem upstream -Recurse -Filter ffx_upscale.h -File | Where-Object { $_.FullName -notmatch 'fsr2' })
+          if ($ffx.Count -eq 0) { throw 'SDK header not found' }
+          $dir = $ffx[0].Directory.FullName
+          $vs = "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmd /c "call `"$vs`" && cl /nologo /std:c++17 /EHsc /O2 /MT /I`"$dir`" /Iupstream\OptiScaler\inputs experiments\realism-lite\optiscaler-input\direct-input-test.cpp /Fe:direct-input-test.exe && direct-input-test.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Input ABI test failed' }
+      - name: Prepare review evidence only (no game installation or release)
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
+          New-Item -ItemType Directory -Path review
+          Copy-Item $dlls[0].FullName review/OptiScaler.dll
+          (Get-FileHash review/OptiScaler.dll -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii review/OptiScaler.sha256
+          git -C upstream diff --binary | Set-Content -Encoding utf8 review/upstream.patch
+          Copy-Item upstream/OptiScaler/inputs/RealismSubmitObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismListLifecycle.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismBindingObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismSessionDetails.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildGameInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/runway-*.h review/
+          @{"purpose"="passive_review_only";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"actual_game_route"=$false;"runtime_approved"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: direct-ffx-input-review
+          path: review/
+          if-no-files-found: error
+          retention-days: 30
