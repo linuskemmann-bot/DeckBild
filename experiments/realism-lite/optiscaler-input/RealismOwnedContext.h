@@ -68,7 +68,7 @@ public:
         const BudgetKey key{original.renderSize.width,original.renderSize.height,
             original.upscaleSize.width,original.upscaleSize.height,frame.flags,
             UINT(frame.typedHalf)|(UINT(frame.typedHalfMotion)<<1)|(UINT(frame.poolPrivate)<<2)|
-            (UINT(frame.corrected)<<3)|(UINT(frame.privateRecovery)<<4)|(UINT(frame.extendedRender)<<5)};
+            (UINT(frame.corrected)<<3)|(UINT(frame.privateRecovery)<<4)|(UINT(frame.extendedRender)<<5)|(UINT(frame.typedDepthView)<<6)};
         lastBudget_=DecideBudget(frame.budget,key,frame.nativeFrame,sample_,probeUsed_);
         if(!Permitted(lastBudget_))return bypass();
         if(!frame.stateLedger->Consume(original,list,frame.generation))return bypass();

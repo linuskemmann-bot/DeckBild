@@ -14,7 +14,7 @@ struct OwnerDispatchFrame {
  Evidence evidence{};
  ModelBudget budget{};
  StateLedger* stateLedger=nullptr;
- bool enabled=false,exactComputeRead=false,typedHalf=false,typedHalfMotion=false;
+ bool enabled=false,exactComputeRead=false,typedHalf=false,typedHalfMotion=false,typedDepthView=false;
  bool corrected=true,privateRecovery=false,extendedRender=false,poolPrivate=false,measureCost=false;
 };
 class OwnerDispatchSession {
@@ -40,7 +40,7 @@ public:
            return recorder.TryRecordHistoryLateRestorable(source,list,frame.generation,frame.nativeFrame,
                frame.evidence,frame.flags,frame.scaleX,frame.scaleY,frame.jitterX,frame.jitterY,
                restore,dependencies,frame.exactComputeRead,frame.typedHalf,frame.corrected,candidate,
-               frame.privateRecovery,frame.extendedRender,frame.poolPrivate,frame.typedHalfMotion,frame.measureCost);
+               frame.privateRecovery,frame.extendedRender,frame.poolPrivate,frame.typedHalfMotion,frame.measureCost,frame.typedDepthView);
        },std::forward<Dispatch>(dispatch),
        [&]() noexcept{return restore.Replay(list,frame.generation);});
    // Sticky failure for this adapter session. Keep the real API result and

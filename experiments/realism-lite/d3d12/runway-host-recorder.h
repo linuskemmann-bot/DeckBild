@@ -80,6 +80,9 @@ class HostRecorder {
     auto cd=c->GetDesc(),zd=z->GetDesc();
     // Exact typed format, dimensions and samples; no inherited engine flags.
     cd.Flags=D3D12_RESOURCE_FLAG_NONE;zd.Flags=D3D12_RESOURCE_FLAG_NONE;
+    // The verified R32 typeless depth source is copied bit-for-bit into
+    // the same DXGI family, but the private history is always typed R32_FLOAT.
+    if(zd.Format==DXGI_FORMAT_R32_TYPELESS)zd.Format=DXGI_FORMAT_R32_FLOAT;
     auto sameShape=[](ID3D12Resource* r,const D3D12_RESOURCE_DESC& d){
        if(!r)return false;const auto a=r->GetDesc();
        return a.Dimension==d.Dimension&&a.Width==d.Width&&a.Height==d.Height&&a.Format==d.Format&&
@@ -127,8 +130,8 @@ class HostRecorder {
  // resource passed to FSR. Reuse is possible only after full slot retirement.
  Scratch cached_;
  UINT cachedW_=0,cachedH_=0;
- void srvTex(const Scratch& s,ID3D12Resource* r,UINT n){
-    D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=r->GetDesc().Format;v.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Texture2D.MipLevels=1;
+ void srvTex(const Scratch& s,ID3D12Resource* r,UINT n,DXGI_FORMAT view=DXGI_FORMAT_UNKNOWN){
+    D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=view==DXGI_FORMAT_UNKNOWN?r->GetDesc().Format:view;v.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Texture2D.MipLevels=1;
     d_->CreateShaderResourceView(r,&v,s.cpu(n));
  }
  void srvBuf(const Scratch& s,ID3D12Resource* r,UINT n){
@@ -201,7 +204,7 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false,bool typedDepthView=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
@@ -226,7 +229,7 @@ private:
              current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||current.header.pNext||
              !SceneScalars(current,flags,scaleX,scaleY,jitterX,jitterY)||
              !ColorTexture(d_.Get(),current.color,w,h,typedHalf)||
-             !Texture(d_.Get(),current.depth,w,h,DXGI_FORMAT_R32_FLOAT)||
+             !DepthTexture(d_.Get(),current.depth,w,h,typedDepthView)||
              !Texture(d_.Get(),current.motionVectors,w,h,typedHalfMotion?DXGI_FORMAT_R16G16_FLOAT:DXGI_FORMAT_R32G32_FLOAT)||
              !OutputTexture(d_.Get(),current.output,current.upscaleSize.width,current.upscaleSize.height))return false;
           const bool havePrevious=previous_.color&&previous_.depth;
@@ -250,7 +253,7 @@ private:
        if(!proof.history)return false;
        const auto& history=*prior;
        Parameters params{};
-       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion))return false;
+       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion,typedDepthView))return false;
        const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
        RenderPlan plan{};
        if(!PlanRender(W,H,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||(!extendedRender&&(W%2||H%2)))return false;
@@ -273,7 +276,7 @@ private:
        D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=W;desc.Height=H;desc.DepthOrArraySize=1;desc.MipLevels=1;
        desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;desc.SampleDesc.Count=1;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
        s.color=resource(desc,D3D12_HEAP_TYPE_DEFAULT,poolPrivate?D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE:D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-       srvTex(s,color,0);srvTex(s,depth,1);srvTex(s,motion,2);srvTex(s,oldColor,3);srvTex(s,oldDepth,4);uav(s,s.packed.Get(),5);
+       srvTex(s,color,0);srvTex(s,depth,1,DXGI_FORMAT_R32_FLOAT);srvTex(s,motion,2);srvTex(s,oldColor,3);srvTex(s,oldDepth,4,DXGI_FORMAT_R32_FLOAT);uav(s,s.packed.Get(),5);
        srvBuf(s,s.packed.Get(),6);srvBuf(s,weights_.Get(),7);uav(s,s.work.Get(),8);uav(s,s.result.Get(),9);
        srvTex(s,color,10);srvBuf(s,s.packed.Get(),11);srvBuf(s,s.result.Get(),12);
        D3D12_UNORDERED_ACCESS_VIEW_DESC u{};u.Format=desc.Format;u.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;d_->CreateUnorderedAccessView(s.color.Get(),nullptr,&u,s.cpu(13));
@@ -352,10 +355,10 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false,bool typedDepthView=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,measureCost);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,measureCost,typedDepthView);
  }
  void QuarantineLate() noexcept {if(route_==Route::LateHistory)late_.Quarantine();}
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
