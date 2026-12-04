@@ -1,0 +1,111 @@
+name: Actual host launch contract to Windows FSR and D3D12 detours
+on:
+  push:
+    branches: [experimental/launch-contract-2026-12-05]
+    paths: ['.github/workflows/host-to-windows-readback.yml','experiments/realism-lite/fixed-measurement/emit_launch_contract.py','experiments/realism-lite/fixed-measurement/run_host_contract_windows.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful candidate and generate actual profile/lease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47446665934 | jq -e '.conclusion=="success" and .head_sha=="9e96577c66be6713941ae9fd27cdd4207b5d62d8"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15900476257/zip > host.zip
+          echo '77fa083501430ce783b7e037f7ef3b47e8a85d7e60d08d8cdba8474ba2643dcd  host.zip' | sha256sum -c
+          unzip -q host.zip -d host
+          (cd host && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.87.zip -d package
+          python3 experiments/realism-lite/fixed-measurement/emit_launch_contract.py package/DeckBild contract.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-launch-contract
+          path: contract.json
+          if-no-files-found: error
+  actual-detour-fixture:
+    needs: host
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 56f9486d28f9875b0d5e68d3c867c4e169cb2b33
+          path: lab
+          sparse-checkout: experiments/native-render-probe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          sparse-checkout: |
+            OptiScaler/include/detours
+            OptiScaler/library/detours
+          persist-credentials: false
+      - run: python experiments/realism-lite/optiscaler-input/build-detour-fixture.py experiments/realism-lite/optiscaler-input/live-detour-fixture.cpp
+      - uses: actions/download-artifact@v4
+        with:
+          name: host-launch-contract
+          path: host-contract
+      - name: Remove internal fixture-only environment assignments and consume actual host lease
+        shell: pwsh
+        run: |
+          $p = "experiments/realism-lite/optiscaler-input/live-detour-fixture.cpp"
+          $s = Get-Content -Raw $p
+          $s = $s -replace ' SetEnvironmentVariableA\("SteamAppId","292030"\);\r?\n',''
+          $s = $s -replace ' SetEnvironmentVariableA\("DECKBILD_REALISM_INSPECT","1"\);\r?\n',''
+          $s = $s -replace ' SetEnvironmentVariableA\("DECKBILD_REALISM_SUBMIT_OBSERVE","1"\);\r?\n',''
+          if ($s.Contains('SetEnvironmentVariableA("DECKBILD_REALISM')) { throw 'hardcoded gate remained' }
+          if (!$s.Contains('  testLease();')) { throw 'fixture anchor missing' }
+          $s = $s.Replace('  testLease();', @'
+            { std::array<char,33> imported{}; require(DeckBildLiveReadback::freshPermit(imported));
+              require(std::string(imported.data())==std::string(32,'a'));
+              require(std::filesystem::remove("DeckBildLiveMeasurement.lease"));
+              std::puts("PASS actual host-emitted lease and environment"); }
+            testLease();
+          '@)
+          Set-Content -Path $p -Value $s -Encoding utf8
+      - name: Real FSR 3.1.6 with actual D3D12 Detours
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ilab\experiments\native-render-probe /Ipinned-source\experiments\realism-lite\d3d12 /Iupstream\OptiScaler\include\detours experiments\realism-lite\optiscaler-input\live-detour-fixture.cpp /link upstream\OptiScaler\library\detours\detours.lib d3d12.lib dxgi.lib d3dcompiler.lib /OUT:live-readback-fixture.exe
+          if errorlevel 1 exit /b 1
+          python experiments\realism-lite\fixed-measurement\run_host_contract_windows.py
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: host-to-windows-readback-fixture
+          path: fixture.log
+          if-no-files-found: error
