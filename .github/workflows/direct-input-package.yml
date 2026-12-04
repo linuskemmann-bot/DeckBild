@@ -1,0 +1,53 @@
+name: Direct FFX input capture exact package pair – no publication
+on:
+  push:
+    branches: [experimental/direct-render-inputs-2026-12-04]
+    paths: ['.github/workflows/direct-input-package.yml','experiments/realism-lite/fixed-measurement/build_direct_input_package.py','experiments/realism-lite/fixed-measurement/test_direct_input_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact published base and qualified Windows artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.83/DeckBild-0.3.83.zip
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47429294638 | jq -e '.conclusion=="success" and .head_sha=="a9c2abe1517959be200e45b038d718d112229cff"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15892622019/zip > /tmp/review.zip
+          python3 experiments/realism-lite/fixed-measurement/build_direct_input_package.py /tmp/base.zip /tmp/review.zip out
+          (cd out && sha256sum -c SHA256SUMS)
+      - name: Host lifecycle and capture regressions
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild:$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_checkpoint_bridge.py out/fixture/DeckBild 2>&1 | tee out/checkpoint-tests.log
+          PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_direct_inputs.py 2>&1 | tee -a out/checkpoint-tests.log
+          export HOME="$(mktemp -d)"
+          (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
+      - name: Exact Lab pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47429770117 | jq -e '.conclusion=="success" and .head_sha=="d099f17b6c8af0a9b3f28c63ecf709c20ed8490d"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15893405823/zip > /tmp/lab.zip
+          echo 'cf8ace7736c1c88845834af5378dc46d03ce167891a5a21fb91a7ca5f867cab5  /tmp/lab.zip' | sha256sum -c
+          unzip -q /tmp/lab.zip -d lab
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q lab/DeckBild-Lab-0.4.50.zip -d out/fixture
+          python3 experiments/realism-lite/fixed-measurement/test_direct_input_pair.py out/fixture/DeckBild 'out/fixture/DeckBild Lab' 2>&1 | tee out/pair-tests.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-0.3.84-direct-input-CI
+          path: |
+            out/*.zip
+            out/SHA256SUMS
+            out/*.log
+          if-no-files-found: error
