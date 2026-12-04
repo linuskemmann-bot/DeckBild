@@ -115,6 +115,7 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  constexpr UINT W=853,H=533,OW=1280,OH=800;
  QueueWork work(device);
  DeckBildLiveReadback::Journal journal;
+ std::array<char,33> run{};std::memset(run.data(),'a',32);
  // The test harness owns these real Reset and barrier calls. The upstream
  // review build separately compiles the corresponding actual detours.
  check(work.l->Close());check(work.a->Reset());auto opened=work.l->Reset(work.a.Get(),nullptr);check(opened);
@@ -148,15 +149,15 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  };
  if(measured){
   DeckBildLiveReadback::Result none{};
-  require(!journal.Record(&d.header,5000));
-  observed(depth.gpu.Get());require(!journal.Record(&d.header,5000));
+  require(!journal.Record(&d.header,5000,run));
+  observed(depth.gpu.Get());require(!journal.Record(&d.header,5000,run));
   observed(motion.gpu.Get());
-  auto wrong=d;wrong.depth.state=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS;require(!journal.Record(&wrong.header,5000));
-  wrong=d;wrong.motionVectors.resource=depth.gpu.Get();require(!journal.Record(&wrong.header,5000));
-  wrong=d;wrong.reset=true;require(!journal.Record(&wrong.header,5000));
-  wrong=d;wrong.renderSize.width=W+1;require(!journal.Record(&wrong.header,5000));
+  auto wrong=d;wrong.depth.state=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS;require(!journal.Record(&wrong.header,5000,run));
+  wrong=d;wrong.motionVectors.resource=depth.gpu.Get();require(!journal.Record(&wrong.header,5000,run));
+  wrong=d;wrong.reset=true;require(!journal.Record(&wrong.header,5000,run));
+  wrong=d;wrong.renderSize.width=W+1;require(!journal.Record(&wrong.header,5000,run));
   std::array<unsigned char,sizeof(d)> before{};std::memcpy(before.data(),&d,sizeof(d));
-  require(journal.Record(&d.header,5000));require(!journal.Record(&d.header,5000));
+  require(journal.Record(&d.header,5000,run));require(!journal.Record(&d.header,5000,run));
   require(!journal.Poll(none)&&std::memcmp(before.data(),&d,sizeof(d))==0);
  }
  require(provider.fn.Dispatch(&context,&d.header)==FFX_API_RETURN_OK);

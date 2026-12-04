@@ -41,7 +41,8 @@ static void STDMETHODCALLTYPE hkDBBundle(ID3D12GraphicsCommandList* l,ID3D12Grap
 static void InstallDBReadback(ID3D12GraphicsCommandList* l)
 {
 #if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
-    if(!DeckBildLiveReadback::enabled()||!l||!o_RealismReset||dbBarrier||dbBundle)return;
+    std::array<char,33> run{};
+    if(!DeckBildLiveReadback::freshPermit(run)||!l||!o_RealismReset||dbBarrier||dbBundle)return;
     // Install every required invalidation hook atomically. No partial coverage.
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> l4;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> l7;
@@ -102,7 +103,8 @@ s=edit(s,a,a+'''
             DeckBildLiveReadback::Result sample{};
             if(DeckBildLiveReadback::state().Poll(sample))
                 DeckBildLiveReadback::Report(sample,[](const char* msg){LOG_INFO("DeckBild Realism live readback: {}",msg);});
-            if(DeckBildLiveReadback::permit())DeckBildLiveReadback::state().Record(desc,GetTickCount64());
+            std::array<char,33> run{};
+            if(DeckBildLiveReadback::permit(run))DeckBildLiveReadback::state().Record(desc,GetTickCount64(),run);
         }''')
 proxy.write_text(s,encoding="utf-8")
 print("Instrumented actual FFX provider and strict reset/barrier/close/execute path; experimental gate OFF by default")

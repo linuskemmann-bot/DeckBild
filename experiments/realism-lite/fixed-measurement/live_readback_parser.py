@@ -7,13 +7,14 @@ def num(s):
     return float(s)
 def uint(s):
     require(re.fullmatch(r"[0-9]{1,20}",s));return int(s)
-def parse(line):
+def parse(line,run):
     if MARKER not in line:return None
     payload=line.split(MARKER,1)[1];require(len(payload)<=1800)
     fields={}
     for token in payload.split():
         k,sep,v=token.partition("=");require(bool(sep) and k not in fields);fields[k]=v
-    require(set(fields)==ROW)
+    require(set(fields)==ROW|{'run'})
+    if fields.pop('run')!=run:return None
     out={}
     for k in ("generation","copy_bytes","readback_bytes"):out[k]=uint(fields[k])
     for k in ("render","depth","motion","grid"):
@@ -28,7 +29,7 @@ def reduce_live(raw,run):
     d=empty(run);last=0
     for line in raw.decode("utf-8",errors="replace").splitlines():
         try:
-            x=parse(line)
+            x=parse(line,run)
             if x is None:continue
             require(x["generation"]>last);last=x["generation"]
             if len(d["rows"])>=LIMIT:d["truncated"]=True;continue

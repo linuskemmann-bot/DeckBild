@@ -37,7 +37,7 @@ inline bool enabled()noexcept{
 // The existing profile opts in to passive hooks; only a fresh local Lab
 // lease permits copying. No launch-option flag enables GPU work. Open a fixed
 // adjacent filename, never a user-provided path. Fail closed on every error.
-inline bool freshPermit() noexcept {
+inline bool freshPermit(std::array<char,33>& run) noexcept {
  if(!enabled())return false;
  HMODULE module=nullptr;
  if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -61,15 +61,16 @@ inline bool freshPermit() noexcept {
  FILETIME ft{};GetSystemTimeAsFileTime(&ft);ULARGE_INTEGER t{};t.LowPart=ft.dwLowDateTime;t.HighPart=ft.dwHighDateTime;
  constexpr UINT64 epoch=116444736000000000ull;if(t.QuadPart<epoch)return false;
  UINT64 now=(t.QuadPart-epoch)/10000000ull;
- return expiry>now&&expiry-now<=15;
+ if(expiry<=now||expiry-now>15)return false;
+ std::memcpy(run.data(),raw+8,32);run[32]=0;return true;
 }
-inline bool permit()noexcept{
+inline bool permit(std::array<char,33>& run)noexcept{
  // At most one filesystem check per second, no cached positive authorization.
  // The check is performed only on a candidate recording opportunity.
  static std::mutex m;static UINT64 last=0;
  std::scoped_lock lock(m);auto now=GetTickCount64();
  if(last&&now>=last&&now-last<1000)return false;last=now;
- return freshPermit();
+ return freshPermit(run);
 }
 inline float half(uint16_t h)noexcept {
  const unsigned e=(h>>10)&31,m=h&1023;
@@ -78,6 +79,7 @@ inline float half(uint16_t h)noexcept {
  return h&0x8000?-v:v;
 }
 struct Result {
+ std::array<char,33> run{};
  uint64_t generation=0;UINT dw=0,dh=0,mw=0,mh=0,rw=0,rh=0;
  float sx=0,sy=0;
  std::array<UINT,45> counters{};
@@ -93,6 +95,7 @@ class Journal {
   Phase phase=Phase::Empty;ComPtr<IUnknown> listId,queueId;
   ComPtr<ID3D12Device> device;ComPtr<ID3D12GraphicsCommandList> list;
   ComPtr<ID3D12Resource> depth,motion,readback;ComPtr<ID3D12Fence> fence;
+  std::array<char,33> run{};
   uint64_t generation=0;UINT dw=0,dh=0,mw=0,mh=0,rw=0,rh=0,zPitch=0,mPitch=0;
   UINT64 zStride=0,mStride=0,mOffset=0,bytes=0;float sx=0,sy=0;
  };
@@ -149,7 +152,7 @@ class Journal {
  }
  static bool validFloat(float x,float limit)noexcept{return std::isfinite(x)&&std::abs(x)<=limit;}
  static void reduce(const Slot& s,const unsigned char* raw,Result& r)noexcept{
-  r.generation=s.generation;r.dw=s.dw;r.dh=s.dh;r.mw=s.mw;r.mh=s.mh;r.rw=s.rw;r.rh=s.rh;r.sx=s.sx;r.sy=s.sy;
+  r.run=s.run;r.generation=s.generation;r.dw=s.dw;r.dh=s.dh;r.mw=s.mw;r.mh=s.mh;r.rw=s.rw;r.rh=s.rh;r.sx=s.sx;r.sy=s.sy;
   r.copiedBytes=UINT64(Grid)*(s.dw+s.mw)*4;r.readbackBytes=s.bytes;
   auto& c=r.counters;
   for(UINT y=0;y<Grid;++y)for(UINT x=0;x<Grid;++x){
@@ -223,7 +226,8 @@ public:
    *state={r,v.Transition.StateAfter,whole};
   }
  }
- bool Record(const ffxDispatchDescHeader* h,UINT64 now)noexcept{
+ bool Record(const ffxDispatchDescHeader* h,UINT64 now,const std::array<char,33>& run)noexcept{
+  if(run[32]!=0)return false;for(unsigned i=0;i<32;++i)if(!((run[i]>='0'&&run[i]<='9')||(run[i]>='a'&&run[i]<='f')))return false;
   if(internal||!h||h->type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||h->pNext)return false;
   const auto& d=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
   auto l=static_cast<ID3D12GraphicsCommandList*>(d.commandList);
@@ -242,7 +246,7 @@ public:
   auto* e=find(id.Get());if(!covered(l)||disabled_||slot_.phase!=Phase::Empty||reports_>=32||
      (last_&&(now<last_||now-last_<Interval))||!e||!e->open||e->thread!=GetCurrentThreadId()||
      !known(*e,z)||!known(*e,m))return false;
-  Slot s{};s.listId=id;s.list=l;s.depth=z;s.motion=m;s.generation=e->gen;
+  Slot s{};s.run=run;s.listId=id;s.list=l;s.depth=z;s.motion=m;s.generation=e->gen;
   if(FAILED(l->GetDevice(IID_PPV_ARGS(&s.device)))||!sameDevice(s.device.Get(),z)||!sameDevice(s.device.Get(),m)||
      FAILED(s.device->GetDeviceRemovedReason()))return false;
   s.dw=d.depth.description.width;s.dh=d.depth.description.height;s.mw=d.motionVectors.description.width;s.mh=d.motionVectors.description.height;
@@ -307,8 +311,8 @@ inline Journal& state(){static auto* j=new Journal;return *j;}
 template<class Log>void Report(const Result& r,Log log)noexcept{
  char line[1200]{};
  static _locale_t loc=_create_locale(LC_NUMERIC,"C");if(!loc)return;
- int n=_snprintf_l(line,sizeof(line),"stage=live_depth_motion generation=%llu render=%ux%u depth=%ux%u motion=%ux%u grid=16x16 scale=%.9g,%.9g copy_bytes=%llu readback_bytes=%llu counters=",loc,
-  static_cast<unsigned long long>(r.generation),r.rw,r.rh,r.dw,r.dh,r.mw,r.mh,double(r.sx),double(r.sy),
+ int n=_snprintf_l(line,sizeof(line),"stage=live_depth_motion run=%s generation=%llu render=%ux%u depth=%ux%u motion=%ux%u grid=16x16 scale=%.9g,%.9g copy_bytes=%llu readback_bytes=%llu counters=",loc,
+  r.run.data(),static_cast<unsigned long long>(r.generation),r.rw,r.rh,r.dw,r.dh,r.mw,r.mh,double(r.sx),double(r.sy),
   static_cast<unsigned long long>(r.copiedBytes),static_cast<unsigned long long>(r.readbackBytes));
  if(n<=0||n>=int(sizeof(line)))return;
  for(size_t i=0;i<r.counters.size();++i){
