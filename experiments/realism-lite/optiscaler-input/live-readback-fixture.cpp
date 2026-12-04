@@ -194,8 +194,27 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  for(UINT y=0;y<OH;++y)std::memcpy(result.data()+size_t(y)*rowBytes,static_cast<unsigned char*>(p)+fp.Offset+size_t(y)*fp.Footprint.RowPitch,size_t(rowBytes));
  rb->Unmap(0,&empty);return result;
 }
+static void testLease(){
+ SetEnvironmentVariableA("SteamAppId","292030");
+ SetEnvironmentVariableA("DECKBILD_REALISM_INSPECT","1");
+ SetEnvironmentVariableA("DECKBILD_REALISM_SUBMIT_OBSERVE","1");
+ wchar_t path[32768]{};auto n=GetModuleFileNameW(nullptr,path,32768);require(n&&n<32768);
+ auto marker=std::filesystem::path(path).parent_path()/L"DeckBildLiveMeasurement.lease";
+ require(!std::filesystem::exists(marker));
+ struct Cleanup {std::filesystem::path p;~Cleanup(){std::error_code e;std::filesystem::remove(p,e);}} cleanup{marker};
+ std::array<char,33> run{};require(!DeckBildLiveReadback::freshPermit(run));
+ FILETIME ft{};GetSystemTimeAsFileTime(&ft);ULARGE_INTEGER t{};t.LowPart=ft.dwLowDateTime;t.HighPart=ft.dwHighDateTime;
+ auto now=(t.QuadPart-116444736000000000ull)/10000000ull;
+ auto write=[&](UINT64 expiry){char raw[80]{};auto len=snprintf(raw,sizeof(raw),"DBLIVE1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa %011llu\n",static_cast<unsigned long long>(expiry));require(len==53);std::ofstream f(marker,std::ios::binary|std::ios::trunc);f.write(raw,len);require(bool(f));};
+ write(now-1);require(!DeckBildLiveReadback::freshPermit(run));
+ write(now+100);require(!DeckBildLiveReadback::freshPermit(run));
+ write(now+12);require(DeckBildLiveReadback::freshPermit(run)&&std::string(run.data())==std::string(32,'a'));
+ std::filesystem::remove(marker);require(!DeckBildLiveReadback::freshPermit(run));
+ std::puts("PASS actual Windows short-lived measurement lease, expiry, exact run and removal");
+}
 int wmain(int argc,wchar_t**argv){
  try{
+  testLease();
   std::cout<<"provider_stage=launch"<<std::endl;
   require(argc==3||argc==4);
   auto dll=std::filesystem::absolute(argv[2]);require(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0);
