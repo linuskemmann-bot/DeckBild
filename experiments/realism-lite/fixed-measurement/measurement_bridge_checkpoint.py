@@ -144,6 +144,26 @@ class SessionBridge:
         old=current.get("live_readback_receipt")
         if old is None or (len(live["rows"])>=len(old["rows"]) and live["rows"][:len(old["rows"])]==old["rows"]):
             current["live_readback_receipt"]=live
+    def refresh_live_lease(self,current):
+        # Only the existing same-UID active Lab controller can renew. A crash
+        # or lost connection leaves at most a twelve-second permit.
+        if current.get("passive") or current.get("phase")!="armed":return
+        from live_measurement_lease import renew
+        try:
+            p,target=self.profile(current)
+            # Persist the exact local target before writing the capability.
+            if current.get("lease_target")!=str(target):
+                check("lease_target" not in current,"profile_changed")
+                current["lease_target"]=str(target);save_json(self.record,current)
+            renew(target,current["run"])
+        except (ValueError,OSError,TypeError):
+            # Performance and metadata remain available. No unsafe fallback.
+            return
+    def revoke_live_lease(self,current):
+        if "lease_target" not in current:return
+        from live_measurement_lease import revoke
+        try:revoke(current["lease_target"],current["run"])
+        except (ValueError,OSError,TypeError):pass # no renewal; TTL is final fail-safe
     def checkpoint_observation(self,current):
         # Called only by the existing fixed measurement probe. A validated
         # prefix is saved locally, never a raw log or arbitrary file.
@@ -214,6 +234,7 @@ class SessionBridge:
                 record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
                         "live_attach":True,"passive":True,"selection":requested,"observer_reason":reason}
             save_json(self.record,record)
+            self.refresh_live_lease(record)
             return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason"),"route_evidence_protocol":1,"direct_input_protocol":1,"live_readback_protocol":1}
         if op=="prepare":
             before=r["before"]
@@ -304,18 +325,21 @@ class SessionBridge:
             if current["phase"]=="confirmed":
                 current.update(phase="armed",started_ns=time.time_ns(),seen_running=False)
                 save_json(self.record,current)
+            self.refresh_live_lease(current)
             return {"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason"),"route_evidence_protocol":1,"direct_input_protocol":1,"live_readback_protocol":1}
         if op=="probe":
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
             running=bool(self.runtime.processes(APP))
             if running and not current.get("seen_running"):
                 current["seen_running"]=True;save_json(self.record,current)
+            if current.get('phase')=='armed':self.refresh_live_lease(current)
             if running and current.get("seen_running"):self.checkpoint_observation(current)
             result={"running":running,"seen_running":current.get("seen_running",False)}
             if "observation_checkpoint_status" in current:
                 result["observation_checkpoint_status"]=current["observation_checkpoint_status"]
             return result
         if op=="live_readback_snapshot":
+            self.revoke_live_lease(current)
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
             from live_readback_schema import empty,canonical
             if not current.get("passive") and current.get("seen_running"):
@@ -404,6 +428,7 @@ class SessionBridge:
                 return {"report":report,"observation_source":source,"observation_cache":"write_failed"}
             return {"report":report,"observation_source":source,"observation_cache":"saved"}
         if op=="release":
+            self.revoke_live_lease(current)
             # Live attach and a borrowed observer never own the productive profile.
             if current.get("live_attach") or current.get("borrowed"):
                 self.record.unlink(missing_ok=True)

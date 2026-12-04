@@ -11,5 +11,5 @@ root="DeckBild/"
 here=Path(__file__).resolve().parent
 changes={root+"py_modules/measurement_bridge.py":(here/"measurement_bridge_checkpoint.py").read_bytes()}
 pack(base,out/"DeckBild-live-readback-transport-test.zip","DeckBild",changes,
-     {root+"py_modules/"+n:(here/n).read_bytes() for n in ("live_readback_schema.py","live_readback_parser.py")})
+     {root+"py_modules/"+n:(here/n).read_bytes() for n in ("live_readback_schema.py","live_readback_parser.py","live_measurement_lease.py")})
 (out/"SHA256SUMS").write_text(sha((out/"DeckBild-live-readback-transport-test.zip").read_bytes())+"  DeckBild-live-readback-transport-test.zip\n")

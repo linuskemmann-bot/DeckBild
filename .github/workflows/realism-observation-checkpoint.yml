@@ -34,6 +34,10 @@ jobs:
         run: |
           set -o pipefail
           PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_live_readback.py 2>&1 | tee -a out/checkpoint-tests.log
+      - name: Lease ownership and expiry tests
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_live_measurement_lease.py 2>&1 | tee -a out/checkpoint-tests.log
       - name: Existing packaged regressions
         run: |
           set -o pipefail
