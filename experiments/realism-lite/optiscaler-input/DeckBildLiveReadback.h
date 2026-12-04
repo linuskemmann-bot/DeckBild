@@ -153,7 +153,8 @@ class Journal {
  static bool validFloat(float x,float limit)noexcept{return std::isfinite(x)&&std::abs(x)<=limit;}
  static void reduce(const Slot& s,const unsigned char* raw,Result& r)noexcept{
   r.run=s.run;r.generation=s.generation;r.dw=s.dw;r.dh=s.dh;r.mw=s.mw;r.mh=s.mh;r.rw=s.rw;r.rh=s.rh;r.sx=s.sx;r.sy=s.sy;
-  r.copiedBytes=UINT64(Grid)*(s.dw+s.mw)*4;r.readbackBytes=s.bytes;
+  // The recorded CopyTextureRegion boxes use the active render width, not the allocated extents.
+  r.copiedBytes=UINT64(Grid)*2*s.rw*4;r.readbackBytes=s.bytes;
   auto& c=r.counters;
   for(UINT y=0;y<Grid;++y)for(UINT x=0;x<Grid;++x){
    const UINT zx=((2*x+1)*s.rw)/(2*Grid),mx=((2*x+1)*s.rw)/(2*Grid);

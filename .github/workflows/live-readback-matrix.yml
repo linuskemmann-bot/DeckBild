@@ -2,7 +2,7 @@ name: Real FSR sparse GPU readback resolution and padded-region matrix
 on:
   push:
     branches: [experimental/live-depth-motion-readback-2026-12-04]
-    paths: ['.github/workflows/live-readback-matrix.yml','experiments/realism-lite/optiscaler-input/live-readback-matrix.cpp']
+    paths: ['.github/workflows/live-readback-matrix.yml','experiments/realism-lite/optiscaler-input/live-readback-matrix.cpp','experiments/realism-lite/optiscaler-input/DeckBildLiveReadback.h']
 permissions:
   contents: read
 jobs:
