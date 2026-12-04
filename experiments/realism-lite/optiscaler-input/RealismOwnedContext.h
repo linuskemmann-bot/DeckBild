@@ -53,12 +53,16 @@ public:
                        ID3D12GraphicsCommandList* list,const OwnerDispatchFrame& frame,
                        const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& dependencies,
                        bool finalBoundaryVerified,bool providerCannotThrow,Provider&& provider) {
+        auto bypass=[&]() {
+            if(frame.stateLedger)frame.stateLedger->Invalidate();
+            return provider(context,&original.header);
+        };
         if(!bound_||revoked_||Faulted()||context!=context_||epoch!=epoch_||
            recorder_.Busy()||pending_||!list||!Device(device_.Get(),list)||
            !finalBoundaryVerified||!providerCannotThrow)
-            return provider(context,&original.header);
+            return bypass();
         if(!frame.stateLedger||!frame.stateLedger->Matches(original,list,frame.generation))
-            return provider(context,&original.header);
+            return bypass();
         // Exact context epoch is already bound. Distinguish variants and
         // geometry; do not extrapolate timings to a different resolution.
         const BudgetKey key{original.renderSize.width,original.renderSize.height,
@@ -66,8 +70,8 @@ public:
             UINT(frame.typedHalf)|(UINT(frame.typedHalfMotion)<<1)|(UINT(frame.poolPrivate)<<2)|
             (UINT(frame.corrected)<<3)|(UINT(frame.privateRecovery)<<4)|(UINT(frame.extendedRender)<<5)};
         lastBudget_=DecideBudget(frame.budget,key,frame.nativeFrame,sample_,probeUsed_);
-        if(!Permitted(lastBudget_))return provider(context,&original.header);
-        if(!frame.stateLedger->Consume(original,list,frame.generation))return provider(context,&original.header);
+        if(!Permitted(lastBudget_))return bypass();
+        if(!frame.stateLedger->Consume(original,list,frame.generation))return bypass();
         auto prepared=frame;
         if(frame.budget.enabled)prepared.measureCost=true;
         OwnerCall call{recorder_,session_,prepared,restore,dependencies,finalBoundaryVerified,providerCannotThrow};

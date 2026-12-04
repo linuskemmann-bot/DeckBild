@@ -39,7 +39,7 @@ jobs:
       - name: Validate fixture generator syntax before expensive GPU setup
         shell: pwsh
         run: |
-          python -m py_compile experiments/realism-lite/d3d12/instrument-alpha-dispatch.py experiments/realism-lite/d3d12/instrument-combined-half.py experiments/realism-lite/d3d12/instrument-owned-context.py experiments/realism-lite/d3d12/instrument-quarantine.py experiments/realism-lite/d3d12/combined-half-verify.py
+          python -m py_compile experiments/realism-lite/d3d12/instrument-alpha-dispatch.py experiments/realism-lite/d3d12/instrument-combined-half.py experiments/realism-lite/d3d12/instrument-owned-context.py experiments/realism-lite/d3d12/instrument-quarantine.py experiments/realism-lite/d3d12/instrument-state-ledger.py experiments/realism-lite/d3d12/combined-half-verify.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Restore exact hardware-qualified 0.4.28 and baseline frames
         shell: pwsh

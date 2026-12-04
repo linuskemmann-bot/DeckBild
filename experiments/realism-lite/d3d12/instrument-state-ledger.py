@@ -20,11 +20,11 @@ rep('l->ResourceBarrier(1,&b);\n }\n Res tex','''l->ResourceBarrier(1,&b);
   if(states.Open())req(states.AfterBarriers(l.Get(),stateGeneration,1,&b),"actual barrier ledger");
  }
  Res tex''')
-rep(' auto color=t.tex(W,H,',''' if(sameList){
+rep(' stage("upload_color");auto color=t.tex(W,H,',''' if(sameList){
     t.stateGeneration=frame+1;
     req(t.states.Begin(t.d.Get(),t.l.Get(),t.stateGeneration,true),"owner state generation");
  }
- auto color=t.tex(W,H,''')
+ stage("upload_color");auto color=t.tex(W,H,''')
 rep('        else t.transition(recycled,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);',
 '''        else {
           // Fixture owns the allocation; its immediately preceding actual
@@ -32,7 +32,7 @@ rep('        else t.transition(recycled,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RE
           req(frame&&t.fence->GetCompletedValue()>=frame&&t.states.Register(recycled.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,true),"retired recycled texture import");
           t.transition(recycled,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
         }''')
-rep('    alpha.measureCost=true;','''    alpha.measureCost=true;alpha.stateLedger=&t.states;
+rep('    alpha.measureCost=true;','''    alpha.measureCost=true;
     req(t.states.Matches(current,t.l.Get(),generation),"actual resource state proof missing");
     // All negative calls use a stub provider; no invalid GPU submission.
     unsigned stateFallbacks=0;
@@ -50,7 +50,30 @@ rep('    alpha.measureCost=true;','''    alpha.measureCost=true;alpha.stateLedge
     req(other.Register(static_cast<ID3D12Resource*>(current.color.resource),D3D12_RESOURCE_STATE_COPY_DEST,true),"negative state register");
     auto forged=current;forged.color.state=FFX_API_RESOURCE_STATE_COMPUTE_READ;
     req(!other.Matches(forged,t.l.Get(),generation+2),"descriptor alone proved state");
-    req(stateFallbacks==2&&!alphaOwner.Pending(),"denied state changed recorder");''')
+    req(stateFallbacks==2&&!alphaOwner.Pending(),"denied state changed recorder");
+    // All four resources have just been proved by the real fixture ledger.
+    // Use a separate owner snapshot for stub-only budget denial. The actual
+    // provider must consume the real ledger, not the synthetic control.
+    StateLedger budgetLedger;
+    req(budgetLedger.Begin(t.d.Get(),t.l.Get(),generation,true),"budget ledger setup");
+    for(const auto* input:{&current.color,&current.depth,&current.motionVectors})
+       req(budgetLedger.Register(static_cast<ID3D12Resource*>(input->resource),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,true),"budget input import");
+    req(budgetLedger.Register(static_cast<ID3D12Resource*>(current.output.resource),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true),"budget output import");
+    req(budgetLedger.Matches(current,t.l.Get(),generation),"budget ledger incomplete");
+    // Test malformed/split barriers only as synthetic metadata, not on GPU.
+    D3D12_RESOURCE_BARRIER split{};
+    split.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;split.Flags=D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;
+    split.Transition.pResource=static_cast<ID3D12Resource*>(current.color.resource);
+    split.Transition.StateBefore=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    split.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+    split.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    StateLedger ambiguous;
+    req(ambiguous.Begin(t.d.Get(),t.l.Get(),generation,true)&&ambiguous.Register(split.Transition.pResource,split.Transition.StateBefore,true),"split control setup");
+    req(!ambiguous.AfterBarriers(t.l.Get(),generation,1,&split)&&!ambiguous.Open(),"split state admitted");''')
+rep('auto budgetDenied=alpha;budgetDenied.budget={true,true,10.0,1.0,1};','auto budgetDenied=alpha;budgetDenied.budget={true,true,10.0,1.0,1};budgetDenied.stateLedger=&budgetLedger;')
+rep('    const auto rc=alphaOwner.Dispatch(&ctx,1,current,t.l.Get(),alpha,restored,hostDeps,true,true,','''    req(!budgetLedger.Open(),"bypass reused opaque provider state");
+    alpha.stateLedger=&t.states;
+    const auto rc=alphaOwner.Dispatch(&ctx,1,current,t.l.Get(),alpha,restored,hostDeps,true,true,''')
 rep('    std::cout<<"direct_fsr_dispatch_rc="<<rc','''    req(!t.states.Open()&&!t.states.Matches(current,t.l.Get(),generation),"state receipt reused after provider");
     std::cout<<"alpha_state_frame="<<frame<<" actual_barriers=1 missing_denied=1 stale_denied=1 consumed=1\\n";
     std::cout<<"direct_fsr_dispatch_rc="<<rc''')

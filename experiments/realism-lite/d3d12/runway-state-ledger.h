@@ -60,9 +60,10 @@ public:
           continue;
        }
        if(b.Type!=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION){Invalidate();return false;}
+       if(!b.Transition.pResource||b.Flags!=D3D12_RESOURCE_BARRIER_FLAG_NONE){Invalidate();return false;}
        auto* e=Find(b.Transition.pResource);
        if(!e)continue;
-       if(b.Flags!=D3D12_RESOURCE_BARRIER_FLAG_NONE||
+       if(
           (b.Transition.Subresource!=0&&b.Transition.Subresource!=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES)||
           e->state!=b.Transition.StateBefore){Invalidate();return false;}
        e->state=b.Transition.StateAfter;
