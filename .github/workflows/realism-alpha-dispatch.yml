@@ -115,6 +115,10 @@ jobs:
           if errorlevel 1 exit /b 1
           build\projection-test.exe
           if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\d3d12\motion-contract-test.cpp /Fe:build\motion-contract-test.exe
+          if errorlevel 1 exit /b 1
+          build\motion-contract-test.exe
+          if errorlevel 1 exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\d3d12\model-budget-test.cpp /Fe:build\model-budget-test.exe
           if errorlevel 1 exit /b 1
           build\model-budget-test.exe
@@ -163,6 +167,11 @@ jobs:
         shell: pwsh
         run: |
           python -c "from pathlib import Path; rows=[f'alpha_state_frame={i} actual_barriers=1 missing_denied=1 stale_denied=1 consumed=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 exact owner state ledgers from actual creations and barriers')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exact SDK raw-history motion route in owner fixture
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; rows=[f'alpha_sdk_motion_frame={i} raw_history=1 explicit_owner=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 SDK raw-history owner calls with actual FSR, zero-jitter fixture')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Explicit context epoch and revocation evidence
         shell: pwsh

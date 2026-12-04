@@ -45,7 +45,15 @@ s=s[:start]+'''    // Negative format/semantic controls must not reserve or modi
     current.viewSpaceToMetersFactor=0.f;
     OwnerDispatchFrame alpha{};
     alpha.generation=generation;alpha.nativeFrame=native;alpha.flags=flags;
-    alpha.scaleX=-2;alpha.scaleY=2;alpha.jitterX=.25f;alpha.jitterY=-.5f;
+    alpha.scaleX=current.motionVectorScale.x;alpha.scaleY=current.motionVectorScale.y;
+    alpha.jitterX=0;alpha.jitterY=0;alpha.sdkRawMotion=true;
+    // The test owner created the synthetic render-sized motion texture and
+    // raw color history. Both jitter offsets in this fixture are zero.
+    MotionTransform transform{};
+    req(RawHistoryMotion(alpha.scaleX,alpha.scaleY,0,0,0,0,false,false,transform)&&
+        transform.scaleX==-2&&transform.scaleY==2&&transform.jitterX==0&&transform.jitterY==0,
+        "SDK raw history motion fixture");
+    std::cout<<"alpha_sdk_motion_frame="<<frame<<" raw_history=1 explicit_owner=1\\n";
     alpha.evidence=own;alpha.enabled=true;alpha.exactComputeRead=true;
     alpha.corrected=directOn;alpha.privateRecovery=privateRecovery;
     alpha.extendedRender=privateRecovery;alpha.poolPrivate=privateRecovery&&poolPrivate;

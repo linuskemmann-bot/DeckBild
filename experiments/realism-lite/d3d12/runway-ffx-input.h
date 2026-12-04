@@ -4,6 +4,7 @@
 #include "runway-d3d12-identity.h"
 #include "runway-render-plan.h"
 #include "runway-projection.h"
+#include "runway-motion.h"
 #include <ffx_upscale.h>
 #include <dx12/ffx_api_dx12.h>
 #include <cmath>
@@ -95,7 +96,7 @@ inline bool SceneScalars(const ffxDispatchDescUpscale& current,UINT flags,
 }
 inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& previous,
  ID3D12GraphicsCommandList* owned,const Evidence& e,UINT flags,UINT previousFlags,bool linear,
- float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false,bool typedHalfMotion=false,bool typedDepthView=false){
+ float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false,bool typedHalfMotion=false,bool typedDepthView=false,bool sdkRawMotion=false){
  if(!device||!owned||!Device(device,owned)||owned->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||
  !e.preUI||!e.native||!e.encoding||!e.projection||!e.motion||!e.states||!e.ownership||(!sameHostList&&!e.dedicatedList)||!e.externalFGOff||
  (!current.reset&&!e.history)||current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||previous.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
@@ -122,7 +123,16 @@ inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,c
  !NormalizePlanes(previous.cameraNear,previous.cameraFar,previous.viewSpaceToMetersFactor,pinf,q.previousNearM,q.previousFarM))return false;
  if(!Frustum(q.nearM,q.farM,(flags&FFX_UPSCALE_ENABLE_DEPTH_INVERTED)!=0,inf,q.a,q.b)||
  !Frustum(q.previousNearM,q.previousFarM,(previousFlags&FFX_UPSCALE_ENABLE_DEPTH_INVERTED)!=0,pinf,q.previousA,q.previousB))return false;
- q.scaleX=signedX;q.scaleY=signedY;q.jitterX=jitterX;q.jitterY=jitterY;q.exposure=current.preExposure;q.previousExposure=previous.preExposure;
+ if(sdkRawMotion){
+    // No ambiguous mixing of the explicit owner transform and SDK route.
+    if(signedX!=current.motionVectorScale.x||signedY!=current.motionVectorScale.y||
+       jitterX!=0||jitterY!=0||!HistorySemantics(previousFlags,flags))return false;
+    MotionTransform m{};
+    if(!RawHistoryMotion(signedX,signedY,current.jitterOffset.x,current.jitterOffset.y,
+       previous.jitterOffset.x,previous.jitterOffset.y,
+       (flags&FFX_UPSCALE_ENABLE_MOTION_VECTORS_JITTER_CANCELLATION)!=0,current.reset!=0,m))return false;
+    q.scaleX=m.scaleX;q.scaleY=m.scaleY;q.jitterX=m.jitterX;q.jitterY=m.jitterY;
+ }else{q.scaleX=signedX;q.scaleY=signedY;q.jitterX=jitterX;q.jitterY=jitterY;}q.exposure=current.preExposure;q.previousExposure=previous.preExposure;
  out=q;return true;
 }
 }

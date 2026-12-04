@@ -204,7 +204,7 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false,bool typedDepthView=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false,bool typedDepthView=false,bool sdkRawMotion=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
@@ -228,6 +228,8 @@ private:
              (!extendedRender&&(w>1280||h>800||w%2||h%2))||
              current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||current.header.pNext||
              !SceneScalars(current,flags,scaleX,scaleY,jitterX,jitterY)||
+             (sdkRawMotion&&(scaleX!=current.motionVectorScale.x||scaleY!=current.motionVectorScale.y||
+                jitterX!=0||jitterY!=0||!ValidJitter(current.jitterOffset.x,current.jitterOffset.y)))||
              !ColorTexture(d_.Get(),current.color,w,h,typedHalf)||
              !DepthTexture(d_.Get(),current.depth,w,h,typedDepthView)||
              !Texture(d_.Get(),current.motionVectors,w,h,typedHalfMotion?DXGI_FORMAT_R16G16_FLOAT:DXGI_FORMAT_R32G32_FLOAT)||
@@ -253,7 +255,7 @@ private:
        if(!proof.history)return false;
        const auto& history=*prior;
        Parameters params{};
-       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion,typedDepthView))return false;
+       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion,typedDepthView,sdkRawMotion))return false;
        const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
        RenderPlan plan{};
        if(!PlanRender(W,H,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||(!extendedRender&&(W%2||H%2)))return false;
@@ -355,10 +357,10 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false,bool typedDepthView=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool measureCost=false,bool typedDepthView=false,bool sdkRawMotion=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,measureCost,typedDepthView);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,measureCost,typedDepthView,sdkRawMotion);
  }
  void QuarantineLate() noexcept {if(route_==Route::LateHistory)late_.Quarantine();}
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
