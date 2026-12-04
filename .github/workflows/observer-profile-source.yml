@@ -19,7 +19,10 @@ jobs:
           import ast,zipfile
           with zipfile.ZipFile('/tmp/base.zip') as z:
               for n in z.namelist():
-                  if not n.endswith('.py') or '/tests/' in n:continue
+                  if not n.endswith('.py'):continue
+                  if n.endswith('/tests/test_transitions.py'):
+                      print('FIXTURE_SOURCE:',n);print(z.read(n).decode('utf-8-sig'));continue
+                  if '/tests/' in n:continue
                   s=z.read(n).decode('utf-8-sig')
                   for x in ast.walk(ast.parse(s)):
                       if isinstance(x,(ast.FunctionDef,ast.AsyncFunctionDef)) and x.name in ('_game','_patched_as','_read','_file','_observation_export','_run','find_game','locate_game','game_path','install_dir'):
