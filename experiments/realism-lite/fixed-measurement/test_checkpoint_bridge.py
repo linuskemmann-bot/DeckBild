@@ -14,6 +14,30 @@ class FixedBridgeTests(Observation):
     def setUp(self):
         super().setUp()
         self.running=False;self.settings=self.home/"DeckBild";self.settings.mkdir()
+        # The inherited transition fixture stubs _game entirely and places
+        # files outside a Steam library. Exercise the ACTUAL packaged locator
+        # with a real disposable Witcher-style directory instead.
+        library_path=self.home/"witcher-steam"
+        install=library_path/"steamapps/common/The Witcher 3"
+        target=install/"bin/x64_dx12"
+        target.parent.mkdir(parents=True)
+        self.target.rename(target);self.target=target
+        (target/"game.exe").rename(target/"witcher3.exe")
+        self.game=SimpleNamespace(install_path=install,library_path=library_path,name="The Witcher 3")
+        # Keep the existing file fixture and exact real patcher. Simulate only
+        # Steam discovery/process inputs, never _game/_locate_game behavior.
+        self.plugin._game.side_effect=type(self.plugin)._game.__get__(self.plugin,type(self.plugin))
+        old_find=main.steam.find_game
+        patches=[
+            patch.object(self.plugin,"_patcher",return_value=self.patcher),
+            patch.object(main.steam,"find_game",side_effect=lambda home,appid:self.game if str(appid)==self.appid else old_find(home,appid)),
+            patch.object(main.steam,"executables",return_value=[target/"witcher3.exe"]),
+            patch.object(main.exe_target,"patch_target",return_value=(target,None)),
+            patch.object(main.runtime,"processes",side_effect=lambda app:[1] if self.running else []),
+            patch.object(self.patcher,"_running_executable",return_value=False),
+        ]
+        for p in patches:
+            p.start();self.addCleanup(p.stop)
         self.bridge=SessionBridge(self.plugin,self.settings,SimpleNamespace(processes=lambda app:[1] if self.running else []))
     def call(self,op,**kw):return self.bridge.invoke(dict(schema=1,run=RUN,op=op,**kw))
     def test_exact_transaction(self):
