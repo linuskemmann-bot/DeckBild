@@ -1,0 +1,15 @@
+name: Offline device receipt readiness gate
+on:
+  push:
+    branches: [experimental/live-depth-motion-readback-2026-12-04]
+    paths: ['.github/workflows/device-readiness-gate.yml','experiments/realism-lite/fixed-measurement/device_readiness_gate.py','experiments/realism-lite/fixed-measurement/test_device_readiness_gate.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 experiments/realism-lite/fixed-measurement/test_device_readiness_gate.py
