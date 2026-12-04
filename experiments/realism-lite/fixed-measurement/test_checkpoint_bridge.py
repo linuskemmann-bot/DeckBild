@@ -57,6 +57,32 @@ class FixedBridgeTests(Observation):
         self.assertEqual(self.plugin._read(self.appid),profile)
         self.assertEqual({f.name:f.read_bytes() for f in self.target.iterdir() if f.is_file()},files)
         self.assertEqual(self.call("prepare",before=None,consent=True)["phase"],"needs_options")
+    def test_exact_production_launch_contract(self):
+        from measurement_bridge import has_submit_gate
+        from live_measurement_lease import NAME,PAT
+        old=self.apply("fsr3","off",self.original)
+        self.assertNotIn("DECKBILD_REALISM_SUBMIT_OBSERVE",old)
+        p=self.call("prepare",before=old,consent=True);launch=p["launch"]
+        self.assertTrue(has_submit_gate(launch))
+        self.assertEqual(launch.count("DECKBILD_REALISM_SUBMIT_OBSERVE=1"),1)
+        self.call("confirm",options=launch)
+        self.call("arm",options=launch)
+        self.assertEqual(PAT.fullmatch((self.target/NAME).read_bytes())[1],RUN.encode())
+        self.assertEqual(self.call("release")["phase"],"restore_pending")
+        self.assertFalse((self.target/NAME).exists())
+        self.assertEqual(self.call("restore_plan",options=launch)["launch"],old)
+        self.call("restore_confirm",options=old)
+        self.assertFalse(self.bridge.active())
+        self.assertEqual(self.plugin._read(self.appid)["launch"],old)
+        self.assertFalse(has_submit_gate(launch.replace("DECKBILD_REALISM_SUBMIT_OBSERVE=1 ","")))
+        self.assertFalse(has_submit_gate(launch.replace("DECKBILD_REALISM_SUBMIT_OBSERVE=1","DECKBILD_REALISM_SUBMIT_OBSERVE=0")))
+        self.assertFalse(has_submit_gate(launch+" DECKBILD_REALISM_SUBMIT_OBSERVE=0"))
+        print("PASS real packaged profile supplies both GPU hook gates, lease and exact restore")
+    def test_foreign_submit_gate_rejected(self):
+        from realism_pin import ID
+        with self.assertRaisesRegex(ValueError,"konfliktfreie"):
+            self.plugin._apply(self.appid,"fsr3","off","DECKBILD_REALISM_SUBMIT_OBSERVE=1 "+self.original,None,ID)
+        self.assertFalse(self.profile.exists())
     def test_exact_transaction(self):
         with self.assertRaises(ValueError):self.call("prepare",before=self.original,consent=False)
         self.assertFalse(self.profile.exists())
@@ -401,5 +427,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_reconcile_manually_reapplied_profile","test_measurement_lease_borrowed_profile","test_live_gpu_values_when_legacy_backend_missing","test_direct_game_inputs_when_backend_missing","test_route_receipt_when_backend_missing","test_real_locator_running_game_observation","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_exact_production_launch_contract","test_foreign_submit_gate_rejected","test_reconcile_manually_reapplied_profile","test_measurement_lease_borrowed_profile","test_live_gpu_values_when_legacy_backend_missing","test_direct_game_inputs_when_backend_missing","test_route_receipt_when_backend_missing","test_real_locator_running_game_observation","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())

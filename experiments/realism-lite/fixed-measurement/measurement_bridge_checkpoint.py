@@ -14,6 +14,13 @@ def check(ok,code):
     if not ok:raise ValueError(code)
 def digest(s):return hashlib.sha256(s.encode()).hexdigest()
 def profile_digest(p):return digest(json.dumps(p,sort_keys=True,allow_nan=False,separators=(",",":")))
+def has_submit_gate(launch):
+    # The producer uses two exact Windows environment gates; ensure the
+    # host contract actually supplies both before granting a live lease.
+    if type(launch) is not str:return False
+    tokens=launch.split()
+    return tokens[:2]==["DECKBILD_REALISM_INSPECT=1","DECKBILD_REALISM_SUBMIT_OBSERVE=1"] and sum(t.startswith("DECKBILD_REALISM_INSPECT=") for t in tokens)==1 and sum(t.startswith("DECKBILD_REALISM_SUBMIT_OBSERVE=") for t in tokens)==1
+
 def selection(p):
     # This is the selected DeckBild profile, not a claim about the game's native backend.
     if p is None:return {"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}
@@ -202,6 +209,7 @@ class SessionBridge:
         from live_measurement_lease import renew
         try:
             p,target=self.profile(current)
+            check(has_submit_gate(p["launch"]),"observer_submit_gate_missing")
             # Persist the exact local target before writing the capability.
             if current.get("lease_target")!=str(target):
                 check("lease_target" not in current,"profile_changed")

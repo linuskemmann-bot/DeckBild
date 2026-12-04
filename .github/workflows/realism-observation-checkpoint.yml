@@ -1,7 +1,7 @@
-name: Qualify safe replacement-profile reconciliation
+name: Qualify exact packaged GPU launch contract
 on:
   push:
-    branches: [experimental/profile-recovery-2026-12-05]
+    branches: [experimental/launch-contract-2026-12-05]
     paths: ['.github/workflows/realism-observation-checkpoint.yml','experiments/realism-lite/fixed-measurement/*checkpoint*.py']
 permissions:
   contents: read
@@ -15,9 +15,9 @@ jobs:
           persist-credentials: false
       - name: Fetch exact current DeckBild
         run: |
-          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.85/DeckBild-0.3.85.zip
-          echo '07c4ffdc7c0b3c72a74e9d3b9874c60bb6bd8e23d19715f677591ccee805e62b  /tmp/base.zip' | sha256sum -c
-          python3 experiments/realism-lite/fixed-measurement/build_profile_recovery.py /tmp/base.zip out
+          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.86/DeckBild-0.3.86.zip
+          echo 'f425365235893d1ead1ab0d46a733f597e4920eb00eabe945a39a490965acbed  /tmp/base.zip' | sha256sum -c
+          python3 experiments/realism-lite/fixed-measurement/build_launch_contract.py /tmp/base.zip out
       - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
         run: |
           set -o pipefail
@@ -45,7 +45,7 @@ jobs:
           (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckBild-0.3.86-profile-recovery-CI
+          name: DeckBild-0.3.87-launch-contract-CI
           path: |
             out/*.zip
             out/SHA256SUMS
