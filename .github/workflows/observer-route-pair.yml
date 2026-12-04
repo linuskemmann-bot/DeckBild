@@ -1,0 +1,47 @@
+name: Exact observer route evidence package integration
+on:
+  push:
+    branches: [experimental/observer-backend-evidence-2026-12-04]
+    paths: ['.github/workflows/observer-route-pair.yml','experiments/realism-lite/fixed-measurement/test_route_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch qualified immutable packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            gh api repos/linuskemmann-bot/DeckBild/actions/runs/47427133956 > host.json
+            test "$(jq -r .head_sha host.json)" = 2aad5c20ae250dbbc2838cea9fbddeded1513374
+            if jq -e '.status=="completed"' host.json; then break; fi
+            sleep 10
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' host.json
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47427133956/artifacts > artifact.json
+          jq -e '[.artifacts[]|select(.name=="DeckBild-0.3.83-route-evidence-CI" and .expired==false and (.digest|startswith("sha256:")))]|length==1' artifact.json
+          id="$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.83-route-evidence-CI")|.id' artifact.json)"
+          digest="$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.83-route-evidence-CI")|.digest|sub("^sha256:";"")' artifact.json)"
+          gh api "repos/linuskemmann-bot/DeckBild/actions/artifacts/$id/zip" > host.zip
+          echo "$digest  host.zip" | sha256sum -c
+          unzip -q host.zip -d host
+          (cd host && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.83.zip -d fixtures
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47427294579 | jq -e '.conclusion=="success" and .head_sha=="ae6b3cce048f8b1ce99eefa3bf6e8f5aa4485486"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15890736069/zip > lab.zip
+          echo '863c9f3788b6b1c602f0b1550357afb65ada58fbe7802aa1f4750d77b5520c3c  lab.zip' | sha256sum -c
+          unzip -q lab.zip -d lab
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q lab/DeckBild-Lab-0.4.49.zip -d fixtures
+      - name: Real socket with failed dispatch and valid diagnostic receipt
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/fixed-measurement/test_route_pair.py fixtures/DeckBild 'fixtures/DeckBild Lab'
