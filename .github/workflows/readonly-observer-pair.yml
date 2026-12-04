@@ -1,0 +1,38 @@
+name: Verify live observation with exact published Lab client
+on:
+  push:
+    branches: [experimental/observer-readonly-2026-12-04]
+    paths: ['.github/workflows/readonly-observer-pair.yml','experiments/realism-lite/fixed-measurement/test_readonly_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact qualified host and published Lab
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47424655832 | jq -e '.conclusion=="success" and .head_sha=="b6c95c3ba7afa634f47d5f6e88cb00d4e047293a"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47424655832/artifacts > artifact.json
+          jq -e '[.artifacts[] | select(.name=="DeckBild-0.3.82-readonly-observer-CI" and .expired==false and (.digest|startswith("sha256:")))] | length==1' artifact.json
+          id="$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.82-readonly-observer-CI")|.id' artifact.json)"
+          digest="$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.82-readonly-observer-CI")|.digest|sub("^sha256:";"")' artifact.json)"
+          gh api "repos/linuskemmann-bot/DeckBild/actions/artifacts/$id/zip" > host.zip
+          echo "$digest  host.zip" | sha256sum -c
+          unzip -q host.zip -d host
+          (cd host && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.82.zip -d fixtures
+          curl -fL --retry 4 -o lab.zip https://github.com/linuskemmann-bot/DeckBild-Lab/releases/download/v0.4.48/DeckBild-Lab-0.4.48.zip
+          echo '381fee036db2ac9baa7251ab3bea94948b7546ead4255c242c1e71af41d4e1a6  lab.zip' | sha256sum -c
+          unzip -q lab.zip -d fixtures
+      - name: Real host and Lab socket with running-game guard
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/fixed-measurement/test_readonly_pair.py fixtures/DeckBild 'fixtures/DeckBild Lab'
