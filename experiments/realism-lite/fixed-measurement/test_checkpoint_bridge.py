@@ -182,7 +182,9 @@ class FixedBridgeTests(Observation):
             with self.assertRaises(ValueError):self.plugin._observer_game("42")
             log=target/"DeckBildFSRObservation.log"
             log.write_text("\n".join((A,B,L,S,D))+"\n")
-            before={f.name:f.read_bytes() for f in target.iterdir() if f.is_file()}
+            from live_measurement_lease import NAME
+            self.assertTrue((target/NAME).exists())
+            before={f.name:f.read_bytes() for f in target.iterdir() if f.is_file() and f.name!=NAME}
             with patch.object(self.plugin,"_apply",side_effect=AssertionError("must not mutate")), \
                  patch.object(self.plugin,"_reset",side_effect=AssertionError("must not mutate")):
                 self.assertTrue(self.call("probe")["running"])
@@ -197,6 +199,7 @@ class FixedBridgeTests(Observation):
                 self.assertEqual(self.call("release")["phase"],"released")
             self.assertTrue(self.running)
             self.assertEqual(self.plugin._read(self.appid),profile_before)
+            self.assertFalse((target/NAME).exists())
             self.assertEqual({f.name:f.read_bytes() for f in target.iterdir() if f.is_file() and f!=log},
                              {k:v for k,v in before.items() if k!=log.name})
             # Fallback executable guard also remains effective if /proc does
