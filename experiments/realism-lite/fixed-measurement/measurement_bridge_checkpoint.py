@@ -44,7 +44,7 @@ def save_json(path,value):
         os.replace(name,path)
     finally:Path(name).unlink(missing_ok=True)
 
-def log_slice(target,started_ns,baseline=None,baseline_only=False,route=None,direct=None):
+def log_slice(target,started_ns,baseline=None,baseline_only=False,route=None,direct=None,live=None):
     """Bounded prefix of a live append-only observer log. Never export raw bytes."""
     from game_observation import MAX_BYTES,reduce
     target=Path(target)
@@ -78,6 +78,9 @@ def log_slice(target,started_ns,baseline=None,baseline_only=False,route=None,dir
             if direct is not None:
                 from direct_input_parser import reduce_direct
                 direct.update(reduce_direct(raw,direct["run_id"]))
+            if live is not None:
+                from live_readback_parser import reduce_live
+                live.update(reduce_live(raw,live['run_id']))
             result=reduce(raw)
             if route is not None:
                 from observer_route_capture import log_census
@@ -135,6 +138,12 @@ class SessionBridge:
         if old is None or (len(direct["rows"])>=len(old["rows"]) and
                 direct["rows"][:len(old["rows"])]==old["rows"]):
             current["direct_input_receipt"]=direct
+    def keep_live(self,current,live):
+        from live_readback_schema import canonical
+        canonical(live,current["run"])
+        old=current.get("live_readback_receipt")
+        if old is None or (len(live["rows"])>=len(old["rows"]) and live["rows"][:len(old["rows"])]==old["rows"]):
+            current["live_readback_receipt"]=live
     def checkpoint_observation(self,current):
         # Called only by the existing fixed measurement probe. A validated
         # prefix is saved locally, never a raw log or arbitrary file.
@@ -152,8 +161,12 @@ class SessionBridge:
             started=max(current["started_ns"],p["observation_started_ns"])
             from direct_input_schema import empty as empty_direct
             direct=empty_direct(current["run"])
-            try:report=log_slice(target,started,current.get("baseline"),route=route,direct=direct)
-            finally:self.keep_direct(current,direct)
+            from live_readback_schema import empty as empty_live
+            live=empty_live(current["run"])
+            try:report=log_slice(target,started,current.get("baseline"),route=route,direct=direct,live=live)
+            finally:
+                self.keep_direct(current,direct)
+                self.keep_live(current,live)
             from observation_sync import encode
             encode(report)
             old=current.get("checkpoint_report")
@@ -201,7 +214,7 @@ class SessionBridge:
                 record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
                         "live_attach":True,"passive":True,"selection":requested,"observer_reason":reason}
             save_json(self.record,record)
-            return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason"),"route_evidence_protocol":1,"direct_input_protocol":1}
+            return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason"),"route_evidence_protocol":1,"direct_input_protocol":1,"live_readback_protocol":1}
         if op=="prepare":
             before=r["before"]
             check(r["consent"] is True and (before is None or type(before) is str and len(before.encode())<=16384 and "\0" not in before),"invalid_consent")
@@ -291,7 +304,7 @@ class SessionBridge:
             if current["phase"]=="confirmed":
                 current.update(phase="armed",started_ns=time.time_ns(),seen_running=False)
                 save_json(self.record,current)
-            return {"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason"),"route_evidence_protocol":1,"direct_input_protocol":1}
+            return {"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason"),"route_evidence_protocol":1,"direct_input_protocol":1,"live_readback_protocol":1}
         if op=="probe":
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
             running=bool(self.runtime.processes(APP))
@@ -302,6 +315,18 @@ class SessionBridge:
             if "observation_checkpoint_status" in current:
                 result["observation_checkpoint_status"]=current["observation_checkpoint_status"]
             return result
+        if op=="live_readback_snapshot":
+            check(current.get("phase") in ("armed","collected"),"invalid_phase")
+            from live_readback_schema import empty,canonical
+            if not current.get("passive") and current.get("seen_running"):
+                live=empty(run)
+                try:
+                    p,target=self.profile(current)
+                    log_slice(target,max(current["started_ns"],p["observation_started_ns"]),current.get("baseline"),live=live)
+                except (ValueError,OSError,TypeError,KeyError,ImportError):
+                    pass
+                self.keep_live(current,live)
+            return {"evidence":canonical(current.get("live_readback_receipt",empty(run)),run)}
         if op=="direct_input_snapshot":
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
             from direct_input_schema import empty,canonical
