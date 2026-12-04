@@ -19,10 +19,10 @@ jobs:
           import ast,zipfile
           with zipfile.ZipFile('/tmp/base.zip') as z:
               for p in z.namelist():
-                  if not p.endswith('.py'):continue
+                  if p not in ('DeckBild/tests/test_transitions.py','DeckBild/py_modules/deckyscaler/infrastructure/exe_target.py','DeckBild/py_modules/deckyscaler/application/patcher.py','DeckBild/py_modules/deckyscaler/infrastructure/steam.py'):continue
                   s=z.read(p).decode('utf-8-sig')
                   for n in ast.walk(ast.parse(s)):
-                      if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in ('_game','_patched_as','_patcher','_read','_file','find_game','locate_game','game_path','resolve_game','_library','_games','find_games','processes','_target','_addons_root'):
+                      if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in ('setUp','apply','_running_executable','patch_target','__init__','executables','installed_games'):
                           print('SOURCE',p,n.name)
                           print(ast.get_source_segment(s,n))
           PY
