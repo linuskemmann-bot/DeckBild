@@ -1,7 +1,7 @@
-name: Qualify real running-game read-only observer on exact DeckBild package
+name: Qualify bounded observer route evidence on exact DeckBild package
 on:
   push:
-    branches: [experimental/observer-readonly-2026-12-04]
+    branches: [experimental/observer-backend-evidence-2026-12-04]
     paths: ['.github/workflows/realism-observation-checkpoint.yml','experiments/realism-lite/fixed-measurement/*checkpoint*.py']
 permissions:
   contents: read
@@ -15,13 +15,17 @@ jobs:
           persist-credentials: false
       - name: Fetch exact current DeckBild
         run: |
-          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.81/DeckBild-0.3.81.zip
-          echo '740c003ce005fd0c1429a12e2eba36a5878f75a33a6ec4e83b570713f89a0910  /tmp/base.zip' | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.82/DeckBild-0.3.82.zip
+          echo 'df169048c12e3b30bea7ad82bf32be65eb3886e7dcba65023d40c7511dc57517  /tmp/base.zip' | sha256sum -c
           python3 experiments/realism-lite/fixed-measurement/build_checkpoint_package.py /tmp/base.zip out
       - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
         run: |
           set -o pipefail
           PYTHONPATH="$PWD/out/fixture/DeckBild:$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_checkpoint_bridge.py out/fixture/DeckBild 2>&1 | tee out/checkpoint-tests.log
+      - name: Bounded route evidence and exact gate tests
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_observer_route.py 2>&1 | tee -a out/checkpoint-tests.log
       - name: Existing packaged regressions
         run: |
           set -o pipefail
@@ -29,7 +33,7 @@ jobs:
           (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
       - uses: actions/upload-artifact@v4
         with:
-          name: DeckBild-0.3.82-readonly-observer-CI
+          name: DeckBild-0.3.83-route-evidence-CI
           path: |
             out/*.zip
             out/SHA256SUMS

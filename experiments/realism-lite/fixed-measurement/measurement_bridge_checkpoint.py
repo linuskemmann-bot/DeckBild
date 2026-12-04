@@ -44,7 +44,7 @@ def save_json(path,value):
         os.replace(name,path)
     finally:Path(name).unlink(missing_ok=True)
 
-def log_slice(target,started_ns,baseline=None,baseline_only=False):
+def log_slice(target,started_ns,baseline=None,baseline_only=False,route=None):
     """Bounded prefix of a live append-only observer log. Never export raw bytes."""
     from game_observation import MAX_BYTES,reduce
     target=Path(target)
@@ -76,6 +76,9 @@ def log_slice(target,started_ns,baseline=None,baseline_only=False):
             if partial:raw=raw.partition(b"\n")[2]
             if not raw.endswith(b"\n"):raw=raw.rpartition(b"\n")[0]+b"\n"
             result=reduce(raw)
+            if route is not None:
+                from observer_route_capture import log_census
+                log_census(route,raw,result)
             check(bool(result["samples"]["actual_fsr_before_dispatch"]),"observation_backend_missing")
             return result
     finally:os.close(dfd)
@@ -132,8 +135,12 @@ class SessionBridge:
         current["observation_poll_ns"]=now
         try:
             p,target=self.profile(current)
+            from observer_route_schema import empty
+            from observer_route_capture import process_poll
+            route=process_poll(current.get("route_evidence",empty(current["run"])),self.runtime,APP,p,target)
+            current["route_evidence"]=route
             started=max(current["started_ns"],p["observation_started_ns"])
-            report=log_slice(target,started,current.get("baseline"))
+            report=log_slice(target,started,current.get("baseline"),route=route)
             from observation_sync import encode
             encode(report)
             old=current.get("checkpoint_report")
@@ -181,7 +188,7 @@ class SessionBridge:
                 record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
                         "live_attach":True,"passive":True,"selection":requested,"observer_reason":reason}
             save_json(self.record,record)
-            return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason")}
+            return {"phase":"armed","selection":requested,"passive":bool(record.get("passive")),"observer_reason":record.get("observer_reason"),"route_evidence_protocol":1}
         if op=="prepare":
             before=r["before"]
             check(r["consent"] is True and (before is None or type(before) is str and len(before.encode())<=16384 and "\0" not in before),"invalid_consent")
@@ -271,7 +278,7 @@ class SessionBridge:
             if current["phase"]=="confirmed":
                 current.update(phase="armed",started_ns=time.time_ns(),seen_running=False)
                 save_json(self.record,current)
-            return {"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason")}
+            return {"phase":"armed","passive":bool(current.get("passive")),"observer_reason":current.get("observer_reason"),"route_evidence_protocol":1}
         if op=="probe":
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
             running=bool(self.runtime.processes(APP))
@@ -282,6 +289,17 @@ class SessionBridge:
             if "observation_checkpoint_status" in current:
                 result["observation_checkpoint_status"]=current["observation_checkpoint_status"]
             return result
+        if op=="route_snapshot":
+            check(current.get("phase") in ("armed","collected"),"invalid_phase")
+            from observer_route_schema import empty,canonical
+            route=canonical(current.get("route_evidence",empty(run)),run)
+            if not current.get("passive") and current.get("seen_running"):
+                try:
+                    p,target=self.profile(current)
+                    log_slice(target,max(current["started_ns"],p["observation_started_ns"]),current.get("baseline"),route=route)
+                except (ValueError,OSError,TypeError,KeyError,ImportError):
+                    pass
+            return {"evidence":canonical(route,run)}
         if op in ("collect","snapshot"):
             if current.get("phase")=="collected":return {"report":current["report"],"observation_source":current.get("observation_final_source","final_log"),"observation_cache":"saved"}
             check(current.get("phase")=="armed" and current.get("seen_running") is True,"game_not_observed")
