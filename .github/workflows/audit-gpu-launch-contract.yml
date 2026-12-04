@@ -1,0 +1,30 @@
+name: Audit exact published GPU launch contract
+on:
+  push:
+    branches: [experimental/launch-contract-2026-12-05]
+    paths: ['.github/workflows/audit-gpu-launch-contract.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect immutable published package
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.86/DeckBild-0.3.86.zip
+          echo 'f425365235893d1ead1ab0d46a733f597e4920eb00eabe945a39a490965acbed  /tmp/base.zip' | sha256sum -c
+          python3 - <<'PY'
+          import zipfile,ast
+          with zipfile.ZipFile('/tmp/base.zip') as z:
+              for n in z.namelist():
+                  if not n.endswith('.py'):continue
+                  s=z.read(n).decode('utf-8-sig')
+                  for i,l in enumerate(s.splitlines(),1):
+                      if 'DECKBILD_REALISM_SUBMIT_OBSERVE' in l or 'DECKBILD_REALISM_INSPECT' in l:print(n,i,l)
+              s=z.read('DeckBild/main.py').decode()
+              tree=ast.parse(s)
+              for v in ast.walk(tree):
+                  if isinstance(v,ast.FunctionDef) and v.name in ('_apply','_finish','_reset'):print('FUNCTION',v.name,ast.get_source_segment(s,v))
+          PY
