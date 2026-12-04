@@ -85,6 +85,12 @@ s=edit(s,'    RealismListLifecycle::Reset(list, hr,','    if(DeckBildLiveReadbac
 s=edit(s,'            InstallRealismReset(commandList);','            InstallRealismReset(commandList);\n            InstallDBReadback(commandList);')
 s=edit(s,'    RealismListLifecycle::Close(commandList, result);','    RealismListLifecycle::Close(commandList, result);\n    if(DeckBildLiveReadback::enabled())DeckBildLiveReadback::state().Close(commandList,result);')
 s=edit(s,'    RemoveRealismReset();','    RemoveDBReadback();\n    RemoveRealismReset();',2)
+s=edit(s,'    HookToCommandList(InDevice);','''    // The FSR measurement has FG disabled; the queue hook must not depend
+    // on FG HUD-fix activation. Reuse the same upstream detour/teardown.
+    std::array<char,33> dbRun{};
+    if(DeckBildLiveReadback::freshPermit(dbRun))
+        DeckBildLiveReadback::state().QueueReady(ResTrack_Dx12::HookMeasurementQueue(InDevice));
+    HookToCommandList(InDevice);''')
 hooks.write_text(s,encoding="utf-8")
 track=root/"resource_tracking/ResTrack_dx12.cpp";s=track.read_text(encoding="utf-8-sig")
 s=edit(s,'#include "../inputs/RealismListLifecycle.h"','#include "../inputs/RealismListLifecycle.h"\n#include "../inputs/DeckBildLiveReadback.h"')
@@ -93,7 +99,18 @@ s=edit(s,'o_ExecuteCommandLists(This, NumCommandLists, ppCommandLists);','''cons
             if(dbTicket)DeckBildLiveReadback::state().AfterExecute(This,dbTicket);''',2)
 s=edit(s,'    RealismListLifecycle::Close(This, result);','    RealismListLifecycle::Close(This, result);\n    if(DeckBildLiveReadback::enabled())DeckBildLiveReadback::state().Close(This,result);')
 s=edit(s,'    RealismListLifecycle::Invalidate();','    RealismListLifecycle::Invalidate();\n    if(DeckBildLiveReadback::enabled())DeckBildLiveReadback::state().Invalidate();')
+s=edit(s,'void ResTrack_Dx12::HookDevice(ID3D12Device* device)','''bool ResTrack_Dx12::HookMeasurementQueue(ID3D12Device* device)
+{
+    if(!device)return false;
+    HookToQueue(device);
+    return o_ExecuteCommandLists!=nullptr;
+}
+
+void ResTrack_Dx12::HookDevice(ID3D12Device* device)''')
 track.write_text(s,encoding="utf-8")
+header=root/"resource_tracking/ResTrack_dx12.h";s=header.read_text(encoding="utf-8-sig")
+s=edit(s,'    static void HookDevice(ID3D12Device* device);','    static bool HookMeasurementQueue(ID3D12Device* device);\\n    static void HookDevice(ID3D12Device* device);'.replace('\\n','\n'))
+header.write_text(s,encoding="utf-8")
 proxy=root/"proxies/FfxApi_Proxy.h";s=proxy.read_text(encoding="utf-8-sig")
 s=edit(s,'#include "../inputs/DeckBildGameInput.h"','#include "../inputs/DeckBildGameInput.h"\n#include "../inputs/DeckBildLiveReadback.h"')
 a='        DeckBildGameInput::Observe(desc,DeckBildGameInput::Route::FfxProvider,[](const char* msg){LOG_INFO("DeckBild Realism game input: {}",msg);});'

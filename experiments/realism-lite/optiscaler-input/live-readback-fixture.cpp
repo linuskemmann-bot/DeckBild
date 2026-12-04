@@ -152,6 +152,8 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
   require(!journal.Record(&d.header,5000,run));
   observed(depth.gpu.Get());require(!journal.Record(&d.header,5000,run));
   observed(motion.gpu.Get());
+  require(!journal.Record(&d.header,5000,run)); // no verified submission path
+  journal.QueueReady(true);
   auto wrong=d;wrong.depth.state=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS;require(!journal.Record(&wrong.header,5000,run));
   wrong=d;wrong.motionVectors.resource=depth.gpu.Get();require(!journal.Record(&wrong.header,5000,run));
   wrong=d;wrong.reset=true;require(!journal.Record(&wrong.header,5000,run));

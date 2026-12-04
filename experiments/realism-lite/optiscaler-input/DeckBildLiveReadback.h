@@ -100,7 +100,7 @@ class Journal {
   UINT64 zStride=0,mStride=0,mOffset=0,bytes=0;float sx=0,sy=0;
  };
  std::mutex lock_;std::array<Entry,16> entries_{};Slot slot_{};
- uint64_t serial_=0,last_=0;UINT reports_=0;UINT next_=0;bool disabled_=false,hooksReady_=false;
+ uint64_t serial_=0,last_=0;UINT reports_=0;UINT next_=0;bool disabled_=false,hooksReady_=false,queueReady_=false;
  const void* const* listVtable_=nullptr;
 #if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
  const void* const* v4_=nullptr;const void* const* v7_=nullptr;
@@ -188,6 +188,10 @@ public:
   }
 #endif
  }
+ void QueueReady(bool ready)noexcept{
+  std::scoped_lock lock(lock_);queueReady_=ready;
+  if(!ready&&slot_.phase!=Phase::Empty)quarantine();
+ }
  Journal(const Journal&)=delete;Journal& operator=(const Journal&)=delete;
  // The actual Reset hook must run on the same thread that records this generation.
  void Reset(ID3D12GraphicsCommandList* l,HRESULT hr)noexcept{
@@ -244,7 +248,7 @@ public:
      d.renderSize.width>d.depth.description.width||d.renderSize.width>d.motionVectors.description.width||
      d.renderSize.height>d.depth.description.height||d.renderSize.height>d.motionVectors.description.height)return false;
   auto id=identity(l);if(!id)return false;std::scoped_lock lock(lock_);
-  auto* e=find(id.Get());if(!covered(l)||disabled_||slot_.phase!=Phase::Empty||reports_>=32||
+  auto* e=find(id.Get());if(!queueReady_||!covered(l)||disabled_||slot_.phase!=Phase::Empty||reports_>=32||
      (last_&&(now<last_||now-last_<Interval))||!e||!e->open||e->thread!=GetCurrentThreadId()||
      !known(*e,z)||!known(*e,m))return false;
   Slot s{};s.run=run;s.listId=id;s.list=l;s.depth=z;s.motion=m;s.generation=e->gen;
@@ -301,7 +305,7 @@ public:
   Result out{};reduce(slot_,static_cast<unsigned char*>(p),out);slot_.readback->Unmap(0,&empty);
   slot_=Slot{};++reports_;r=out;return true;
  }
- void Invalidate()noexcept{std::scoped_lock lock(lock_);for(auto& e:entries_)e=Entry{};quarantine();}
+ void Invalidate()noexcept{std::scoped_lock lock(lock_);queueReady_=false;for(auto& e:entries_)e=Entry{};quarantine();}
  ~Journal(){if(slot_.phase!=Phase::Empty){
   // The one bounded uncertain allocation survives until process/device teardown.
   (void)slot_.listId.Detach();(void)slot_.queueId.Detach();(void)slot_.device.Detach();(void)slot_.list.Detach();
