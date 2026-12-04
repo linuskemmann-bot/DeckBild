@@ -15,6 +15,11 @@ class FixedBridgeTests(Observation):
         super().setUp()
         self.running=False;self.settings=self.home/"DeckBild";self.settings.mkdir()
         self.bridge=SessionBridge(self.plugin,self.settings,SimpleNamespace(processes=lambda app:[1] if self.running else []))
+        # Older disposable fixtures intentionally mock the mutation lookup;
+        # use its fixture result for observer tests unless explicitly testing
+        # the actual Steam locator below.
+        observer=patch.object(self.plugin,"_observer_game",side_effect=lambda app:self.plugin._game(app))
+        observer.start();self.addCleanup(observer.stop)
     def call(self,op,**kw):return self.bridge.invoke(dict(schema=1,run=RUN,op=op,**kw))
     def test_exact_transaction(self):
         with self.assertRaises(ValueError):self.call("prepare",before=self.original,consent=False)
@@ -140,6 +145,55 @@ class FixedBridgeTests(Observation):
                 self.assertEqual((await rpc("release"))["result"]["phase"],"released")
             finally:await self.bridge.stop()
         asyncio.run(exercise())
+    def test_real_locator_running_game_observation(self):
+        # Move the disposable target into a realistic Steam library layout.
+        lib=self.home/"steam"
+        install=lib/"steamapps/common/The Witcher 3"
+        target=install/"bin/x64_dx12"
+        target.parent.mkdir(parents=True)
+        self.target.rename(target);self.target=target
+        (target/"game.exe").rename(target/"witcher3.exe")
+        self.game=SimpleNamespace(install_path=install,library_path=lib,name="The Witcher 3")
+        self.plugin._game.return_value=(self.patcher,self.game,target)
+        p=self.activate("fsr3",self.original)
+        profile_before=self.plugin._read(self.appid)
+        self.plugin._game.side_effect=lambda *a,**kw:main.Plugin._game(self.plugin,*a,**kw)
+        self.plugin._observer_game.side_effect=lambda app:main.Plugin._observer_game(self.plugin,app)
+        with patch.object(main.steam,"find_game",return_value=self.game), \
+             patch.object(self.plugin,"_patcher",return_value=self.patcher), \
+             patch.object(main.runtime,"processes",side_effect=lambda app:[1] if self.running else []), \
+             patch.object(self.patcher,"_running_executable",side_effect=lambda candidates:target/"witcher3.exe" if self.running else None):
+            self.call("prepare",before=p["launch"],consent=True)
+            self.call("confirm",options=p["launch"]);self.call("arm",options=p["launch"])
+            self.running=True
+            with self.assertRaisesRegex(ValueError,"Beende das Spiel"):self.plugin._game(self.appid)
+            self.assertEqual(self.plugin._observer_game(self.appid)[2],target)
+            with self.assertRaises(ValueError):self.plugin._observer_game("42")
+            log=target/"DeckBildFSRObservation.log"
+            log.write_text("\n".join((A,B,L,S,D))+"\n")
+            before={f.name:f.read_bytes() for f in target.iterdir() if f.is_file()}
+            with patch.object(self.plugin,"_apply",side_effect=AssertionError("must not mutate")), \
+                 patch.object(self.plugin,"_reset",side_effect=AssertionError("must not mutate")):
+                self.assertTrue(self.call("probe")["running"])
+                self.assertIn("checkpoint_report",self.bridge.state())
+                self.assertTrue(self.call("snapshot")["report"]["full_sample_coverage"])
+                self.assertEqual(self.call("release")["phase"],"released")
+                # Attach while game remains active. Previously this also failed.
+                result=self.call("attach")
+                self.assertFalse(result["passive"])
+                with log.open("a") as f:f.write("\n".join((A,B,L,S,D))+"\n")
+                self.assertTrue(self.call("snapshot")["report"]["full_sample_coverage"])
+                self.assertEqual(self.call("release")["phase"],"released")
+            self.assertTrue(self.running)
+            self.assertEqual(self.plugin._read(self.appid),profile_before)
+            self.assertEqual({f.name:f.read_bytes() for f in target.iterdir() if f.is_file() and f!=log},
+                             {k:v for k,v in before.items() if k!=log.name})
+            # Fallback executable guard also remains effective if /proc does
+            # not yield the game; observer locator still works.
+            with patch.object(main.runtime,"processes",return_value=[]):
+                with self.assertRaisesRegex(ValueError,"Beende das Spiel"):self.plugin._game(self.appid)
+                self.assertEqual(self.plugin._observer_game(self.appid)[2],target)
+            self.running=False
     def test_profile_revalidation_boundaries_fail_closed(self):
         p=self.activate("fsr3",self.original)
         self.call("prepare",before=p["launch"],consent=True)
@@ -152,7 +206,7 @@ class FixedBridgeTests(Observation):
         self.assertIn("checkpoint_report",saved)
         for obj,attr,code in (
             (self.plugin,"_read","observer_profile_read_failed"),
-            (self.plugin,"_game","observer_game_lookup_failed"),
+            (self.plugin,"_observer_game","observer_game_lookup_failed"),
             (self.patcher,"_patched_as","observer_patch_check_failed"),
         ):
             with patch.object(obj,attr,side_effect=RuntimeError("/private/path")):
@@ -255,5 +309,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_real_locator_running_game_observation","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())

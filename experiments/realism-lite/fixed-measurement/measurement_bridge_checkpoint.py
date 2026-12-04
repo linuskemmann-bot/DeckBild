@@ -112,7 +112,7 @@ class SessionBridge:
         if record:
             check(digest(p["launch"])==record.get("launch_sha"),"profile_changed")
         try:
-            patcher,game,target=self.plugin._game(APP)
+            patcher,game,target=self.plugin._observer_game(APP)
         except Exception:
             raise ValueError("observer_game_lookup_failed") from None
         check(str(target)==p["target"],"profile_changed")
