@@ -1,0 +1,28 @@
+name: Audit exact released game lookup and patch verification
+on:
+  push:
+    branches: [experimental/observer-readonly-2026-12-04]
+    paths: ['.github/workflows/audit-game-lookup-0.3.81.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Inspect exact released source
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.81/DeckBild-0.3.81.zip
+          echo '740c003ce005fd0c1429a12e2eba36a5878f75a33a6ec4e83b570713f89a0910  /tmp/base.zip' | sha256sum -c
+          python3 - <<'PY'
+          import ast,zipfile
+          with zipfile.ZipFile('/tmp/base.zip') as z:
+              for p in z.namelist():
+                  if not p.endswith('.py'):continue
+                  s=z.read(p).decode('utf-8-sig')
+                  for n in ast.walk(ast.parse(s)):
+                      if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in ('_game','_patched_as','_patcher','_read','_file','find_game','locate_game','game_path','resolve_game','_library','_games','find_games','processes','_target','_addons_root'):
+                          print('SOURCE',p,n.name)
+                          print(ast.get_source_segment(s,n))
+          PY
