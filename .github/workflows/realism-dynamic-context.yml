@@ -2,7 +2,7 @@ name: Realism dynamic render extent in one actual FSR context
 on:
   push:
     branches: [experimental/native-lease-failclosed]
-    paths: ['.github/workflows/realism-dynamic-context.yml','experiments/realism-lite/d3d12/instrument-dynamic-context.py','experiments/realism-lite/d3d12/dynamic-context-verify.py']
+    paths: ['.github/workflows/realism-dynamic-context.yml','experiments/realism-lite/d3d12/instrument-dynamic-context.py','experiments/realism-lite/d3d12/dynamic-context-verify.py','experiments/realism-lite/d3d12/instrument-state-ledger.py','experiments/realism-lite/d3d12/runway-state-ledger.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -71,6 +71,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$d/instrument-dynamic-context.py" "$d/owned-alpha-fixture.cpp" "$d/dynamic-fixture.cpp"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-state-ledger.py" "$d/dynamic-fixture.cpp" "$d/state-dynamic-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build precompiled host recorder
         shell: cmd
         run: |
@@ -84,7 +86,7 @@ jobs:
           popd
           copy /y candidate\deckbild-precompiled.h experiments\realism-lite\d3d12\deckbild-precompiled.h
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\dynamic-fixture.cpp /Fe:build\dynamic-fsr.exe /link d3d12.lib dxgi.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\state-dynamic-fixture.cpp /Fe:build\dynamic-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
       - name: Actual changing render resolution and private history
         shell: pwsh

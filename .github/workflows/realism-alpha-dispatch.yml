@@ -2,7 +2,7 @@ name: Realism exact OptiScaler dispatch entry with actual FSR
 on:
   push:
     branches: [experimental/native-lease-failclosed]
-    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/optiscaler-input/RealismOwnedContext.h','experiments/realism-lite/d3d12/instrument-owned-context.py','experiments/realism-lite/d3d12/instrument-quarantine.py','experiments/realism-lite/d3d12/runway-*.h']
+    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/optiscaler-input/RealismOwnedContext.h','experiments/realism-lite/d3d12/instrument-owned-context.py','experiments/realism-lite/d3d12/instrument-state-ledger.py','experiments/realism-lite/d3d12/runway-state-ledger.h','experiments/realism-lite/d3d12/instrument-quarantine.py','experiments/realism-lite/d3d12/runway-*.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -73,6 +73,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python "$d/instrument-quarantine.py" "$d/owned-alpha-fixture.cpp" "$d/quarantine-fixture.cpp"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-state-ledger.py" "$d/owned-alpha-fixture.cpp" "$d/state-owned-alpha-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-state-ledger.py" "$d/owned-half-io-fixture.cpp" "$d/state-owned-half-io-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python "$d/instrument-state-ledger.py" "$d/quarantine-fixture.cpp" "$d/state-quarantine-fixture.cpp"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build precompiled host recorder
         shell: cmd
         run: |
@@ -86,11 +92,11 @@ jobs:
           popd
           copy /y candidate\deckbild-precompiled.h experiments\realism-lite\d3d12\deckbild-precompiled.h
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\owned-alpha-fixture.cpp /Fe:build\direct-fsr.exe /link d3d12.lib dxgi.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\state-owned-alpha-fixture.cpp /Fe:build\direct-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\owned-half-io-fixture.cpp /Fe:build\half-io-fsr.exe /link d3d12.lib dxgi.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\state-owned-half-io-fixture.cpp /Fe:build\half-io-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\quarantine-fixture.cpp /Fe:build\quarantine-fsr.exe /link d3d12.lib dxgi.lib
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /DDECKBILD_FSR_DIRECT /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include /I experiments\realism-lite\d3d12 experiments\realism-lite\d3d12\state-quarantine-fixture.cpp /Fe:build\quarantine-fsr.exe /link d3d12.lib dxgi.lib
           if errorlevel 1 exit /b 1
           dumpbin /imports build\direct-fsr.exe > build\imports.txt
           findstr /i "d3dcompiler D3DCompile" build\imports.txt
@@ -152,6 +158,11 @@ jobs:
         shell: pwsh
         run: |
           python -c "from pathlib import Path; rows=[f'alpha_budget_frame={i} memory_denied=1 previous_cost={int(i!=0)}' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 actual model frames with explicit warm-up, retired cost and memory denial')"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Actual resource state ledger at alpha seam
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path; rows=[f'alpha_state_frame={i} actual_barriers=1 missing_denied=1 stale_denied=1 consumed=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 exact owner state ledgers from actual creations and barriers')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Explicit context epoch and revocation evidence
         shell: pwsh
