@@ -140,6 +140,66 @@ class FixedBridgeTests(Observation):
                 self.assertEqual((await rpc("release"))["result"]["phase"],"released")
             finally:await self.bridge.stop()
         asyncio.run(exercise())
+    def test_real_runtime_guard_reproduced_and_live_observation(self):
+        # Unlike the older fixture, the packaged main.runtime and the
+        # bridge runtime both see the game running. This reproduces the
+        # real _game guard, not an injected profile exception.
+        old=self.apply("fsr3","off",self.original)
+        p=self.call("prepare",before=old,consent=True)
+        self.call("confirm",options=p["launch"]);self.call("arm",options=p["launch"])
+        log=self.target/"DeckBildFSRObservation.log"
+        log.write_text("\n".join((A,B,L,S,D))+"\n")
+        profile_before=self.plugin._read(self.appid)
+        files_before={x.name:x.read_bytes() for x in self.target.iterdir() if x.is_file()}
+        self.running=True
+        with patch.object(main.runtime,"processes",return_value=[1]):
+            with self.assertRaisesRegex(ValueError,"Beende das Spiel"):
+                self.plugin._game(self.appid)
+            with self.assertRaises(ValueError):
+                self.plugin._observation_game("42")
+            _,_,target=self.plugin._observation_game(self.appid)
+            self.assertEqual(target,self.target)
+            probe=self.call("probe")
+            self.assertEqual(probe["observation_checkpoint_status"],"reported")
+            self.assertTrue(self.bridge.state()["checkpoint_report"]["full_sample_coverage"])
+            result=self.call("snapshot")
+            self.assertTrue(result["report"]["full_sample_coverage"])
+            self.assertFalse(result["report"]["execution"])
+            self.assertFalse(result["report"]["runtime_approved"])
+            self.assertEqual(self.plugin._read(self.appid),profile_before)
+            self.assertEqual({x.name:x.read_bytes() for x in self.target.iterdir() if x.is_file()},files_before)
+            self.assertEqual(self.call("release")["phase"],"restore_pending")
+            with self.assertRaisesRegex(ValueError,"game_running"):
+                self.call("restore_plan",options=p["launch"])
+        self.running=False
+        self.assertEqual(self.call("restore_plan",options=p["launch"])["launch"],old)
+        self.call("restore_confirm",options=old)
+        self.assertFalse(self.bridge.active())
+    def test_actual_live_attach_with_running_guard(self):
+        p=self.activate("fsr3",self.original)
+        log=self.target/"DeckBildFSRObservation.log"
+        log.write_text(A.replace("feature_frame=12","feature_frame=1")+"\n")
+        self.running=True
+        with patch.object(main.runtime,"processes",return_value=[1]):
+            result=self.call("attach")
+            self.assertFalse(result["passive"])
+            with log.open("a") as f:f.write("\n".join((A,B,L,S,D))+"\n")
+            rows=self.call("snapshot")["report"]["samples"]["actual_fsr_before_dispatch"]
+            self.assertEqual([x["feature_frame"] for x in rows],[12])
+            self.assertEqual(self.call("release")["phase"],"released")
+        self.assertTrue(self.running)
+    def test_live_locator_keeps_integrity_guard(self):
+        p=self.activate("fsr3",self.original)
+        self.call("prepare",before=p["launch"],consent=True)
+        self.call("confirm",options=p["launch"]);self.call("arm",options=p["launch"])
+        self.running=True
+        with patch.object(main.runtime,"processes",return_value=[1]):
+            patcher,_,_=self.plugin._observation_game(self.appid)
+            with patch.object(type(patcher),"_patched_as",return_value=False):
+                self.assertEqual(self.call("probe")["observation_checkpoint_status"],"profile_changed")
+                with self.assertRaisesRegex(ValueError,"profile_changed"):
+                    self.call("snapshot")
+            self.assertEqual(self.call("release")["phase"],"released")
     def test_restore_regular_profile(self):
         old_launch=self.apply("fsr3","off",self.original)
         old=self.plugin._read(self.appid)
@@ -228,5 +288,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_real_runtime_guard_reproduced_and_live_observation","test_actual_live_attach_with_running_guard","test_live_locator_keeps_integrity_guard","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())

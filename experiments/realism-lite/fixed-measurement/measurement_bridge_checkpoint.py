@@ -97,7 +97,7 @@ class SessionBridge:
         check(p.get("phase")=="done" and p.get("files_ready") is True and p.get("scale")=="fsr3" and p.get("fg")=="off"
               and p.get("opti_version")==ID and p.get("observation_log_before") is not None
               and p.get("opti_proxy")=="dxgi.dll","profile_not_confirmed")
-        patcher,game,target=self.plugin._game(APP)
+        patcher,game,target=self.plugin._observation_game(APP)
         check(str(target)==p.get("target") and patcher._patched_as(target,ID,"dxgi.dll"),"profile_changed")
         if record:check(digest(p["launch"])==record.get("launch_sha"),"profile_changed")
         return p,target
