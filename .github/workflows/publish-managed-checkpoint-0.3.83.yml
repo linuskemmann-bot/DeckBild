@@ -1,0 +1,88 @@
+name: Publish exact qualified DeckBild 0.3.83 managed checkpoint
+on:
+  push:
+    branches: [experimental/observer-backend-evidence-2026-12-04]
+    paths: ['.github/workflows/publish-managed-checkpoint-0.3.83.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: publish-deckbild-0.3.83
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TESTED_SHA: 2aad5c20ae250dbbc2838cea9fbddeded1513374
+      TEST_RUN: '47427133956'
+      ARTIFACT_ID: '15890563174'
+      ARTIFACT_SHA: '12524d0a294fa52a2f0e90120f3af2c27e4bb1f49dbc3914928f47af61bb467d'
+    steps:
+      - name: Fetch exact successful package and corresponding unchanged DLL source
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/47427517606" | jq -e '.conclusion=="success" and .head_sha=="81ed19ce3979100933d6ba51213d4e88bd937724"'
+          gh api "repos/$GH_REPO/actions/runs/$TEST_RUN" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha and .head_branch=="experimental/observer-backend-evidence-2026-12-04" and .path==".github/workflows/realism-observation-checkpoint.yml"'
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID" | jq -e --arg digest "sha256:$ARTIFACT_SHA" --argjson run "$TEST_RUN" '.name=="DeckBild-0.3.83-route-evidence-CI" and .expired==false and .digest==$digest and .workflow_run.id==$run'
+          for attempt in 1 2 3 4 5; do
+            if gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID/zip" > qualified.tmp && echo "$ARTIFACT_SHA  qualified.tmp" | sha256sum -c -; then
+              mv qualified.tmp qualified.zip
+              break
+            fi
+            rm -f qualified.tmp
+            sleep "$((attempt * 3))"
+          done
+          test -f qualified.zip
+          echo "$ARTIFACT_SHA  qualified.zip" | sha256sum -c -
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile,hashlib,json
+          names={"DeckBild-0.3.83.zip","SHA256SUMS","checkpoint-tests.log","offline-tests.log"}
+          with zipfile.ZipFile("qualified.zip") as z:
+              assert len(z.infolist())==len(names) and set(z.namelist())==names and z.testzip() is None
+              out=Path("release");out.mkdir()
+              for n in sorted(names):(out/n).write_bytes(z.read(n))
+          p=out/"DeckBild-0.3.83.zip"
+          assert (out/"SHA256SUMS").read_text()==hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n"
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              assert json.loads(z.read("DeckBild/package.json"))["version"]=="0.3.83"
+              c=json.loads(z.read("DeckBild/realism/candidate.json"))
+              assert all(c[k] is False for k in ("default_enabled","actual_game_route","runtime_approved","model_execution","installation_approved"))
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()==c["dll_sha256"]
+          PY
+          gh release download v0.3.82 --pattern OptiScaler-corresponding-source-patch.zip --pattern OptiScaler-LICENSE.txt --dir release
+          (cd release && echo 'e04cfca5e5880f7b0eb7619434d4ba9f51819baaf76526c1fe6ffa5da64218d1  OptiScaler-corresponding-source-patch.zip' | sha256sum -c - && echo '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  OptiScaler-LICENSE.txt' | sha256sum -c -)
+          (cd release && sha256sum OptiScaler-corresponding-source-patch.zip OptiScaler-LICENSE.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish tested bytes and independently verify updater assets
+        run: |
+          set -euo pipefail
+          if gh release view v0.3.83 >/dev/null 2>&1; then
+            echo 'Existing release: verify only; never overwrite.'
+          else
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.82
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.3.83" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            cat > notes.md <<'EOF'
+          **Erweiterte Nachweise für den tatsächlichen FSR-Renderpfad.**
+
+          Erfasst ausschließlich begrenzte aggregierte Modul-, Prozess-, Beobachtungsschalter- und Logzähler. Unterscheidet fehlenden Dispatch von verworfenen Logeinträgen. Keine Rohlogs, Pfade, Prozess-IDs oder Umgebungsvariablenwerte im Bericht. Die Linux-Prozessbelege beweisen weder die Windows-Umgebung noch eine aktive FSR-Ausgabe. Keine neue GPU-Arbeit, keine zusätzlichen Bedienelemente, keine aktive neuronale Bildverarbeitung.
+          92 Host-Tests bestanden. Gemeinsamer Socket-Test mit Lab 0.4.49: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47427517606
+          Qualifizierung: https://github.com/linuskemmann-bot/DeckBild/actions/runs/47427133956
+          EOF
+            gh release create v0.3.83 release/* --target "$TESTED_SHA" --latest --title 'DeckBild 0.3.83 – FSR-Spielbeobachter' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.3.83 --pattern DeckBild-0.3.83.zip --pattern SHA256SUMS --dir downloaded
+          cmp downloaded/DeckBild-0.3.83.zip release/DeckBild-0.3.83.zip
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum release/DeckBild-0.3.83.zip | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.3.83" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-0.3.83.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.3.83" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
