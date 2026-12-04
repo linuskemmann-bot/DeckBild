@@ -131,6 +131,57 @@ class SessionBridge:
             raise ValueError("observer_patch_check_failed") from None
         check(bool(patched),"profile_changed")
         return p,target
+    def reconcile_replaced_profile(self,current,opts):
+        # A manually completed replacement of the old measurement profile
+        # supersedes its restoration obligation. Never apply or reset here.
+        # Require a fully confirmed managed profile, exact Steam options,
+        # unchanged original baseline and target, and actual patch ownership.
+        if current.get("phase") not in ("restore_pending","restore_conflict","restore_applying","restore_prepared"):
+            return False
+        if type(opts) is not str or len(opts.encode())>16384 or self.runtime.processes(APP):
+            return False
+        try:
+            from realism_pin import ID
+            p=self.plugin._read(APP)
+            if type(p) is not dict or p.get("phase")!="done" or p.get("files_ready") is not True:
+                return False
+            if p.get("launch")!=opts or p.get("scale")!="fsr3" or p.get("fg")!="off":
+                return False
+            if profile_digest(p) in (current.get("owned_sha"),current.get("restore_sha")):
+                return False
+            prior=current.get("prior")
+            if type(prior) is not dict or p.get("original")!=prior.get("original") or p.get("target")!=prior.get("target"):
+                return False
+            if type(prior.get("launch")) is not str or digest(prior["launch"])!=current.get("before_sha"):
+                return False
+            version=p.get("opti_version");proxy=p.get("opti_proxy")
+            if type(version) is not str or type(proxy) is not str or p.get("native_realism") or p.get("realism_auto_color"):
+                return False
+            if version.startswith(("realism-","telemetry-")):
+                if version!=ID:return False
+                self.profile()
+            # Mutating locator's stopped-game guard also checks the executable.
+            patcher,game,target=self.plugin._game(APP)
+            if str(target)!=p.get("target") or not patcher._patched_as(target,version,proxy):
+                return False
+        except (ValueError,OSError,TypeError,KeyError,AttributeError,ImportError):
+            return False
+        # Preserve the complete old journal locally before retiring its lock.
+        # Never change game files/options, delete reports, or overwrite archives.
+        archive=self.settings/"superseded-measurements"
+        archive.mkdir(mode=0o700,exist_ok=True);safe_dir(archive)
+        check(not archive.lstat().st_mode&0o077,"unsafe_settings")
+        run=current.get("run");check(type(run) is str and RUN.fullmatch(run),"unsafe_record")
+        dest=archive/(run+".json")
+        if dest.exists() or dest.is_symlink():
+            check(read_json(dest,RESPONSE_LIMIT)==current,"profile_recovery_required")
+        else:
+            check(len(list(archive.iterdir()))<128,"record_limit")
+            save_json(dest,current)
+            check(read_json(dest,RESPONSE_LIMIT)==current,"profile_recovery_required")
+        self.revoke_live_lease(current)
+        self.record.unlink()
+        return True
     def keep_direct(self,current,direct):
         from direct_input_schema import canonical
         canonical(direct,current["run"])
@@ -449,11 +500,13 @@ class SessionBridge:
             return {"phase":"restore_pending"}
         if op=="restore_plan":
             check(current.get("phase") in ("restore_pending","restore_applying","restore_prepared","restore_conflict"),"invalid_phase")
-            if current["phase"] in ("restore_applying","restore_conflict"):
-                raise ValueError("profile_recovery_required")
             check(not self.runtime.processes(APP),"game_running")
             opts=r["options"]
             check(type(opts) is str and len(opts.encode())<=16384,"launch_not_confirmed")
+            if self.reconcile_replaced_profile(current,opts):
+                return {"phase":"released","recovery":"verified_current_profile_preserved"}
+            if current["phase"] in ("restore_applying","restore_conflict"):
+                raise ValueError("profile_recovery_required")
             if current["phase"]=="restore_prepared":
                 check(digest(opts) in (current.get("launch_sha"),current["before_sha"]),"profile_changed")
                 check(profile_digest(self.plugin._read(APP))==current["restore_sha"],"profile_changed")
