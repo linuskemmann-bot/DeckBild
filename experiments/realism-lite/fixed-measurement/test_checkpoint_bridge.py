@@ -194,6 +194,25 @@ class FixedBridgeTests(Observation):
                 with self.assertRaisesRegex(ValueError,"Beende das Spiel"):self.plugin._game(self.appid)
                 self.assertEqual(self.plugin._observer_game(self.appid)[2],target)
             self.running=False
+    def test_direct_game_inputs_when_backend_missing(self):
+        from test_direct_inputs import LINE
+        p=self.activate("fsr3",self.original)
+        self.call("prepare",before=p["launch"],consent=True)
+        self.call("confirm",options=p["launch"])
+        self.assertEqual(self.call("arm",options=p["launch"])["direct_input_protocol"],1)
+        self.running=True
+        log=self.target/"DeckBildFSRObservation.log"
+        log.write_bytes(b"ordinary private line\n"+LINE+b"\n")
+        self.call("probe")
+        with self.assertRaisesRegex(ValueError,"observation_backend_missing"):self.call("snapshot")
+        r=self.call("direct_input_snapshot")["evidence"]
+        self.assertEqual(len(r["rows"]),1)
+        self.assertEqual(r["rows"][0]["depth_size"],[853,533])
+        self.assertEqual(r["rows"][0]["motion_scale"],[853,-533])
+        self.assertFalse(r["gpu_contents_verified"])
+        log.unlink()
+        self.assertEqual(self.call("direct_input_snapshot")["evidence"],r)
+        self.assertEqual(self.call("release")["phase"],"released")
     def test_route_receipt_when_backend_missing(self):
         p=self.activate("fsr3",self.original)
         self.call("prepare",before=p["launch"],consent=True)
@@ -325,5 +344,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_route_receipt_when_backend_missing","test_real_locator_running_game_observation","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_direct_game_inputs_when_backend_missing","test_route_receipt_when_backend_missing","test_real_locator_running_game_observation","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())
