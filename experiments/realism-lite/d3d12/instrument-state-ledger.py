@@ -74,7 +74,7 @@ rep('auto budgetDenied=alpha;budgetDenied.budget={true,true,10.0,1.0,1};','auto 
 rep('    const auto rc=alphaOwner.Dispatch(&ctx,1,current,t.l.Get(),alpha,restored,hostDeps,true,true,','''    req(!budgetLedger.Open(),"bypass reused opaque provider state");
     alpha.stateLedger=&t.states;
     const auto rc=alphaOwner.Dispatch(&ctx,1,current,t.l.Get(),alpha,restored,hostDeps,true,true,''')
-rep('    std::cout<<"direct_fsr_dispatch_rc="<<rc','''    req(!t.states.Open()&&!t.states.Matches(current,t.l.Get(),generation),"state receipt reused after provider");
+rep('    req(rc==FFX_API_RETURN_OK&&providerCalls==1&&changed&&!alphaSession.Faulted(),','''    req(!t.states.Open()&&!t.states.Matches(current,t.l.Get(),generation),"state receipt reused after provider");
     std::cout<<"alpha_state_frame="<<frame<<" actual_barriers=1 missing_denied=1 stale_denied=1 consumed=1\\n";
-    std::cout<<"direct_fsr_dispatch_rc="<<rc''')
+    req(rc==FFX_API_RETURN_OK&&providerCalls==1&&changed&&!alphaSession.Faulted(),''')
 dst.write_text(s,encoding="utf-8")
