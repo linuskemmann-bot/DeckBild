@@ -1,0 +1,46 @@
+name: Actual isolated FSR readback evidence end-to-end – no publication
+on:
+  push:
+    branches: [experimental/live-depth-motion-readback-2026-12-04]
+    paths: ['.github/workflows/live-readback-pair.yml','experiments/realism-lite/fixed-measurement/test_live_readback_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch immutable tested fixture and exact transport packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47436712406/jobs | jq -e 'any(.jobs[]; .name=="real-provider-fixture" and .conclusion=="success")'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15896600401/zip > fixture.zip
+          echo '716be14259a53f41f62d1352b5d2da5bf5d25a9bbcc5d85c94a27458e3f63848  fixture.zip' | sha256sum -c
+          unzip -q fixture.zip -d fixture
+          for i in 1 2 3 4 5 6; do
+            gh api repos/linuskemmann-bot/DeckBild/actions/runs/47436921606 > host.json
+            if jq -e '.status=="completed" and .conclusion=="success"' host.json; then break; fi
+            sleep 5
+          done
+          jq -e '.conclusion=="success" and .head_sha=="e112de6b3a768612a28411724a27a0a7efac75d1"' host.json
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15895568420/zip > host.zip
+          echo '9eff7b1e1645e522173020342ccd09b2af0cfabff093b45f1769b15c5eb484f8  host.zip' | sha256sum -c
+          unzip -q host.zip -d host
+          (cd host && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-live-readback-transport-test.zip -d packages
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47437053386 | jq -e '.conclusion=="success" and .head_sha=="08955d5004257e14105e96ba4c654e83b421277c"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/artifacts/15896615613/zip > lab.zip
+          echo 'd19463fc30f933c54fc024196c54ece6e30b8d9c42fcdb9162ea07ced577c011  lab.zip' | sha256sum -c
+          unzip -q lab.zip -d lab
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q lab/DeckBild-Lab-live-readback-transport-test.zip -d packages
+      - name: Actual fixture receipt with missing legacy backend and retained checkpoint
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/fixed-measurement/test_live_readback_pair.py packages/DeckBild 'packages/DeckBild Lab' fixture/fixture.log
