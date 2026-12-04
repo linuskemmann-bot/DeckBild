@@ -1,0 +1,106 @@
+"""Review-only actual upstream integration. No release or implicit gate activation."""
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])/"OptiScaler"
+here=Path(__file__).resolve().parent
+def edit(s,a,b,n=1):
+    if s.count(a)!=n:raise ValueError("unexpected upstream layout "+a[:100])
+    return s.replace(a,b)
+dest=root/"inputs/DeckBildLiveReadback.h"
+if dest.exists():raise ValueError("already instrumented")
+dest.write_bytes((here/dest.name).read_bytes())
+# All admission gates default off. Never infer ownership from FFX format alone.
+hooks=root/"hooks/D3D12_Hooks.cpp";s=hooks.read_text(encoding="utf-8-sig")
+s=edit(s,'#include "../inputs/RealismListLifecycle.h"','#include "../inputs/RealismListLifecycle.h"\n#include "../inputs/DeckBildLiveReadback.h"')
+a='static void InstallRealismReset(ID3D12GraphicsCommandList* list)'
+s=edit(s,a,'''using PFN_DBBarrier=rewrite_signature<decltype(&ID3D12GraphicsCommandList::ResourceBarrier)>::type;
+using PFN_DBBundle=rewrite_signature<decltype(&ID3D12GraphicsCommandList::ExecuteBundle)>::type;
+static PFN_DBBarrier dbBarrier=nullptr;static PFN_DBBundle dbBundle=nullptr;
+#if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
+using PFN_DBRenderPass=rewrite_signature<decltype(&ID3D12GraphicsCommandList4::BeginRenderPass)>::type;
+using PFN_DBEnhanced=rewrite_signature<decltype(&ID3D12GraphicsCommandList7::Barrier)>::type;
+static PFN_DBRenderPass dbRenderPass=nullptr;static PFN_DBEnhanced dbEnhanced=nullptr;
+static void STDMETHODCALLTYPE hkDBRenderPass(ID3D12GraphicsCommandList4* l,UINT n,const D3D12_RENDER_PASS_RENDER_TARGET_DESC* r,
+ const D3D12_RENDER_PASS_DEPTH_STENCIL_DESC* d,D3D12_RENDER_PASS_FLAGS f)
+{
+    DeckBildLiveReadback::state().InvalidateList(l);dbRenderPass(l,n,r,d,f);
+}
+static void STDMETHODCALLTYPE hkDBEnhanced(ID3D12GraphicsCommandList7* l,UINT n,const D3D12_BARRIER_GROUP* b)
+{
+    DeckBildLiveReadback::state().InvalidateList(l);dbEnhanced(l,n,b);
+}
+#endif
+static void STDMETHODCALLTYPE hkDBBarrier(ID3D12GraphicsCommandList* l,UINT n,const D3D12_RESOURCE_BARRIER* b)
+{
+    dbBarrier(l,n,b);DeckBildLiveReadback::state().Barriers(l,n,b);
+}
+static void STDMETHODCALLTYPE hkDBBundle(ID3D12GraphicsCommandList* l,ID3D12GraphicsCommandList* bundle)
+{
+    DeckBildLiveReadback::state().InvalidateList(l);dbBundle(l,bundle);
+}
+static void InstallDBReadback(ID3D12GraphicsCommandList* l)
+{
+#if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
+    if(!DeckBildLiveReadback::enabled()||!l||!o_RealismReset||dbBarrier||dbBundle)return;
+    // Install every required invalidation hook atomically. No partial coverage.
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> l4;
+    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> l7;
+    // Unsupported interface means do not arm this experimental adapter.
+    if(FAILED(l->QueryInterface(IID_PPV_ARGS(&l4)))||FAILED(l->QueryInterface(IID_PPV_ARGS(&l7))))return;
+    dbBarrier=reinterpret_cast<PFN_DBBarrier>((*(PVOID**)l)[26]);
+    dbBundle=reinterpret_cast<PFN_DBBundle>((*(PVOID**)l)[27]);
+    dbRenderPass=reinterpret_cast<PFN_DBRenderPass>((*(PVOID**)l4.Get())[68]);
+    dbEnhanced=reinterpret_cast<PFN_DBEnhanced>((*(PVOID**)l7.Get())[80]);
+    if(!dbBarrier||!dbBundle||!dbRenderPass||!dbEnhanced||DetourTransactionBegin()!=NO_ERROR){dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;return;}
+    if(DetourUpdateThread(GetCurrentThread())!=NO_ERROR||
+       DetourAttach(&(PVOID&)dbBarrier,hkDBBarrier)!=NO_ERROR||
+       DetourAttach(&(PVOID&)dbBundle,hkDBBundle)!=NO_ERROR||
+       DetourAttach(&(PVOID&)dbRenderPass,hkDBRenderPass)!=NO_ERROR||
+       DetourAttach(&(PVOID&)dbEnhanced,hkDBEnhanced)!=NO_ERROR){
+        DetourTransactionAbort();dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;return;
+    }
+    if(DetourTransactionCommit()!=NO_ERROR){dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;return;}
+    DeckBildLiveReadback::state().HooksReady(true,l);
+#endif
+}
+static void RemoveDBReadback()
+{
+    if(!DeckBildLiveReadback::enabled())return;
+    DeckBildLiveReadback::state().Invalidate();
+#if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
+    if(!dbBarrier||!dbBundle||!dbRenderPass||!dbEnhanced||DetourTransactionBegin()!=NO_ERROR)return;
+    if(DetourUpdateThread(GetCurrentThread())!=NO_ERROR||
+       DetourDetach(&(PVOID&)dbBarrier,hkDBBarrier)!=NO_ERROR||
+       DetourDetach(&(PVOID&)dbBundle,hkDBBundle)!=NO_ERROR||
+       DetourDetach(&(PVOID&)dbRenderPass,hkDBRenderPass)!=NO_ERROR||
+       DetourDetach(&(PVOID&)dbEnhanced,hkDBEnhanced)!=NO_ERROR){DetourTransactionAbort();return;}
+    if(DetourTransactionCommit()==NO_ERROR){dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;}
+#endif
+}
+'''+a)
+s=edit(s,'    RealismListLifecycle::Reset(list, hr,','    if(DeckBildLiveReadback::enabled())DeckBildLiveReadback::state().Reset(list,hr);\n    RealismListLifecycle::Reset(list, hr,')
+s=edit(s,'            InstallRealismReset(commandList);','            InstallRealismReset(commandList);\n            InstallDBReadback(commandList);')
+s=edit(s,'    RealismListLifecycle::Close(commandList, result);','    RealismListLifecycle::Close(commandList, result);\n    if(DeckBildLiveReadback::enabled())DeckBildLiveReadback::state().Close(commandList,result);')
+s=edit(s,'    RemoveRealismReset();','    RemoveDBReadback();\n    RemoveRealismReset();',2)
+hooks.write_text(s,encoding="utf-8")
+track=root/"resource_tracking/ResTrack_dx12.cpp";s=track.read_text(encoding="utf-8-sig")
+s=edit(s,'#include "../inputs/RealismListLifecycle.h"','#include "../inputs/RealismListLifecycle.h"\n#include "../inputs/DeckBildLiveReadback.h"')
+s=edit(s,'o_ExecuteCommandLists(This, NumCommandLists, ppCommandLists);','''const auto dbTicket=DeckBildLiveReadback::enabled()?DeckBildLiveReadback::state().BeforeExecute(This,NumCommandLists,ppCommandLists):0;
+            o_ExecuteCommandLists(This, NumCommandLists, ppCommandLists);
+            if(dbTicket)DeckBildLiveReadback::state().AfterExecute(This,dbTicket);''',2)
+s=edit(s,'    RealismListLifecycle::Close(This, result);','    RealismListLifecycle::Close(This, result);\n    if(DeckBildLiveReadback::enabled())DeckBildLiveReadback::state().Close(This,result);')
+s=edit(s,'    RealismListLifecycle::Invalidate();','    RealismListLifecycle::Invalidate();\n    if(DeckBildLiveReadback::enabled())DeckBildLiveReadback::state().Invalidate();')
+track.write_text(s,encoding="utf-8")
+proxy=root/"proxies/FfxApi_Proxy.h";s=proxy.read_text(encoding="utf-8-sig")
+s=edit(s,'#include "../inputs/DeckBildGameInput.h"','#include "../inputs/DeckBildGameInput.h"\n#include "../inputs/DeckBildLiveReadback.h"')
+a='        DeckBildGameInput::Observe(desc,DeckBildGameInput::Route::FfxProvider,[](const char* msg){LOG_INFO("DeckBild Realism game input: {}",msg);});'
+s=edit(s,a,a+'''
+        if(DeckBildLiveReadback::enabled())
+        {
+            DeckBildLiveReadback::Result sample{};
+            if(DeckBildLiveReadback::state().Poll(sample))
+                DeckBildLiveReadback::Report(sample,[](const char* msg){LOG_INFO("DeckBild Realism live readback: {}",msg);});
+            DeckBildLiveReadback::state().Record(desc,GetTickCount64());
+        }''')
+proxy.write_text(s,encoding="utf-8")
+print("Instrumented actual FFX provider and strict reset/barrier/close/execute path; experimental gate OFF by default")
