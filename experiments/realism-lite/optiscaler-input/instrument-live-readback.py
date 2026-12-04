@@ -45,18 +45,20 @@ static void InstallDBReadback(ID3D12GraphicsCommandList* l)
     // Install every required invalidation hook atomically. No partial coverage.
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> l4;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> l7;
-    // Unsupported interface means do not arm this experimental adapter.
-    if(FAILED(l->QueryInterface(IID_PPV_ARGS(&l4)))||FAILED(l->QueryInterface(IID_PPV_ARGS(&l7))))return;
+    // An explicitly absent interface cannot be called on this exact vtable.
+    // Revalidate the interface/vtable combination for every admitted list.
+    auto h4=l->QueryInterface(IID_PPV_ARGS(&l4)),h7=l->QueryInterface(IID_PPV_ARGS(&l7));
+    if((FAILED(h4)&&h4!=E_NOINTERFACE)||(FAILED(h7)&&h7!=E_NOINTERFACE))return;
     dbBarrier=reinterpret_cast<PFN_DBBarrier>((*(PVOID**)l)[26]);
     dbBundle=reinterpret_cast<PFN_DBBundle>((*(PVOID**)l)[27]);
-    dbRenderPass=reinterpret_cast<PFN_DBRenderPass>((*(PVOID**)l4.Get())[68]);
-    dbEnhanced=reinterpret_cast<PFN_DBEnhanced>((*(PVOID**)l7.Get())[80]);
-    if(!dbBarrier||!dbBundle||!dbRenderPass||!dbEnhanced||DetourTransactionBegin()!=NO_ERROR){dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;return;}
+    dbRenderPass=l4?reinterpret_cast<PFN_DBRenderPass>((*(PVOID**)l4.Get())[68]):nullptr;
+    dbEnhanced=l7?reinterpret_cast<PFN_DBEnhanced>((*(PVOID**)l7.Get())[80]):nullptr;
+    if(!dbBarrier||!dbBundle||(l4&&!dbRenderPass)||(l7&&!dbEnhanced)||DetourTransactionBegin()!=NO_ERROR){dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;return;}
     if(DetourUpdateThread(GetCurrentThread())!=NO_ERROR||
        DetourAttach(&(PVOID&)dbBarrier,hkDBBarrier)!=NO_ERROR||
        DetourAttach(&(PVOID&)dbBundle,hkDBBundle)!=NO_ERROR||
-       DetourAttach(&(PVOID&)dbRenderPass,hkDBRenderPass)!=NO_ERROR||
-       DetourAttach(&(PVOID&)dbEnhanced,hkDBEnhanced)!=NO_ERROR){
+       (dbRenderPass&&DetourAttach(&(PVOID&)dbRenderPass,hkDBRenderPass)!=NO_ERROR)||
+       (dbEnhanced&&DetourAttach(&(PVOID&)dbEnhanced,hkDBEnhanced)!=NO_ERROR)){
         DetourTransactionAbort();dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;return;
     }
     if(DetourTransactionCommit()!=NO_ERROR){dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;return;}
@@ -68,12 +70,12 @@ static void RemoveDBReadback()
     if(!DeckBildLiveReadback::enabled())return;
     DeckBildLiveReadback::state().Invalidate();
 #if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
-    if(!dbBarrier||!dbBundle||!dbRenderPass||!dbEnhanced||DetourTransactionBegin()!=NO_ERROR)return;
+    if(!dbBarrier||!dbBundle||DetourTransactionBegin()!=NO_ERROR)return;
     if(DetourUpdateThread(GetCurrentThread())!=NO_ERROR||
        DetourDetach(&(PVOID&)dbBarrier,hkDBBarrier)!=NO_ERROR||
        DetourDetach(&(PVOID&)dbBundle,hkDBBundle)!=NO_ERROR||
-       DetourDetach(&(PVOID&)dbRenderPass,hkDBRenderPass)!=NO_ERROR||
-       DetourDetach(&(PVOID&)dbEnhanced,hkDBEnhanced)!=NO_ERROR){DetourTransactionAbort();return;}
+       (dbRenderPass&&DetourDetach(&(PVOID&)dbRenderPass,hkDBRenderPass)!=NO_ERROR)||
+       (dbEnhanced&&DetourDetach(&(PVOID&)dbEnhanced,hkDBEnhanced)!=NO_ERROR)){DetourTransactionAbort();return;}
     if(DetourTransactionCommit()==NO_ERROR){dbBarrier=nullptr;dbBundle=nullptr;dbRenderPass=nullptr;dbEnhanced=nullptr;}
 #endif
 }

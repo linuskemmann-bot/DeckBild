@@ -16,6 +16,7 @@
 #include "ProviderPairSnapshot.h"
 #include "DeckBildLiveReadback.h"
 static void req(bool v,const char* s){if(!v)throw std::runtime_error(s);}
+#define require(x) req(bool(x),#x)
 #include "runway-fsr-provider.h"
 using deckbild::native_probe::Snapshot;
 using deckbild::native_probe::CopyLease;

@@ -71,7 +71,9 @@ class Journal {
   if(!hooksReady_||vtable(l)!=listVtable_)return false;
 #if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
   ComPtr<ID3D12GraphicsCommandList4> a;ComPtr<ID3D12GraphicsCommandList7> b;
-  return SUCCEEDED(l->QueryInterface(IID_PPV_ARGS(&a)))&&SUCCEEDED(l->QueryInterface(IID_PPV_ARGS(&b)))&&vtable(a.Get())==v4_&&vtable(b.Get())==v7_;
+  auto ha=l->QueryInterface(IID_PPV_ARGS(&a)),hb=l->QueryInterface(IID_PPV_ARGS(&b));
+  return (v4_?SUCCEEDED(ha)&&vtable(a.Get())==v4_:ha==E_NOINTERFACE)&&
+         (v7_?SUCCEEDED(hb)&&vtable(b.Get())==v7_:hb==E_NOINTERFACE);
 #else
   return false;
 #endif
@@ -139,8 +141,10 @@ public:
   std::scoped_lock lock(lock_);hooksReady_=false;listVtable_=vtable(sample);
 #if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
   ComPtr<ID3D12GraphicsCommandList4> a;ComPtr<ID3D12GraphicsCommandList7> b;
-  if(ready&&sample&&SUCCEEDED(sample->QueryInterface(IID_PPV_ARGS(&a)))&&SUCCEEDED(sample->QueryInterface(IID_PPV_ARGS(&b)))){
-   v4_=vtable(a.Get());v7_=vtable(b.Get());hooksReady_=v4_&&v7_;
+  if(ready&&sample){
+   auto ha=sample->QueryInterface(IID_PPV_ARGS(&a)),hb=sample->QueryInterface(IID_PPV_ARGS(&b));
+   v4_=vtable(a.Get());v7_=vtable(b.Get());
+   hooksReady_=(v4_?SUCCEEDED(ha):ha==E_NOINTERFACE)&&(v7_?SUCCEEDED(hb):hb==E_NOINTERFACE);
   }
 #endif
  }
