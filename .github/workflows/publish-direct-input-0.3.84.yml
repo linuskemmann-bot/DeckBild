@@ -2,7 +2,7 @@ name: Publish exact qualified DeckBild 0.3.84 managed checkpoint
 on:
   push:
     branches: [experimental/direct-render-inputs-2026-12-04]
-    paths: ['.github/workflows/publish-managed-checkpoint-0.3.84.yml']
+    paths: ['.github/workflows/publish-direct-input-0.3.84.yml']
   workflow_dispatch:
 permissions:
   contents: read
