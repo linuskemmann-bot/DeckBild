@@ -2,7 +2,7 @@ name: Realism exact OptiScaler dispatch entry with actual FSR
 on:
   push:
     branches: [experimental/native-lease-failclosed]
-    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/optiscaler-input/RealismOwnedContext.h','experiments/realism-lite/d3d12/instrument-owned-context.py','experiments/realism-lite/d3d12/instrument-state-ledger.py','experiments/realism-lite/d3d12/runway-state-ledger.h','experiments/realism-lite/d3d12/instrument-quarantine.py','experiments/realism-lite/d3d12/runway-*.h']
+    paths: ['.github/workflows/realism-alpha-dispatch.yml','experiments/realism-lite/d3d12/instrument-alpha-dispatch.py','experiments/realism-lite/d3d12/instrument-combined-half.py','experiments/realism-lite/d3d12/combined-half-verify.py','experiments/realism-lite/d3d12/sdk-motion-verify.py','experiments/realism-lite/optiscaler-input/RealismGameDispatch.h','experiments/realism-lite/optiscaler-input/RealismOwnedContext.h','experiments/realism-lite/d3d12/instrument-owned-context.py','experiments/realism-lite/d3d12/instrument-state-ledger.py','experiments/realism-lite/d3d12/runway-state-ledger.h','experiments/realism-lite/d3d12/instrument-quarantine.py','experiments/realism-lite/d3d12/runway-*.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -168,10 +168,10 @@ jobs:
         run: |
           python -c "from pathlib import Path; rows=[f'alpha_state_frame={i} actual_barriers=1 missing_denied=1 stale_denied=1 consumed=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 exact owner state ledgers from actual creations and barriers')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Exact SDK raw-history motion route in owner fixture
+      - name: Separate opt-in SDK raw-history motion route
         shell: pwsh
         run: |
-          python -c "from pathlib import Path; rows=[f'alpha_sdk_motion_frame={i} raw_history=1 explicit_owner=1' for i in range(6)]; assert all(all(x in (Path('host')/(m+'.txt')).read_text() for x in rows) for m in ['same-off','same-on']); print('PASS: 12 SDK raw-history owner calls with actual FSR, zero-jitter fixture')"
+          python experiments/realism-lite/d3d12/sdk-motion-verify.py 'baseline/DeckBild Lab/fsr-preflight.exe' candidate ffx-sdk/Kits/FidelityFX/signedbin sdk-motion host
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Explicit context epoch and revocation evidence
         shell: pwsh
@@ -205,5 +205,7 @@ jobs:
             host/*.txt
             half-io/*.txt
             half-io/*.json
+            sdk-motion/*.txt
+            sdk-motion/*.json
             build/imports.txt
           if-no-files-found: warn
