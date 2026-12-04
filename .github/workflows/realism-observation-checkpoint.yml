@@ -1,7 +1,7 @@
-name: Qualify managed FSR live checkpoints on exact released package
+name: Qualify profile revalidation boundaries on exact DeckBild package
 on:
   push:
-    branches: [experimental/native-lease-failclosed]
+    branches: [experimental/profile-revalidation-2026-12-04]
     paths: ['.github/workflows/realism-observation-checkpoint.yml','experiments/realism-lite/fixed-measurement/*checkpoint*.py']
 permissions:
   contents: read
@@ -15,8 +15,8 @@ jobs:
           persist-credentials: false
       - name: Fetch exact current DeckBild
         run: |
-          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.79/DeckBild-0.3.79.zip
-          echo 'b82b72727140b4bcf13b7a5d52291a42e2993e6708575f7ebdfab4b8a2735f95  /tmp/base.zip' | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.80/DeckBild-0.3.80.zip
+          echo '6ba26a74e602d53d8fa9891fea02cebb582020dd1126b7a5032f35c8a5729c8b  /tmp/base.zip' | sha256sum -c
           python3 experiments/realism-lite/fixed-measurement/build_checkpoint_package.py /tmp/base.zip out
       - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
         run: |
@@ -29,7 +29,7 @@ jobs:
           (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
       - uses: actions/upload-artifact@v4
         with:
-          name: managed-fsr-checkpoint-ci-only
+          name: DeckBild-0.3.81-profile-revalidation-CI
           path: |
             out/*.zip
             out/SHA256SUMS

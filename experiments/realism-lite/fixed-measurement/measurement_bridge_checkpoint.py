@@ -8,6 +8,7 @@ SCHEMA=1
 REQUEST_LIMIT=32768
 RESPONSE_LIMIT=1024*1024
 RUN=re.compile(r"[0-9a-f]{32}")
+PROFILE_ERRORS=frozenset({"observer_pin_unavailable","observer_profile_read_failed","observer_profile_record_invalid","observer_game_lookup_failed","observer_patch_check_failed"})
 
 def check(ok,code):
     if not ok:raise ValueError(code)
@@ -92,14 +93,34 @@ class SessionBridge:
         try:return bool(self.state())
         except (OSError,ValueError,TypeError):return True # fail closed
     def profile(self,record=None):
-        from realism_pin import ID
-        p=self.plugin._read(APP)
+        # Distinguish read-only boundaries without leaking exception messages,
+        # paths, or weakening the existing ownership checks.
+        try:
+            from realism_pin import ID
+        except Exception:
+            raise ValueError("observer_pin_unavailable") from None
+        try:
+            p=self.plugin._read(APP)
+        except Exception:
+            raise ValueError("observer_profile_read_failed") from None
+        check(type(p) is dict,"observer_profile_record_invalid")
         check(p.get("phase")=="done" and p.get("files_ready") is True and p.get("scale")=="fsr3" and p.get("fg")=="off"
               and p.get("opti_version")==ID and p.get("observation_log_before") is not None
               and p.get("opti_proxy")=="dxgi.dll","profile_not_confirmed")
-        patcher,game,target=self.plugin._game(APP)
-        check(str(target)==p.get("target") and patcher._patched_as(target,ID,"dxgi.dll"),"profile_changed")
-        if record:check(digest(p["launch"])==record.get("launch_sha"),"profile_changed")
+        check(type(p.get("launch")) is str and type(p.get("target")) is str
+              and type(p.get("observation_started_ns")) is int,"observer_profile_record_invalid")
+        if record:
+            check(digest(p["launch"])==record.get("launch_sha"),"profile_changed")
+        try:
+            patcher,game,target=self.plugin._game(APP)
+        except Exception:
+            raise ValueError("observer_game_lookup_failed") from None
+        check(str(target)==p["target"],"profile_changed")
+        try:
+            patched=patcher._patched_as(target,ID,"dxgi.dll")
+        except Exception:
+            raise ValueError("observer_patch_check_failed") from None
+        check(bool(patched),"profile_changed")
         return p,target
     def checkpoint_observation(self,current):
         # Called only by the existing fixed measurement probe. A validated
@@ -129,7 +150,7 @@ class SessionBridge:
             current["observation_checkpoint_status"]=code if code in {
                 "observation_log_missing","observation_log_unsafe","observation_log_stale",
                 "observation_log_changed","observation_backend_missing","profile_changed",
-                "profile_not_confirmed"} else "observation_invalid_receipt"
+                "profile_not_confirmed"}|PROFILE_ERRORS else "observation_invalid_receipt"
         try:save_json(self.record,current)
         except (OSError,ValueError,TypeError):
             # A measurement-only checkpoint must not interrupt game polling.
@@ -156,7 +177,7 @@ class SessionBridge:
                         "launch_sha":digest(p["launch"]),"live_attach":True,"baseline":baseline,"selection":requested}
             except (ValueError,OSError) as e:
                 code=str(e)
-                reason="observer_not_loaded" if code=="profile_not_confirmed" else "observer_profile_changed" if code=="profile_changed" else "observation_missing"
+                reason="observer_not_loaded" if code=="profile_not_confirmed" else "observer_profile_changed" if code=="profile_changed" else code if code in PROFILE_ERRORS else "observation_missing"
                 record={"schema":SCHEMA,"run":run,"phase":"armed","started_ns":started,"seen_running":True,
                         "live_attach":True,"passive":True,"selection":requested,"observer_reason":reason}
             save_json(self.record,record)
@@ -270,7 +291,7 @@ class SessionBridge:
             # profile revalidation which used to escape as bridge_failed.
             try:p,target=self.profile(current)
             except ValueError as e:
-                if str(e) in ("profile_changed","profile_not_confirmed"):raise
+                if str(e) in ("profile_changed","profile_not_confirmed") or str(e) in PROFILE_ERRORS:raise
                 raise ValueError("observer_profile_check_failed") from None
             except Exception:raise ValueError("observer_profile_check_failed") from None
             try:
@@ -390,7 +411,7 @@ class SessionBridge:
             body={"ok":True,"result":result}
         except Exception as e:
             codes={"invalid_request","invalid_consent","unsafe_settings","unsafe_record","record_limit","session_busy","session_missing","profile_recovery_required","profile_changed","profile_prepare_failed","profile_not_confirmed","game_running","invalid_phase","launch_not_confirmed","game_not_observed","observation_missing","observation_log_missing","observation_log_unsafe","observation_log_stale","observation_log_changed","observation_backend_missing","observation_log_incomplete","observation_log_invalid","observation_invalid_receipt","observer_not_loaded","observer_profile_changed","peer_invalid","request_limit"}
-            codes.update({"observer_profile_check_failed","observation_module_unavailable","observation_journal_failed"})
+            codes.update({"observer_profile_check_failed","observation_module_unavailable","observation_journal_failed"}|PROFILE_ERRORS)
             code=str(e) if isinstance(e,ValueError) and str(e) in codes else "bridge_failed"
             # Never include exception messages, paths or stack traces.
             if code=="bridge_failed" and type(locals().get("r")) is dict:

@@ -140,6 +140,33 @@ class FixedBridgeTests(Observation):
                 self.assertEqual((await rpc("release"))["result"]["phase"],"released")
             finally:await self.bridge.stop()
         asyncio.run(exercise())
+    def test_profile_revalidation_boundaries_fail_closed(self):
+        p=self.activate("fsr3",self.original)
+        self.call("prepare",before=p["launch"],consent=True)
+        self.call("confirm",options=p["launch"]);self.call("arm",options=p["launch"])
+        self.running=True
+        log=self.target/"DeckBildFSRObservation.log"
+        log.write_text(A+"\n")
+        self.call("probe");self.running=False
+        saved=self.bridge.state()
+        self.assertIn("checkpoint_report",saved)
+        for obj,attr,code in (
+            (self.plugin,"_read","observer_profile_read_failed"),
+            (self.plugin,"_game","observer_game_lookup_failed"),
+            (self.patcher,"_patched_as","observer_patch_check_failed"),
+        ):
+            with patch.object(obj,attr,side_effect=RuntimeError("/private/path")):
+                with self.assertRaisesRegex(ValueError,"^"+code+"$"):self.call("collect")
+            self.assertEqual(self.bridge.state(),saved)
+        with patch.object(self.plugin,"_read",return_value={**self.plugin._read(self.appid),"launch":None}):
+            with self.assertRaisesRegex(ValueError,"^observer_profile_record_invalid$"):self.call("collect")
+        with patch.object(self.patcher,"_patched_as",return_value=False):
+            with self.assertRaisesRegex(ValueError,"^profile_changed$"):self.call("collect")
+        self.assertEqual(self.bridge.state(),saved)
+        result=self.call("collect")
+        self.assertFalse(result["report"]["execution"])
+        self.assertFalse(result["report"]["runtime_approved"])
+        self.assertEqual(self.call("release")["phase"],"released")
     def test_restore_regular_profile(self):
         old_launch=self.apply("fsr3","off",self.original)
         old=self.plugin._read(self.appid)
@@ -228,5 +255,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())
