@@ -21,6 +21,15 @@ def has_submit_gate(launch):
     tokens=launch.split()
     return tokens[:2]==["DECKBILD_REALISM_INSPECT=1","DECKBILD_REALISM_SUBMIT_OBSERVE=1"] and sum(t.startswith("DECKBILD_REALISM_INSPECT=") for t in tokens)==1 and sum(t.startswith("DECKBILD_REALISM_SUBMIT_OBSERVE=") for t in tokens)==1
 
+def legacy_measurement_launch(launch):
+    # Only migrate the precise, previously emitted observer launch form.
+    # Do not parse/rewrite arbitrary shell fragments or user-provided flags.
+    prefix="DECKBILD_REALISM_INSPECT=1 "
+    if type(launch) is not str or not launch.startswith(prefix) or launch.count("DECKBILD_REALISM_INSPECT")!=1 or "DECKBILD_REALISM_SUBMIT_OBSERVE" in launch:
+        return None
+    candidate=prefix+"DECKBILD_REALISM_SUBMIT_OBSERVE=1 "+launch[len(prefix):]
+    return candidate if has_submit_gate(candidate) and len(candidate.encode())<=16384 else None
+
 def selection(p):
     # This is the selected DeckBild profile, not a claim about the game's native backend.
     if p is None:return {"app_id":292030,"api":"unknown","scale":"stock","fg":"unknown"}
@@ -126,7 +135,12 @@ class SessionBridge:
         check(type(p.get("launch")) is str and type(p.get("target")) is str
               and type(p.get("observation_started_ns")) is int,"observer_profile_record_invalid")
         if record:
-            check(digest(p["launch"])==record.get("launch_sha"),"profile_changed")
+            if record.get("launch_only") is True:
+                expected=legacy_measurement_launch(p["launch"])
+                check(expected is not None and digest(expected)==record.get("launch_sha")
+                      and digest(p["launch"])==record.get("before_sha")
+                      and profile_digest(p)==record.get("prior_sha"),"profile_changed")
+            else:check(digest(p["launch"])==record.get("launch_sha"),"profile_changed")
         try:
             patcher,game,target=self.plugin._observer_game(APP)
         except Exception:
@@ -209,7 +223,8 @@ class SessionBridge:
         from live_measurement_lease import renew
         try:
             p,target=self.profile(current)
-            check(has_submit_gate(p["launch"]),"observer_submit_gate_missing")
+            effective=legacy_measurement_launch(p["launch"]) if current.get("launch_only") is True else p["launch"]
+            check(has_submit_gate(effective),"observer_submit_gate_missing")
             # Persist the exact local target before writing the capability.
             if current.get("lease_target")!=str(target):
                 check("lease_target" not in current,"profile_changed")
@@ -307,6 +322,9 @@ class SessionBridge:
                 if current.get("passive"):
                     check(digest(before)==current["before_sha"],"profile_changed")
                     return {"phase":current["phase"],"launch":before,"selection":current["selection"],"passive":True}
+                if current.get("launch_only") is True:
+                    p,_=self.profile(current)
+                    return {"phase":current["phase"],"launch":legacy_measurement_launch(p["launch"]),"selection":current["selection"]}
                 p=self.plugin._read(APP)
                 check(p.get("files_ready") is True and digest(p["launch"])==current.get("launch_sha"),"profile_changed")
                 return {"phase":current["phase"],"launch":p["launch"],"selection":current.get("selection",selection(p))}
@@ -336,8 +354,19 @@ class SessionBridge:
                 check(previous.get("phase")=="done" and previous.get("files_ready") is True
                       and previous.get("launch")==before,"profile_recovery_required")
                 if previous.get("opti_version")==ID and previous.get("scale")=="fsr3" and previous.get("fg")=="off":
-                    # Existing user-owned observer: borrow it without modifying files/options.
+                    # Existing user-owned observer: keep its files/profile untouched.
+                    # Legacy 0.3.85/86 launch options need a temporary second gate.
                     self.profile()
+                    if not has_submit_gate(before):
+                        launch=legacy_measurement_launch(before)
+                        check(launch is not None,"profile_recovery_required")
+                        patcher,game,target=self.plugin._game(APP)
+                        check(str(target)==previous["target"],"profile_changed")
+                        record={"schema":SCHEMA,"run":run,"phase":"prepared","before_sha":digest(before),
+                                "launch_sha":digest(launch),"launch_only":True,"prior":None,
+                                "prior_sha":profile_digest(previous),"selection":requested}
+                        save_json(self.record,record)
+                        return {"phase":"prepared","launch":launch,"selection":requested}
                     record={"schema":SCHEMA,"run":run,"phase":"prepared","before_sha":digest(before),
                             "launch_sha":digest(before),"borrowed":True,"selection":requested}
                     save_json(self.record,record)
@@ -511,6 +540,13 @@ class SessionBridge:
             check(not self.runtime.processes(APP),"game_running")
             opts=r["options"]
             check(type(opts) is str and len(opts.encode())<=16384,"launch_not_confirmed")
+            if current.get("launch_only") is True:
+                check(current["phase"] in ("restore_pending","restore_prepared"),"profile_recovery_required")
+                p,_=self.profile(current)
+                check(digest(opts) in (current["before_sha"],current["launch_sha"]),"profile_changed")
+                current.update(phase="restore_prepared",restore_launch=p["launch"],restore_sha=profile_digest(p))
+                save_json(self.record,current)
+                return {"phase":"restore_prepared","launch":p["launch"]}
             if self.reconcile_replaced_profile(current,opts):
                 return {"phase":"released","recovery":"verified_current_profile_preserved"}
             if current["phase"] in ("restore_applying","restore_conflict"):
@@ -548,7 +584,9 @@ class SessionBridge:
             opts=r["options"]
             check(type(opts) is str and digest(opts)==current["before_sha"],"launch_not_confirmed")
             check(profile_digest(self.plugin._read(APP))==current["restore_sha"],"profile_changed")
-            self.plugin._finish(APP,opts)
+            if current.get("launch_only") is True:
+                self.profile(current)
+            else:self.plugin._finish(APP,opts)
             self.record.unlink(missing_ok=True)
             return {"phase":"released"}
         raise ValueError("invalid_request")

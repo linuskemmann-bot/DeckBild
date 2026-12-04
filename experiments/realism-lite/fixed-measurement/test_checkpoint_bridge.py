@@ -57,6 +57,38 @@ class FixedBridgeTests(Observation):
         self.assertEqual(self.plugin._read(self.appid),profile)
         self.assertEqual({f.name:f.read_bytes() for f in self.target.iterdir() if f.is_file()},files)
         self.assertEqual(self.call("prepare",before=None,consent=True)["phase"],"needs_options")
+    def test_legacy_observer_launch_only_roundtrip(self):
+        from measurement_bridge import has_submit_gate,legacy_measurement_launch
+        from live_measurement_lease import NAME
+        self.activate("fsr3",self.original)
+        old=self.plugin._read(self.appid)
+        old["launch"]=old["launch"].replace("DECKBILD_REALISM_SUBMIT_OBSERVE=1 ","")
+        # Simulate the exact persisted pre-fix profile, not a change to the DLL.
+        self.profile.write_text(json.dumps(old))
+        before=self.plugin._read(self.appid);old_launch=before["launch"]
+        original_files={f.name:f.read_bytes() for f in self.target.iterdir() if f.is_file()}
+        with patch.object(self.plugin,"_apply",side_effect=AssertionError("launch-only must not patch")),patch.object(self.plugin,"_reset",side_effect=AssertionError("launch-only must not reset")),patch.object(self.plugin,"_finish",side_effect=AssertionError("launch-only must not modify profile")):
+            p=self.call("prepare",before=old_launch,consent=True);launch=p["launch"]
+            self.assertTrue(has_submit_gate(launch))
+            self.assertEqual(self.call("prepare",before=old_launch,consent=True)["launch"],launch)
+            self.assertEqual(self.call("prepare",before=launch,consent=True)["launch"],launch)
+            self.call("confirm",options=launch);self.call("arm",options=launch)
+            self.assertTrue((self.target/NAME).exists())
+            self.running=True
+            self.call("probe")
+            self.assertEqual(self.call("release")["phase"],"restore_pending")
+            self.assertFalse((self.target/NAME).exists())
+            with self.assertRaisesRegex(ValueError,"game_running"):self.call("restore_plan",options=launch)
+            self.running=False
+            with self.assertRaisesRegex(ValueError,"profile_changed"):self.call("restore_plan",options="external edit")
+            self.assertEqual(self.call("restore_plan",options=launch)["launch"],old_launch)
+            self.assertEqual(self.call("restore_plan",options=old_launch)["launch"],old_launch)
+            self.call("restore_confirm",options=old_launch)
+        self.assertFalse(self.bridge.active())
+        self.assertEqual(self.plugin._read(self.appid),before)
+        self.assertEqual({f.name:f.read_bytes() for f in self.target.iterdir() if f.is_file()},original_files)
+        self.assertIsNone(legacy_measurement_launch(old_launch+" DECKBILD_REALISM_SUBMIT_OBSERVE=0"))
+        print("PASS exact legacy observer launch-only transaction, no game file or profile writes")
     def test_exact_production_launch_contract(self):
         from measurement_bridge import has_submit_gate
         from live_measurement_lease import NAME,PAT
@@ -427,5 +459,5 @@ class FixedBridgeTests(Observation):
         asyncio.run(exercise())
         self.assertTrue(self.bridge.path.is_symlink())
 if __name__=="__main__":
-    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_exact_production_launch_contract","test_foreign_submit_gate_rejected","test_reconcile_manually_reapplied_profile","test_measurement_lease_borrowed_profile","test_live_gpu_values_when_legacy_backend_missing","test_direct_game_inputs_when_backend_missing","test_route_receipt_when_backend_missing","test_real_locator_running_game_observation","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
+    result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(FixedBridgeTests(n) for n in ("test_exact_transaction","test_legacy_observer_launch_only_roundtrip","test_exact_production_launch_contract","test_foreign_submit_gate_rejected","test_reconcile_manually_reapplied_profile","test_measurement_lease_borrowed_profile","test_live_gpu_values_when_legacy_backend_missing","test_direct_game_inputs_when_backend_missing","test_route_receipt_when_backend_missing","test_real_locator_running_game_observation","test_profile_revalidation_boundaries_fail_closed","test_live_checkpoint_survives_log_loss","test_invalid_receipt_has_precise_error","test_cache_write_failure_keeps_valid_report","test_socket_full_lifecycle_and_exact_errors","test_attach_snapshot_excludes_old_frames","test_restore_regular_profile","test_borrow_existing_observer","test_stock_before_launch_no_modification","test_stock_live_attach_no_modification","test_stock_no_steam_options_dependency","test_managed_preflight_has_no_side_effects","test_local_socket","test_unsafe_socket")))
     sys.exit(not result.wasSuccessful())
