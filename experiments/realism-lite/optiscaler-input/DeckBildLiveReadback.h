@@ -98,7 +98,7 @@ class Journal {
  static constexpr UINT Grid=16,Rows=Grid,MaxWidth=4096,MaxHeight=4096;
  static constexpr UINT64 MaxReadback=8ull*1024*1024,MaxAlloc=8ull*1024*1024;
  enum class Phase {Empty,Recorded,Closed,Executing,Submitted,ResetSeen,Quarantined};
- struct ResourceState {ID3D12Resource* resource=nullptr;D3D12_RESOURCE_STATES state{};bool whole=false;bool split=false;D3D12_RESOURCE_STATES before{},after{};UINT subresource=0;};
+ struct ResourceState {ComPtr<IUnknown> resource;D3D12_RESOURCE_STATES state{};bool whole=false;bool split=false;D3D12_RESOURCE_STATES before{},after{};UINT subresource=0;};
  struct Entry {ComPtr<IUnknown> id;uint64_t gen=0;DWORD thread=0;bool open=false;UINT replace=0;std::array<ResourceState,256> states{};};
  struct Slot {
   Phase phase=Phase::Empty;ComPtr<IUnknown> listId,queueId;
@@ -149,7 +149,8 @@ class Journal {
  // additional pixel-read bit and, for planar depth only, depth-read bit
  // are legal in D3D12; never infer either from FFX.
  static bool known(const Entry& e,ID3D12Resource* r,D3D12_RESOURCE_STATES& observed,bool planar=false)noexcept{
-  for(const auto& x:e.states)if(x.resource==r){
+  const auto id=identity(r);if(!id)return false;
+  for(const auto& x:e.states)if(x.resource.Get()==id.Get()){
    constexpr UINT required=UINT(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
    const UINT allowed=required|UINT(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)|
        (planar?UINT(D3D12_RESOURCE_STATE_DEPTH_READ):0u);
@@ -244,47 +245,51 @@ public:
   *e=Entry{};e->id=id;e->gen=++serial_;e->thread=GetCurrentThreadId();e->open=true;
  }
  void InvalidateList(ID3D12GraphicsCommandList* l)noexcept{
-  if(internal)return;auto id=identity(l);std::scoped_lock lock(lock_);if(auto* e=find(id.Get()))e->open=false;
+  if(internal)return;auto id=identity(l);std::scoped_lock lock(lock_);if(auto* e=find(id.Get())){e->open=false;for(auto& x:e->states)x=ResourceState{};}
  }
  void Barriers(ID3D12GraphicsCommandList* l,UINT n,const D3D12_RESOURCE_BARRIER* b)noexcept{
   if(internal)return;auto id=identity(l);std::scoped_lock lock(lock_);auto* e=find(id.Get());
   if(!e||!e->open)return;
-  if(e->thread!=GetCurrentThreadId()||!b||!n||n>1024){e->open=false;return;}
+  if(e->thread!=GetCurrentThreadId()||!b||!n||n>1024){e->open=false;for(auto& x:e->states)x=ResourceState{};return;}
   for(UINT i=0;i<n;++i){
    const auto& v=b[i];
    if(v.Type==D3D12_RESOURCE_BARRIER_TYPE_UAV&&v.Flags==D3D12_RESOURCE_BARRIER_FLAG_NONE)continue;
    if(v.Type==D3D12_RESOURCE_BARRIER_TYPE_ALIASING&&v.Flags==D3D12_RESOURCE_BARRIER_FLAG_NONE){
     // A wildcard alias can affect any resource. Forget receipts, never infer
     // a state. A later explicit transition can re-establish proof.
-    if(!v.Aliasing.pResourceBefore||!v.Aliasing.pResourceAfter){for(auto& x:e->states)x=ResourceState{};}
-    else for(auto& x:e->states)if(x.resource==v.Aliasing.pResourceBefore||x.resource==v.Aliasing.pResourceAfter)x=ResourceState{};
+    const auto before=identity(v.Aliasing.pResourceBefore),after=identity(v.Aliasing.pResourceAfter);
+    if(!before||!after){for(auto& x:e->states)x=ResourceState{};}
+    else for(auto& x:e->states)if(x.resource.Get()==before.Get()||x.resource.Get()==after.Get())x=ResourceState{};
     continue;
    }
-   if(v.Type!=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION||!v.Transition.pResource){e->open=false;return;}
+   if(v.Type!=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION||!v.Transition.pResource){e->open=false;for(auto& x:e->states)x=ResourceState{};return;}
    auto r=v.Transition.pResource;auto d=r->GetDesc();
    const bool planar=d.Format==DXGI_FORMAT_R32G8X24_TYPELESS;
    // Ignore unrelated resources before evaluating flags or subresources.
    if(!planar&&d.Format!=DXGI_FORMAT_R32_FLOAT&&d.Format!=DXGI_FORMAT_R16G16_FLOAT)continue;
    if(planar&&d.MipLevels==1&&d.DepthOrArraySize==1&&v.Transition.Subresource==1)continue;
-   ResourceState* state=nullptr;for(auto& x:e->states)if(x.resource==r){state=&x;break;}
+   // Retain canonical COM identity for the open generation only. A recycled
+   // interface address cannot inherit another resource's observed state.
+   const auto resourceId=identity(r);if(!resourceId){e->open=false;for(auto& x:e->states)x=ResourceState{};return;}
+   ResourceState* state=nullptr;for(auto& x:e->states)if(x.resource.Get()==resourceId.Get()){state=&x;break;}
    if(!state)for(auto& x:e->states)if(!x.resource){state=&x;break;}
    if(!state){state=&e->states[e->replace++%e->states.size()];*state=ResourceState{};}
    const bool whole=v.Transition.Subresource==D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES||
         (v.Transition.Subresource==0&&d.MipLevels==1&&d.DepthOrArraySize==1);
    const bool priorOK=!state->resource||(!state->split&&(!state->whole||state->state==v.Transition.StateBefore));
    if(v.Flags==D3D12_RESOURCE_BARRIER_FLAG_NONE&&whole&&priorOK){
-    *state={r,v.Transition.StateAfter,true};continue;
+    *state={resourceId,v.Transition.StateAfter,true};continue;
    }
    if(v.Flags==D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY&&whole&&priorOK){
-    *state={r,{},false,true,v.Transition.StateBefore,v.Transition.StateAfter,v.Transition.Subresource};continue;
+    *state={resourceId,{},false,true,v.Transition.StateBefore,v.Transition.StateAfter,v.Transition.Subresource};continue;
    }
-   if(v.Flags==D3D12_RESOURCE_BARRIER_FLAG_END_ONLY&&whole&&state->resource==r&&state->split&&
+   if(v.Flags==D3D12_RESOURCE_BARRIER_FLAG_END_ONLY&&whole&&state->resource.Get()==resourceId.Get()&&state->split&&
       state->before==v.Transition.StateBefore&&state->after==v.Transition.StateAfter&&state->subresource==v.Transition.Subresource){
-    *state={r,v.Transition.StateAfter,true};continue;
+    *state={resourceId,v.Transition.StateAfter,true};continue;
    }
    // Unknown/split/mismatched transition invalidates only this resource.
    // Do not admit it until a new explicit whole transition establishes state.
-   *state={r,{},false};
+   *state={resourceId,{},false};
   }
  }
  Admission Status()noexcept{
@@ -364,7 +369,7 @@ public:
  }
  void Close(ID3D12GraphicsCommandList* l,HRESULT hr)noexcept{
   if(internal)return;auto id=identity(l);std::scoped_lock lock(lock_);
-  if(auto* e=find(id.Get()))e->open=false;
+  if(auto* e=find(id.Get())){e->open=false;for(auto& x:e->states)x=ResourceState{};}
   if(slot_.listId.Get()!=id.Get()||slot_.phase==Phase::Empty)return;
   if(SUCCEEDED(hr)&&slot_.phase==Phase::Recorded)slot_.phase=Phase::Closed;
   else if(slot_.phase!=Phase::Closed&&slot_.phase!=Phase::ResetSeen)quarantine();
