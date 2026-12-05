@@ -1,0 +1,106 @@
+name: Linux Wine and VKD3D native depth readback qualification
+on:
+  push:
+    branches: [experimental/resource-state-contract-2026-12-05]
+    paths: ['.github/workflows/resource-state-vkd3d.yml','experiments/realism-lite/optiscaler-input/build-vkd3d-fixture.py']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 56f9486d28f9875b0d5e68d3c867c4e169cb2b33
+          path: lab
+          sparse-checkout: experiments/native-render-probe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          sparse-checkout: |
+            OptiScaler/include/detours
+            OptiScaler/library/detours
+          persist-credentials: false
+      - run: python experiments/realism-lite/optiscaler-input/build-detour-fixture.py experiments/realism-lite/optiscaler-input/live-detour-fixture.cpp
+      - run: python experiments/realism-lite/optiscaler-input/build-vkd3d-fixture.py experiments/realism-lite/optiscaler-input/live-detour-fixture.cpp
+      - name: Compile exact native readback fixture for Wine/VKD3D
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ilab\experiments\native-render-probe /Ipinned-source\experiments\realism-lite\d3d12 /Iupstream\OptiScaler\include\detours experiments\realism-lite\optiscaler-input\live-detour-fixture.cpp /link upstream\OptiScaler\library\detours\detours.lib d3d12.lib dxgi.lib d3dcompiler.lib /OUT:live-readback-fixture.exe
+          if errorlevel 1 exit /b 1
+          python experiments\realism-lite\fixed-measurement\run_host_contract_windows.py
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vkd3d-native-readback-exe
+          path: live-readback-fixture.exe
+          if-no-files-found: error
+  linux:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vkd3d-native-readback-exe
+          path: run
+      - name: Install isolated software Vulkan and Wine
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine64 mesa-vulkan-drivers vulkan-tools xvfb xauth zstd
+          vulkaninfo --summary
+      - name: Exact VKD3D-Proton and DXVK binaries
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o vkd3d.tar.zst https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst
+          echo '48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b  vkd3d.tar.zst' | sha256sum -c
+          tar --zstd -xf vkd3d.tar.zst
+          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v3.2/dxvk-3.2.tar.gz
+          echo '17449ed21602377971289eb2984750699825ac1bac3bbfa2426b2bba0f355692  dxvk.tar.gz' | sha256sum -c
+          tar -xf dxvk.tar.gz
+          cp "$(find vkd3d-proton-3.2 -path '*/x64/d3d12.dll' -print -quit)" run/
+          cp "$(find vkd3d-proton-3.2 -path '*/x64/d3d12core.dll' -print -quit)" run/
+          cp "$(find dxvk-3.2 -path '*/x64/dxgi.dll' -print -quit)" run/
+      - name: Run actual D3D12 copies over Vulkan, no real game
+        run: |
+          set -euo pipefail
+          export WINEPREFIX="$RUNNER_TEMP/deckbild-vkd3d-prefix"
+          export WINEARCH=win64 WINEDEBUG=-all WINEDLLOVERRIDES='d3d12,d3d12core,dxgi=n' VKD3D_DEBUG=warn DXVK_LOG_LEVEL=warn
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -iname '*lvp*.json' -print -quit)"
+          test -f "$VK_ICD_FILENAMES"
+          cd run
+          xvfb-run -a /usr/lib/wine/wine64 live-readback-fixture.exe 2>&1 | tee ../vkd3d-evidence.log
+          grep -F 'PASS Wine VKD3D native depth-plane and signed motion values' ../vkd3d-evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-vkd3d-evidence
+          path: vkd3d-evidence.log
+          if-no-files-found: warn
