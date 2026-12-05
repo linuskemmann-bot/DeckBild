@@ -8,7 +8,7 @@ from build_fixed_pair import entries
 root=Path(sys.argv[1])
 def digest(data):return hashlib.sha256(data).hexdigest()
 def one(z,name):
-    names=[n for n in z.namelist() if n.rsplit("/",1)[-1]==name and "/tests/" not in n]
+    names=[n for n in z.namelist() if n.endswith("/"+name) and "/tests/" not in n]
     assert len(names)==1,(name,names)
     return names[0],z.read(names[0]).decode("utf-8-sig")
 def block(s,node):return ast.get_source_segment(s,node)
@@ -31,13 +31,16 @@ with zipfile.ZipFile(root/"DeckBild-0.3.93.zip") as z:
     print("PACKAGED_NATIVE_FILES",json.dumps([{"name":n,"size":files[n].file_size,"sha256":digest(z.read(n))} for n in files if n.lower().endswith((".dll",".exe",".7z"))]),flush=True)
     # Exact shipped code, not the mock installer. Bounded static evidence for
     # dependency provenance, runtime discovery, and the startup-only gate.
-    for basename in ("realism_install.py","library.py","patcher.py","runtime.py"):
-        try:name,s=one(z,basename)
+    print("PACKAGE_SUPPORT_MANIFESTS",json.dumps([{"name":n,"size":files[n].file_size,"sha256":digest(z.read(n))} for n in files if n.startswith(p+"realism/") and n.endswith(".json")]),flush=True)
+    for name_key in ("py_modules/realism_install.py","deckyscaler/application/library.py","deckyscaler/domain/library.py","deckyscaler/application/patcher.py","deckyscaler/infrastructure/runtime.py"):
+        basename=name_key.rsplit("/",1)[-1]
+        try:name,s=one(z,name_key)
         except AssertionError as e:
             print("SOURCE_LOOKUP_UNRESOLVED",str(e),flush=True)
             raise
         tree=ast.parse(s)
         print("PACKAGED_SOURCE",name,"sha256",digest(s.encode()),flush=True)
+        if basename=="realism_install.py":print(s,flush=True)
         for node in ast.walk(tree):
             if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and (
                 (basename=="realism_install.py" and re.search(r"ensure|install|source|download|verif|extract|asset",node.name,re.I)) or
