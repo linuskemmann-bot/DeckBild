@@ -33,12 +33,18 @@ inline Layout Parse(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& v) noexcept{
        case D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE:{
           auto& t=p.DescriptorTable;if(!t.NumDescriptorRanges||t.NumDescriptorRanges>64||!t.pDescriptorRanges)return;
           bool sampler=t.pDescriptorRanges[0].RangeType==D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
+          UINT64 end=0,extent=0;bool bounded=true;
           for(UINT j=0;j<t.NumDescriptorRanges;j++){
              auto& x=t.pDescriptorRanges[j];
              if(!x.NumDescriptors||x.NumDescriptors==UINT_MAX||
                 (x.RangeType==D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER)!=sampler)return;
+             UINT64 start=x.OffsetInDescriptorsFromTableStart==D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND?end:x.OffsetInDescriptorsFromTableStart;
+             end=start+x.NumDescriptors;if(end>4096)bounded=false;
+             if(end>extent)extent=end;
           }
-          r={K::Table,0,sampler?D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV};add=1;break;
+          // Preserve passive observation even for a very large range.
+          // Zero extent is deliberately inadmissible for the alpha lease.
+          r={K::Table,0,sampler?D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER:D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,bounded?UINT(extent):0u};add=1;break;
        }
        default:return;
        }
