@@ -117,6 +117,7 @@ class HostRecorder {
     // Keep only owned resource handles and the scalar metadata consumed by Prepare.
     auto& d=next.descriptor;d.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
     d.renderSize=current.renderSize;d.preExposure=current.preExposure;
+    d.jitterOffset=current.jitterOffset;d.motionVectorScale=current.motionVectorScale;
     d.cameraNear=current.cameraNear;d.cameraFar=current.cameraFar;
     d.viewSpaceToMetersFactor=current.viewSpaceToMetersFactor;
     d.color=ffxApiGetResourceDX12(next.color.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
@@ -240,7 +241,7 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false,bool fsr316Motion=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
@@ -304,6 +305,7 @@ private:
        }
        if(!proof.history)return false;
        const auto& history=*prior;
+       if(fsr316Motion&&(!ownedHistory||!Fsr316RawHistoryMotion(modelCurrent,history,flags,previousFlags,scaleX,scaleY,jitterX,jitterY)))return false;
        Parameters params{};
        if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion,planarDepth))return false;
        const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
@@ -407,10 +409,10 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false,bool fsr316Motion=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,planarDepth,measureCost);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,planarDepth,measureCost,fsr316Motion);
  }
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
  bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{
