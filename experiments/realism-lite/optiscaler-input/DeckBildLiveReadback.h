@@ -99,7 +99,7 @@ class Journal {
  static constexpr UINT64 MaxReadback=8ull*1024*1024,MaxAlloc=8ull*1024*1024;
  enum class Phase {Empty,Recorded,Closed,Executing,Submitted,ResetSeen,Quarantined};
  struct ResourceState {ID3D12Resource* resource=nullptr;D3D12_RESOURCE_STATES state{};bool whole=false;bool split=false;D3D12_RESOURCE_STATES before{},after{};UINT subresource=0;};
- struct Entry {ComPtr<IUnknown> id;uint64_t gen=0;DWORD thread=0;bool open=false;UINT replace=0;std::array<ResourceState,64> states{};};
+ struct Entry {ComPtr<IUnknown> id;uint64_t gen=0;DWORD thread=0;bool open=false;UINT replace=0;std::array<ResourceState,256> states{};};
  struct Slot {
   Phase phase=Phase::Empty;ComPtr<IUnknown> listId,queueId;
   ComPtr<ID3D12Device> device;ComPtr<ID3D12GraphicsCommandList> list;
@@ -146,11 +146,13 @@ class Journal {
    d.Layout==D3D12_TEXTURE_LAYOUT_UNKNOWN&&flagsOK;
  }
  // Admit only an explicitly observed, complete shader-read state. The
- // additional pixel-read bit is legal in D3D12; never infer it from FFX.
- static bool known(const Entry& e,ID3D12Resource* r,D3D12_RESOURCE_STATES& observed)noexcept{
+ // additional pixel-read bit and, for planar depth only, depth-read bit
+ // are legal in D3D12; never infer either from FFX.
+ static bool known(const Entry& e,ID3D12Resource* r,D3D12_RESOURCE_STATES& observed,bool planar=false)noexcept{
   for(const auto& x:e.states)if(x.resource==r){
    constexpr UINT required=UINT(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-   constexpr UINT allowed=required|UINT(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+   const UINT allowed=required|UINT(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)|
+       (planar?UINT(D3D12_RESOURCE_STATE_DEPTH_READ):0u);
    const UINT bits=UINT(x.state);
    if(!x.whole||x.split||(bits&required)!=required||(bits&~allowed)!=0)return false;
    observed=x.state;return true;
@@ -312,7 +314,7 @@ public:
   auto id=identity(l);if(!id)return reject(AdmissionCode::Identity);std::scoped_lock lock(lock_);
   auto* e=find(id.Get());const bool cover=covered(l),thread=e&&e->thread==GetCurrentThreadId();
   D3D12_RESOURCE_STATES depthState{},motionState{};
-  const bool depth=e&&known(*e,z,depthState),motion=e&&known(*e,m,motionState);
+  const bool depth=e&&known(*e,z,depthState,planar),motion=e&&known(*e,m,motionState);
   if(status){status->mask=unsigned(hooksReady_)|unsigned(queueReady_)*2|unsigned(disabled_)*4|
     unsigned(cover)*8|unsigned(e!=nullptr)*16|unsigned(e&&e->open)*32|unsigned(thread)*64|
     unsigned(depth)*128|unsigned(motion)*256;status->phase=unsigned(slot_.phase);}
