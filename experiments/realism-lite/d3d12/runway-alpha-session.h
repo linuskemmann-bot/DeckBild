@@ -10,6 +10,7 @@ struct AlphaFrame {
  const HostRestore* restore=nullptr;
  const std::vector<ComPtr<IUnknown>>* dependencies=nullptr;
  const std::vector<HostRestore::TableLifetime>* tableLifetimes=nullptr;
+ const std::vector<HostRestore::BufferLifetime>* bufferLifetimes=nullptr;
  Evidence evidence{};
  UINT64 generation=0,frame=0;
  UINT flags=0;
@@ -105,13 +106,13 @@ public:
     auto bypass=[&](AlphaRoute r){a.route=r;beforeProvider();a.result=original(context,desc);return a;};
     if(!optedIn_||fault_)return bypass(AlphaRoute::BypassDisabled);
     if(!f||!context||!*context||*context!=context_||!desc||desc->type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
-       !device_||!f->restore||!f->dependencies||!f->tableLifetimes||!f->serializedOwner||!f->providerVerified||!f->profileVerified||
+       !device_||!f->restore||!f->dependencies||!f->tableLifetimes||!f->bufferLifetimes||!f->serializedOwner||!f->providerVerified||!f->profileVerified||
        !f->exactPlaneStates||!f->evidence.preUI||!f->evidence.native||!f->evidence.encoding||
        !f->evidence.projection||!f->evidence.motion||!f->evidence.states||!f->evidence.ownership||
        !f->evidence.externalFGOff)return bypass(AlphaRoute::BypassUnproven);
     auto& c=*reinterpret_cast<const ffxDispatchDescUpscale*>(desc);
     auto* l=static_cast<ID3D12GraphicsCommandList*>(c.commandList);
-    if(!l||!f->restore->VerifyAlphaLifetime(l,f->generation,*f->tableLifetimes,*f->dependencies))return bypass(AlphaRoute::BypassUnproven);
+    if(!l||!f->restore->VerifyAlphaLifetime(l,f->generation,*f->tableLifetimes,*f->bufferLifetimes,*f->dependencies))return bypass(AlphaRoute::BypassUnproven);
     if(Busy())Retire();
     if(Busy())return bypass(AlphaRoute::BypassBusy);
     if(!supports(c,*f))return bypass(AlphaRoute::BypassUnsupported);
