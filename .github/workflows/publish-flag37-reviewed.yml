@@ -1,0 +1,84 @@
+name: Publish tested device flag37 correction 0.3.95
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/publish-flag37-reviewed.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-flag37-reviewed-0.3.95
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild
+      TESTED_SHA: c74b4a81c1945c3a88736677cb046db7de0c944d
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c74b4a81c1945c3a88736677cb046db7de0c944d
+          persist-credentials: false
+      - name: Fetch exact qualified diagnostic packages
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47565236729 | jq -e '.conclusion=="success" and .head_sha=="c74b4a81c1945c3a88736677cb046db7de0c944d"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15952535078 | jq -e '.expired==false and .digest=="sha256:053e0c6242128ef649213780af691d3211198653f064c917763b43ede8c59b41" and .workflow_run.id==47565236729'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15952535078/zip > qualified.zip
+          echo '053e0c6242128ef649213780af691d3211198653f064c917763b43ede8c59b41  qualified.zip' | sha256sum -c
+          mkdir unpacked release
+          unzip -q qualified.zip -d unpacked
+          (cd unpacked && sha256sum -c SHA256SUMS)
+          cp "unpacked/DeckBild-0.3.95.zip" release/
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15952255461/zip > review.zip
+          echo '5c45fa491826d756e2edfa31fb5d33a1004518ca52480acc07f18a64e6529a78  review.zip' | sha256sum -c
+          unzip -q review.zip -d review
+          (cd review && echo 'd663c68007edcea5fa1e076ba9d2e1ae984ad2c05422d0e9aee987414d5b92bb  OptiScaler.dll' | sha256sum -c)
+          python3 - <<'PY'
+          import hashlib,zipfile
+          from pathlib import Path
+          with zipfile.ZipFile("release/DeckBild-0.3.95.zip") as z:
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()=="d663c68007edcea5fa1e076ba9d2e1ae984ad2c05422d0e9aee987414d5b92bb"
+          with zipfile.ZipFile("release/OptiScaler-corresponding-source-patch.zip","w",zipfile.ZIP_DEFLATED) as z:
+              for p in Path("review").iterdir():
+                  if p.is_file() and p.name!="OptiScaler.dll":z.write(p,p.name)
+              for p in Path("experiments/realism-lite/optiscaler-input").iterdir():
+                  if p.suffix in (".py",".h",".cpp"):z.write(p,"instrumentation/"+p.name)
+              for n in ("prepare-rejection-transport.py","build_flag37_review.py"):
+                  p=Path("experiments/realism-lite/fixed-measurement")/n;z.write(p,p.name)
+              for n in ("device-flag37-review.yml",):
+                  p=Path(".github/workflows")/n;z.write(p,n)
+              z.writestr("SOURCE.txt","Upstream OptiScaler 90d9568d576d93ebb2d6c1c207596d21e9900651; native instrumentation revision c74b4a81c1945c3a88736677cb046db7de0c944d; package build c74b4a81c1945c3a88736677cb046db7de0c944d. See upstream.patch and included headers/scripts.\n")
+          PY
+          gh release download v0.3.94 --pattern OptiScaler-LICENSE.txt --dir release
+          (cd release && echo '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  OptiScaler-LICENSE.txt' | sha256sum -c -)
+          (cd release && sha256sum 'DeckBild-0.3.95.zip' OptiScaler-corresponding-source-patch.zip OptiScaler-LICENSE.txt > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+      - name: Publish unchanged flag37 package and verify updater release
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          DeckBild 0.3.95 mit unverändertem LAB 0.4.56.
+          Gerätebericht 2245a42 belegt MotionFormat Code 5 aufgrund der exakten nativen R16G16_FLOAT-Flagkombination 37. Nur diese Kombination zusätzlich zugelassen; übrige Lease-, Zustands-, Listen-, Queue-, Fence- und Retirement-Prüfungen unverändert.
+          Kontrollierter tatsächlicher FFX/Wine-Integrationstest mit genau Flag 37: 8/8 Akzeptanzbedingungen, drei GPU-Readbacks und 768/768 gültige Datenpaare, keine Format-Ablehnung, kanonischer LAB-Bericht und Restore erfolgreich. Software-Vulkan und simulierte Performance-Telemetrie; physische Steam-Deck-Abnahme noch offen. Keine Garantie und keine Modellfreigabe. Unverändertes geprüftes ZIP aus Lauf 47565236729.
+          Quellstand und Paketgenerator: https://github.com/linuskemmann-bot/DeckBild/tree/c74b4a81c1945c3a88736677cb046db7de0c944d
+          EOF
+          if ! gh release view v0.3.95 >/dev/null 2>&1; then
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.94
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.3.95" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            gh release create v0.3.95 release/* --target "$TESTED_SHA" --latest --title 'DeckBild 0.3.95 – gezielte Flag-37-Korrektur' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.3.95 --pattern 'DeckBild-0.3.95.zip' --pattern SHA256SUMS --dir downloaded
+          cmp 'downloaded/DeckBild-0.3.95.zip' 'release/DeckBild-0.3.95.zip'
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum 'release/DeckBild-0.3.95.zip' | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.3.95" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-0.3.95.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.3.95" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
+          echo "FLAG37_RELEASE_VERIFIED v0.3.95 $digest"
