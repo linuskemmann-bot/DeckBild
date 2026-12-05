@@ -1,0 +1,91 @@
+name: Exact aligned production OptiScaler under Wine
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/wine-production-loader.yml','experiments/realism-lite/optiscaler-input/wine-production-loader.cpp','experiments/realism-lite/fixed-measurement/test_wine_production_loader.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile independent production loader
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\optiscaler-input\wine-production-loader.cpp /link /OUT:wine-production-loader.exe
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-loader-pe
+          path: wine-production-loader.exe
+          if-no-files-found: error
+  wine:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-loader-pe
+          path: run
+      - name: Fetch exact verified aligned upstream review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 100); do
+            gh api repos/linuskemmann-bot/DeckBild/actions/runs/47513618271 > native-run.json
+            jq -e '.head_sha=="05cf7d03ca45b701aa6c73e5a5832a223b48f65a" and .path==".github/workflows/aligned-native-contract.yml"' native-run.json
+            if jq -e '.status=="completed"' native-run.json; then break; fi
+            sleep 5
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' native-run.json
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47513618271/artifacts > native-artifacts.json
+          jq -e '[.artifacts[]|select(.name=="aligned-native-contract-review" and .expired==false)]|length==1' native-artifacts.json
+          ID=$(jq -r '.artifacts[]|select(.name=="aligned-native-contract-review")|.id' native-artifacts.json)
+          SHA=$(jq -r '.artifacts[]|select(.name=="aligned-native-contract-review")|.digest|sub("^sha256:";"")' native-artifacts.json)
+          [[ "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/linuskemmann-bot/DeckBild/actions/artifacts/$ID/zip" > review.zip
+          echo "$SHA  review.zip" | sha256sum -c
+          unzip -q review.zip -d review
+          python3 experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+          mkdir -p library
+          cp review/OptiScaler.dll library/
+          ln -s "$PWD/library/OptiScaler.dll" run/dxgi.dll
+      - name: Install isolated Wine and software Vulkan, pin DXVK original proxy
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine64 mesa-vulkan-drivers vulkan-tools xvfb xauth
+          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
+          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d87  dxvk.tar.gz' | sha256sum -c
+          tar -xf dxvk.tar.gz
+          cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" run/dxgi-original.dll
+      - name: Real complete proxy load and DXGI call
+        run: |
+          set -euo pipefail
+          export WINEPREFIX="$RUNNER_TEMP/production-wine-prefix" WINEARCH=win64 DXVK_FILTER_DEVICE_NAME=llvmpipe
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -iname '*lvp*.json' -print -quit)"
+          test -f "$VK_ICD_FILENAMES"
+          printf '[Log]\nLogToFile=true\nLogLevel=2\nSingleFile=true\nLogFileName=DeckBildFSRObservation.log\n' > run/OptiScaler.ini
+          DLL_SHA=$(tr -d '\r\n' < review/OptiScaler.sha256)
+          xvfb-run -a python3 experiments/realism-lite/fixed-measurement/test_wine_production_loader.py run "$DLL_SHA" 2>&1 | tee production-wine.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: production-wine-evidence
+          path: |
+            production-wine.log
+            run/DeckBildFSRObservation.log
+          if-no-files-found: warn
