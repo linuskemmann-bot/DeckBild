@@ -1,0 +1,39 @@
+name: Read-only deployment audit exact unpublished candidate
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/packaged-deployment-audit.yml','experiments/realism-lite/fixed-measurement/audit_packaged_deployment.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful package and validate latest native tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47516028638 | jq -e '.conclusion=="success" and .head_sha=="f5440992012879467be3448edfc38c8fa44b3c89"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47517830304 | jq -e '.conclusion=="success" and .head_sha=="fdfe6894623eff9a30f88d758d939e674225173a"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47518918478 | jq -e '.conclusion=="success" and .head_sha=="9de1f55f0f7400d9a8831e3b906750404f23b34c"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15931146805/zip > host.zip
+          echo '3773892cf23872c5c85240da1c91c2402d030cb72494594f6542dc8a30e7ca48  host.zip' | sha256sum -c
+          unzip -q host.zip -d host
+          (cd host && sha256sum -c SHA256SUMS)
+      - name: Inspect exact shipped installation and process-discovery routes
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/fixed-measurement/audit_packaged_deployment.py host | tee deployment-audit.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deployment-audit-evidence
+          path: deployment-audit.log
+          if-no-files-found: warn
