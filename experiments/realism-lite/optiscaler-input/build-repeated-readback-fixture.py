@@ -23,7 +23,7 @@ s=once(s,"check(work.q->Signal(work.fence.Get(),1));","const UINT64 fenceValue=r
 s=once(s,"work.fence->SetEventOnCompletion(1,event)","work.fence->SetEventOnCompletion(fenceValue,event)")
 s=once(s,"  expected[4]=128*(16384+49151);expected[5]=256*mq;expected[6]=49151;expected[7]=65535-16384;\n  expected[8]=mq;expected[9+4]=128;expected[9+12]=128;",'''  const UINT qlo=UINT(std::floor(lo*65535.f+.5f)),qhi=UINT(std::floor(hi*65535.f+.5f));
   expected[4]=128*(qlo+qhi);expected[5]=256*mq;expected[6]=qhi;expected[7]=65535-qlo;
-  expected[8]=mq;expected[9+std::min(15u,qlo/4096)]=128;expected[9+std::min(15u,qhi/4096)]=128;''')
+  expected[8]=mq;expected[9+std::min(15u,UINT(std::floor(lo*16.f)))]=128;expected[9+std::min(15u,UINT(std::floor(hi*16.f)))]=128;''')
 s=once(s,"  require(actual.counters==expected&&receipt!=nullptr);*receipt=actual.counters;","  require(actual.counters==expected&&receipt!=nullptr);*receipt=actual.counters;\n  require(actual.generation>previousGeneration);previousGeneration=actual.generation;\n  std::cout<<\"INDEPENDENT_GPU_READ round=\"<<round+1<<\" generation=\"<<actual.generation<<\" valid=\"<<actual.counters[3]<<\" depth_sum=\"<<actual.counters[4]<<std::endl;")
 s=once(s,"  check(work.l->Close());hooks->finish();\n }"," }\n }\n check(work.l->Close());hooks->finish();")
 s=once(s,'  require(GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=nullptr);','  const bool wine=GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version")!=nullptr;')

@@ -89,15 +89,15 @@ jobs:
       - name: Exact VKD3D-Proton and DXVK binaries
         run: |
           set -euo pipefail
-          curl -fL --retry 4 -o vkd3d.tar.zst https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.2/vkd3d-proton-3.2.tar.zst
-          echo '48c7bec7ce0846d045d97998a66a9d1a34bc7643ef6dae75a3cb81e810d08d9b  vkd3d.tar.zst' | sha256sum -c
+          curl -fL --retry 4 -o vkd3d.tar.zst https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.0.1/vkd3d-proton-3.0.1.tar.zst
+          echo '3cf2315522af5e43605ef6d3c41dad91387040bf97199934f3f7ab76caaa2f0c  vkd3d.tar.zst' | sha256sum -c
           tar --zstd -xf vkd3d.tar.zst
-          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v3.2/dxvk-3.2.tar.gz
-          echo '17449ed21602377971289eb2984750699825ac1bac3bbfa2426b2bba0f355692  dxvk.tar.gz' | sha256sum -c
+          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
+          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87  dxvk.tar.gz' | sha256sum -c
           tar -xf dxvk.tar.gz
-          cp "$(find vkd3d-proton-3.2 -path '*/x64/d3d12.dll' -print -quit)" run/
-          cp "$(find vkd3d-proton-3.2 -path '*/x64/d3d12core.dll' -print -quit)" run/
-          cp "$(find dxvk-3.2 -path '*/x64/dxgi.dll' -print -quit)" run/
+          cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12.dll' -print -quit)" run/
+          cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12core.dll' -print -quit)" run/
+          cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" run/
       - name: Run actual D3D12 copies over Vulkan, no real game
         run: |
           set -euo pipefail
