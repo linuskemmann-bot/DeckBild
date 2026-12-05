@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: rejection-diagnostic-transport-review
+  cancel-in-progress: true
 jobs:
   qualify:
     runs-on: ubuntu-24.04
@@ -47,7 +50,9 @@ jobs:
           python3 experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
           python3 experiments/realism-lite/fixed-measurement/build_rejection_review_pair.py host/DeckBild-0.3.93.zip lab/DeckBild-Lab-0.4.55.zip review candidate a6309898ede4cce39ddc465e835823da96b1eb98 47528114974
           (cd candidate && sha256sum -c SHA256SUMS)
-          mv fixture pair
+          test -d 'candidate/fixture/DeckBild/py_modules'
+          test -d 'candidate/fixture/DeckBild Lab'
+          mv candidate/fixture pair
       - name: Install same pinned compatibility stack
         run: |
           set -euo pipefail
