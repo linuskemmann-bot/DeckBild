@@ -1,4 +1,4 @@
-name: Alpha V11 explicit owner descriptor and buffer lifetime contract
+name: Alpha V11 verified FSR motion and retired raw-history jitter
 on:
   push:
     branches: [experimental/runway-alpha-2026-12-05]
