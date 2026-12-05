@@ -13,12 +13,22 @@ def once(a,b):
 once(" auto motion=halfMotion(device,work.l.Get(),W,H);",''' auto motion=halfMotion(device,work.l.Get(),W,H);
  const auto compute=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
  const auto both=D3D12_RESOURCE_STATES(UINT(compute)|UINT(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE));
- const auto zState=round==1?compute:both;
+ const auto depthRead=D3D12_RESOURCE_STATE_DEPTH_READ;
+ const auto zState=D3D12_RESOURCE_STATES(UINT(round==1?compute:both)|UINT(depthRead));
  const auto mState=round==0?compute:both;
  if(zState!=compute)transition(work.l.Get(),depth.gpu.Get(),compute,zState);
  if(mState!=compute)transition(work.l.Get(),motion.gpu.Get(),compute,mState);
  // Explicit non-compute state must never admit a readback.
  transition(work.l.Get(),depth.gpu.Get(),zState,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+ // More than 64 live, unrelated but same-format resources in this list.
+ // Retain every allocation through submission/fence, no fake barrier events.
+ std::vector<ComPtr<ID3D12Resource>> churn;churn.reserve(96);
+ auto churnDesc=motion.gpu->GetDesc();churnDesc.Width=16;churnDesc.Height=16;
+ for(UINT i=0;i<96;++i){
+  auto extra=allocate(device,churnDesc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+  transition(work.l.Get(),extra.Get(),D3D12_RESOURCE_STATE_COPY_DEST,compute);
+  churn.push_back(extra);
+ }
 ''')
 once("  DeckBildLiveReadback::Admission admission{};require(journal.Record",'''  DeckBildLiveReadback::Admission wrongState{};
   require(!journal.Record(&d.header,GetTickCount64(),run,&wrongState));
@@ -34,5 +44,5 @@ once(" auto closed=work.l->Close();check(closed);",''' // Subsequent real transi
  transition(work.l.Get(),depth.gpu.Get(),zState,D3D12_RESOURCE_STATE_DEPTH_WRITE);
  transition(work.l.Get(),motion.gpu.Get(),mState,D3D12_RESOURCE_STATE_COPY_DEST);
  auto closed=work.l->Close();check(closed);''')
-once('  std::cout<<"INDEPENDENT_GPU_READ round="','  std::cout<<"MIXED_STATE_RESTORED depth="<<UINT(zState)<<" motion="<<UINT(mState)<<std::endl;\n  std::cout<<"INDEPENDENT_GPU_READ round="')
+once('  std::cout<<"INDEPENDENT_GPU_READ round="','  std::cout<<"MIXED_STATE_RESTORED depth="<<UINT(zState)<<" motion="<<UINT(mState)<<" churn="<<churn.size()<<std::endl;\n  std::cout<<"INDEPENDENT_GPU_READ round="')
 p.write_text(s)
