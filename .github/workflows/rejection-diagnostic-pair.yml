@@ -1,0 +1,212 @@
+name: Diagnostic-only production pair and actual rejected FFX session
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/rejection-diagnostic-pair.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upstream-build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python experiments/realism-lite/optiscaler-input/instrument-submit-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-binding-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-session-details.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-direct-inputs.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-live-readback.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-provider-identity.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/prepare-rejection-diagnostic.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/align-release-pe.py patch upstream
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile exact upstream with passive FSR binding observation
+        working-directory: upstream
+        run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+      - name: Test actual FFX input ABI and capture output
+        shell: pwsh
+        run: |
+          $ffx = @(Get-ChildItem upstream -Recurse -Filter ffx_upscale.h -File | Where-Object { $_.FullName -notmatch 'fsr2' })
+          if ($ffx.Count -eq 0) { throw 'SDK header not found' }
+          $dir = $ffx[0].Directory.FullName
+          $vs = "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmd /c "call `"$vs`" && cl /nologo /std:c++17 /EHsc /O2 /MT /I`"$dir`" /Iupstream\OptiScaler\inputs experiments\realism-lite\optiscaler-input\direct-input-test.cpp /Fe:direct-input-test.exe && direct-input-test.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Input ABI test failed' }
+      - name: Prepare review evidence only (no game installation or release)
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
+          New-Item -ItemType Directory -Path review
+          Copy-Item $dlls[0].FullName review/OptiScaler.dll
+          python experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Aligned PE verification failed' }
+          python -c "import os,pathlib; b=pathlib.Path('review/OptiScaler.dll').read_bytes(); expected=b'stage=live_readback_identity run=%s build='+os.environ['GITHUB_SHA'].encode(); print('marker=',b'stage=live_readback_identity' in b,'sha=',os.environ['GITHUB_SHA'].encode() in b); assert expected in b; print('PASS embedded exact checkout revision and identity format literal')"
+          if ($LASTEXITCODE -ne 0) { throw 'Identity witness missing from binary' }
+          (Get-FileHash review/OptiScaler.dll -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii review/OptiScaler.sha256
+          git -C upstream diff --binary | Set-Content -Encoding utf8 review/upstream.patch
+          Copy-Item upstream/OptiScaler/inputs/RealismSubmitObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismListLifecycle.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismBindingObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismSessionDetails.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildGameInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildLiveReadback.h review/
+          Copy-Item upstream/OptiScaler/inputs/runway-*.h review/
+          @{"purpose"="experimental_live_readback_lease_review_only";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"actual_game_route"=$false;"runtime_approved"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rejection-production-review
+          path: review/
+          if-no-files-found: error
+          retention-days: 30
+
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 56f9486d28f9875b0d5e68d3c867c4e169cb2b33
+          path: lab
+          sparse-checkout: experiments/native-render-probe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild
+          ref: 6065518d46ddf91fc18b90dfc6baddd883a0bc55
+          path: pinned-source
+          sparse-checkout: experiments/realism-lite/d3d12
+          persist-credentials: false
+      - run: python experiments/realism-lite/optiscaler-input/build-native-version-dispatch-fixture.py experiments/realism-lite/optiscaler-input/production-dispatch.cpp
+      - name: Select a deliberately rejected motion texture in the independent caller
+        shell: pwsh
+        run: |
+          python -c "from pathlib import Path;p=Path('experiments/realism-lite/optiscaler-input/production-dispatch.cpp');s=p.read_text();a='desc.Format=DXGI_FORMAT_R16G16_FLOAT;desc.SampleDesc.Count=1;';assert s.count(a)==1;p.write_text(s.replace(a,a+'desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;'))"
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture preparation failed' }
+      - name: Compile independent caller (no measurement code)
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include /Ilab\experiments\native-render-probe /Ipinned-source\experiments\realism-lite\d3d12 experiments\realism-lite\optiscaler-input\production-dispatch.cpp /link d3d12.lib dxgi.lib d3dcompiler.lib /OUT:production-dispatch.exe
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rejection-dispatch-caller
+          path: production-dispatch.exe
+          if-no-files-found: error
+  qualify:
+    needs: [upstream-build, compile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 9f4587a988e94aceb1d3f5b2cf6d23686b52a203
+          path: lab-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rejection-production-review
+          path: review
+      - uses: actions/download-artifact@v4
+        with:
+          name: rejection-dispatch-caller
+          path: caller
+      - name: Fetch exact published packages and build diagnostic-only review pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47520107300 | jq -e '.conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47520103079 | jq -e '.conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47527527941 | jq -e '.conclusion=="success"'
+          fetch DeckBild 15931146805 host 3773892cf23872c5c85240da1c91c2402d030cb72494594f6542dc8a30e7ca48
+          fetch DeckBild-Lab 15928744425 lab 4fc471601ebc0e754e69c471e73121416e88a24d2a027521955333db6f0d5575
+          (cd host && sha256sum -c SHA256SUMS)
+          (cd lab && sha256sum -c SHA256SUMS)
+          python3 experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+          python3 experiments/realism-lite/fixed-measurement/build_rejection_review_pair.py host/DeckBild-0.3.93.zip lab/DeckBild-Lab-0.4.55.zip review candidate "$GITHUB_SHA" "$GITHUB_RUN_ID"
+          (cd candidate && sha256sum -c SHA256SUMS)
+          mv fixture pair
+      - name: Install same pinned compatibility stack
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine64 mesa-vulkan-drivers vulkan-tools xvfb xauth zstd
+          curl -fL --retry 4 -o vkd3d.tar.zst https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.0.1/vkd3d-proton-3.0.1.tar.zst
+          echo '3cf2315522af5e43605ef6d3c41dad91387040bf97199934f3f7ab76caaa2f0c  vkd3d.tar.zst' | sha256sum -c
+          tar --zstd -xf vkd3d.tar.zst
+          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
+          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87  dxvk.tar.gz' | sha256sum -c
+          tar -xf dxvk.tar.gz
+          mkdir support
+          cp caller/production-dispatch.exe support/
+          cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" support/dxgi-original.dll
+          cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12.dll' -print -quit)" support/
+          cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12core.dll' -print -quit)" support/
+          find ffx-sdk/Kits/FidelityFX/signedbin -maxdepth 1 -name '*.dll' -exec cp '{}' support/ \;
+          test -f support/amd_fidelityfx_loader_dx12.dll
+      - name: Actual native FFX process during packaged Lab socket session
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/pair/DeckBild:$PWD/pair/DeckBild/py_modules"
+          export WINEARCH=win64 WINEPREFIX="$RUNNER_TEMP/concurrent-native" DXVK_FILTER_DEVICE_NAME=llvmpipe VKD3D_DEBUG=warn
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -iname '*lvp*.json' -print -quit)"
+          test -f "$VK_ICD_FILENAMES"
+          xvfb-run -a python3 experiments/realism-lite/fixed-measurement/test_concurrent_rejection_pair.py pair/DeckBild 'pair/DeckBild Lab' lab-source support 2>&1 | tee rejection-pair.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rejection-pair-evidence
+          path: rejection-pair.log
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: diagnostic-pair-review-only
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 30
