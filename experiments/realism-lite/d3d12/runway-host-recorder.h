@@ -16,6 +16,11 @@
 #include "deckbild-qualified-weights.h"
 
 namespace realism::runway {
+struct ModelCostReceipt {
+ bool valid=false;
+ UINT64 frame=0,generation=0,ticks=0,frequency=0;
+ double Milliseconds()const noexcept{return valid&&frequency?1000.0*double(ticks)/double(frequency):0.0;}
+};
 class HostRecorder {
  using R=ComPtr<ID3D12Resource>;
  struct Pipe{ComPtr<ID3D12RootSignature> root;ComPtr<ID3D12PipelineState> pso;};
@@ -24,6 +29,25 @@ class HostRecorder {
  R weights_;
  HostSlot slot_;
  LateSlot late_;
+ // Two private timestamp queries bracket only the model GPU commands.
+ // Access to their readback follows the exact same reset/fence retirement.
+ ComPtr<ID3D12QueryHeap> costQueries_;
+ R costReadback_;
+ bool costPending_=false,costFrequencyKnown_=false;
+ UINT64 costFrame_=0,costGeneration_=0,costFrequency_=0,costSubmissions_=0;
+ ModelCostReceipt costReceipt_{};
+ void readCost()noexcept{
+    costReceipt_={};
+    if(costPending_&&costFrequencyKnown_&&costSubmissions_==1&&costReadback_&&
+       SUCCEEDED(d_->GetDeviceRemovedReason())){
+       void* p=nullptr;D3D12_RANGE read{0,16},none{0,0};
+       if(SUCCEEDED(costReadback_->Map(0,&read,&p))&&p){
+          UINT64 t[2]{};std::memcpy(t,p,sizeof(t));costReadback_->Unmap(0,&none);
+          if(t[1]>t[0]&&costFrequency_)costReceipt_={true,costFrame_,costGeneration_,t[1]-t[0],costFrequency_};
+       }
+    }
+    costPending_=false;costFrequencyKnown_=false;costFrequency_=costSubmissions_=0;
+ }
  // Raw, private history snapshots, never references to reusable engine textures.
  // Only promote after the exact host submission fence has retired.
  struct Snapshot {
@@ -216,7 +240,7 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
@@ -236,6 +260,14 @@ private:
           if(FAILED(d_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&depthView,sizeof(depthView)))||
              !(depthView.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)||
              !(depthView.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD))return false;
+       }
+       if(measureCost){
+          if(!lateBound)return false;
+          if(!costQueries_){
+             D3D12_QUERY_HEAP_DESC q{};q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;q.Count=2;
+             Check(d_->CreateQueryHeap(&q,IID_PPV_ARGS(&costQueries_)));
+          }
+          if(!costReadback_)costReadback_=buffer(16,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,false);
        }
        Evidence proof=evidence;
        Snapshot capture;
@@ -316,14 +348,22 @@ private:
           for(const auto& r:*hostDependencies){if(!r)return false;retain(r.Get());}
           if(!restore->Retain(deps))return false;
        }
+       if(measureCost){retain(costQueries_.Get());retain(costReadback_.Get());}
        // All fallible allocation and descriptor validation precede the first
        // GPU command. A denied reserve cannot partially modify the host list.
        if(lateBound){
           if(!late_.Reserve(d_.Get(),list,generation,nativeFrame,proof,deps))return false;
        }else if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,proof,deps))return false;
        route_=selected;
+       costReceipt_={};costPending_=measureCost;costFrequencyKnown_=false;
+       costFrame_=nativeFrame;costGeneration_=generation;costFrequency_=costSubmissions_=0;
+       if(measureCost)list->EndQuery(costQueries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
        if(ownedHistory){pending_=std::move(capture);spare_=Snapshot{};copyHistory(list,current,pending_,poolPrivate,planarDepth);}
        record(list,s,params,corrected,poolPrivate);
+       if(measureCost){
+          list->EndQuery(costQueries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+          list->ResolveQueryData(costQueries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,costReadback_.Get(),0);
+       }
        pooledPending_=poolPrivate;
        if(poolPrivate){cached_=s;cached_.color.Reset();cachedW_=W;cachedH_=H;}
        if(scratchReused)++reusedScratch_;
@@ -367,13 +407,21 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,planarDepth);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,planarDepth,measureCost);
  }
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
- bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
+ bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{
+    if(route_!=Route::LateHistory||!late_.AfterExecute(q,count,batch,generation))return false;
+    if(costPending_){
+       UINT64 frequency=0;++costSubmissions_;
+       costFrequencyKnown_=costSubmissions_==1&&q&&SUCCEEDED(q->GetTimestampFrequency(&frequency))&&frequency>0;
+       costFrequency=costFrequencyKnown_?frequency:0;
+    }
+    return true;
+ }
  bool LateReset(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.ResetObserved(l,generation,hr);}
  // Test/owner readiness only; no raw texture pointer escapes the recorder.
  bool HistoryReady(UINT64 native)const noexcept{return previous_.color&&previous_.depth&&previous_.native==native;}
@@ -381,12 +429,14 @@ public:
  bool Retire(){
     if(route_==Route::LateHistory){if(!late_.Retire())return false;}
     else if(!slot_.Retire())return false;
+    if(costPending_)readCost();
     if(route_==Route::OwnedHistory||route_==Route::LateHistory){
        if(pooledPending_)spare_=std::move(previous_);else spare_=Snapshot{};
        previous_=std::move(pending_);pending_=Snapshot{};
     }
     return true;
  }
+ ModelCostReceipt LastCost()const noexcept{return Busy()?ModelCostReceipt{}:costReceipt_;}
  UINT64 ReusedScratch()const noexcept{return reusedScratch_;}
  UINT64 ReusedHistory()const noexcept{return reusedHistory_;}
  bool Busy()const noexcept{return slot_.Busy()||late_.Busy();}
