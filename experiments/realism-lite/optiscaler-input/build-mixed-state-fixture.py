@@ -50,11 +50,25 @@ once("  DeckBildLiveReadback::Admission admission{};require(journal.Record",''' 
   require(!journal.Record(&other.header,GetTickCount64(),run,&wrongState));
   require(wrongState.code==DeckBildLiveReadback::AdmissionCode::MotionState);
   std::cout<<"UNTRACKED_RESOURCE_REJECTED round="<<round+1<<std::endl;
+  // Stress both retired and simultaneously open list capacity with real
+  // Reset/Close hooks. Never discard the measured open generation.
+  std::vector<ComPtr<ID3D12CommandAllocator>> allocators;
+  std::vector<ComPtr<ID3D12GraphicsCommandList>> lists;
+  for(UINT k=0;k<44;++k){
+   ComPtr<ID3D12CommandAllocator> ca;ComPtr<ID3D12GraphicsCommandList> cl;
+   check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&ca)));
+   check(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,ca.Get(),nullptr,IID_PPV_ARGS(&cl)));
+   check(cl->Close());check(ca->Reset());check(cl->Reset(ca.Get(),nullptr));
+   if(k<24)check(cl->Close());
+   allocators.push_back(ca);lists.push_back(cl);
+  }
+  std::cout<<"LIST_CHURN retired=24 open=20"<<std::endl;
   DeckBildLiveReadback::Admission admission{};require(journal.Record''')
 once(" auto closed=work.l->Close();check(closed);",''' // Subsequent real transitions use the original exact state, not a
  // hard-coded compute-only state. Exercise restoration on both inputs.
  transition(work.l.Get(),depth.gpu.Get(),zState,D3D12_RESOURCE_STATE_DEPTH_WRITE);
  transition(work.l.Get(),motion.gpu.Get(),mState,D3D12_RESOURCE_STATE_COPY_DEST);
  auto closed=work.l->Close();check(closed);''')
+once('  require(!journal.Poll(none)&&std::memcmp(before.data(),&d,sizeof(d))==0);','  require(!journal.Poll(none)&&std::memcmp(before.data(),&d,sizeof(d))==0);\n  for(UINT k=24;k<lists.size();++k)check(lists[k]->Close());')
 once('  std::cout<<"INDEPENDENT_GPU_READ round="','  std::cout<<"MIXED_STATE_RESTORED depth="<<UINT(zState)<<" motion="<<UINT(mState)<<" churn="<<churn.size()<<std::endl;\n  std::cout<<"INDEPENDENT_GPU_READ round="')
 p.write_text(s)
