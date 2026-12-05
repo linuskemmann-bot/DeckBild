@@ -82,7 +82,7 @@ jobs:
           if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
           New-Item -ItemType Directory -Path review
           Copy-Item $dlls[0].FullName review/OptiScaler.dll
-          python -c "import os,pathlib; b=pathlib.Path('review/OptiScaler.dll').read_bytes(); assert os.environ['GITHUB_SHA'].encode() in b and b'stage=live_readback_identity' in b; print('PASS embedded exact checkout revision and identity marker')"
+          python -c "import os,pathlib; b=pathlib.Path('review/OptiScaler.dll').read_bytes(); expected=b'stage=live_readback_identity run=%s build='+os.environ['GITHUB_SHA'].encode(); print('marker=',b'stage=live_readback_identity' in b,'sha=',os.environ['GITHUB_SHA'].encode() in b); assert expected in b; print('PASS embedded exact checkout revision and identity format literal')"
           if ($LASTEXITCODE -ne 0) { throw 'Identity witness missing from binary' }
           (Get-FileHash review/OptiScaler.dll -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii review/OptiScaler.sha256
           git -C upstream diff --binary | Set-Content -Encoding utf8 review/upstream.patch
