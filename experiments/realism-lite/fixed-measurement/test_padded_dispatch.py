@@ -36,7 +36,7 @@ if mode=="measured":renew(target,RUN)
 p=subprocess.Popen(["/usr/lib/wine/wine64","production-dispatch.exe","amd_fidelityfx_loader_dx12.dll","output"],cwd=target,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=sys.stderr)
 sel=selectors.DefaultSelector();sel.register(p.stdout,selectors.EVENT_READ)
 CASES=[(853,533,936,584,1280,800),(747,720,800,768,1120,1080),(1067,600,1152,640,1600,900),(853,533,936,584,1280,800)]
-pending=b"";rounds=0;ready=False;selected_id=None;extents={};timings={}
+pending=b"";rounds=0;ready=False;selected_id=None;extents={};timings={};footprints={}
 try:
     end=time.monotonic()+240;refresh=time.monotonic()
     while time.monotonic()<end:
@@ -48,6 +48,10 @@ try:
             print(line.decode("utf-8","replace"),flush=True)
             if line.startswith(b"PRODUCTION_EXTENT "):
                 idx,*dims=map(int,line.split()[1:]);assert idx not in extents;extents[idx]=tuple(dims)
+            if line.startswith(b"PRODUCTION_FOOTPRINT "):
+                idx,pitch,rows,row_bytes,total=map(int,line.split()[1:])
+                assert idx not in footprints
+                footprints[idx]=(pitch,rows,row_bytes,total)
             if line.startswith(b"PRODUCTION_TIMING "):
                 idx,cpu,submit=map(int,line.split()[1:]);assert idx not in timings and cpu>=0 and submit>=0;timings[idx]=(cpu,submit)
             if line.startswith(b"PRODUCTION_SELECTED_ID "):selected_id=int(line.split()[1])
@@ -68,6 +72,12 @@ try:
     print("NATIVE_PROVIDER_VERSION_RECEIPTS",native[:16],flush=True)
     assert ready and rounds==4,("dispatch incomplete",rounds,p.poll())
     assert [extents[i] for i in range(1,5)]==CASES and set(timings)=={1,2,3,4}
+    assert set(footprints)=={1,2,3,4}
+    for idx,(pitch,rows,row_bytes,total) in footprints.items():
+        w,h,pw,ph,ow,oh=CASES[idx-1]
+        assert pitch%256==0 and rows==ph and row_bytes==4*pw and pitch>=row_bytes
+        assert pitch*(ph-1)+row_bytes<=total<=pitch*ph
+    print("PRODUCTION_FOOTPRINT_SUMMARY",json.dumps([footprints[i] for i in range(1,5)]),flush=True)
     assert selected_id and len(native)==4,native
     expected=f"id={selected_id} name=3.1.6".encode()
     assert all(line==expected for line in native),(expected,native)
@@ -96,7 +106,7 @@ try:
             c[9+int(lo*16)]=128;c[9+int(hi*16)]=128
             c[25+int(math.log2(1+mag))]=256;c[41]=256*q(x*32);c[44]=256*q(-y*32)
             assert r["counters"]==c,("padding sentinel contamination or incorrect scale",i,r["counters"],c)
-            zp=(4*pw+255)&~255;mp=(4*w+255)&~255;stride=(mp+511)&~511
+            zp=footprints[i+1][0];mp=(4*w+255)&~255;stride=(mp+511)&~511
             expected=((zp*ph+511)&~511)+16*stride
             assert r["depth_row_pitch"]==zp and r["readback_bytes"]==expected and r["copy_bytes"]==4*pw*ph+16*4*w,r
             assert expected<=8*1024*1024
@@ -108,7 +118,10 @@ try:
     hashes=[]
     for i in range(4):
         path=target/f"output-{i}.bin";assert path.stat().st_size==CASES[i][4]*CASES[i][5]*16
-        hashes.append(hashlib.sha256(path.read_bytes()).hexdigest());path.unlink()
+        data=path.read_bytes()
+        digest=hashlib.sha256(data).hexdigest()
+        assert digest!=hashlib.sha256(bytes(len(data))).hexdigest(),"all-zero output"
+        hashes.append(digest);path.unlink()
     print("PRODUCTION_OUTPUT_HASHES",*hashes,flush=True)
     print("PRODUCTION_TIMING_SUMMARY",json.dumps({"mode":mode,"unit":"us","cpu_dispatch_and_submit_to_fence":[timings[i] for i in range(1,5)],"software_vulkan_only":True}),flush=True)
     print("PASS",mode,"production dispatch, native evidence and clean exit",flush=True)
