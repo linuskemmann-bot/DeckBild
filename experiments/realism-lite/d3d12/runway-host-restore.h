@@ -21,6 +21,11 @@ public:
     bool immutableUntilRetire=false;
     std::vector<ComPtr<ID3D12Resource>> resources;
  };
+ struct BufferLifetime {
+    ComPtr<ID3D12Resource> resource;
+    UINT64 address=0,bytes=0;
+    bool retainedUntilRetire=false;
+ };
 private:
  struct Binding {Param param{};bool known=false;UINT64 value=0;};
  struct Root {
@@ -166,8 +171,8 @@ public:
  // The owner supplies actual descriptor identities and full access extents;
  // these checks cannot prove arbitrary third-party descriptor contents.
  bool VerifyAlphaLifetime(ID3D12GraphicsCommandList* l,UINT64 g,
-      const std::vector<TableLifetime>& tables,const std::vector<ComPtr<IUnknown>>& deps)const noexcept{
-    if(!Ready(l,g)||tables.size()>64||deps.empty()||deps.size()>24)return false;
+      const std::vector<TableLifetime>& tables,const std::vector<BufferLifetime>& buffers,const std::vector<ComPtr<IUnknown>>& deps)const noexcept{
+    if(!Ready(l,g)||tables.size()>64||buffers.size()>64||deps.empty()||deps.size()>24)return false;
     auto retained=[&](ID3D12Resource* r){
        if(!Device(d_.Get(),r))return false;
        for(const auto& dep:deps)if(Same(dep.Get(),r))return true;
@@ -190,6 +195,12 @@ public:
        if(desc.Type==D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER&&!t.resources.empty())return false;
        for(const auto& r:t.resources)if(!retained(r.Get()))return false;
     }
+    for(const auto& b:buffers){
+       if(!b.address||!b.bytes||!b.retainedUntilRetire||!retained(b.resource.Get()))return false;
+       auto desc=b.resource->GetDesc();UINT64 start=b.resource->GetGPUVirtualAddress();
+       if(desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER||!start||b.address<start||
+          b.address-start>=desc.Width||b.bytes>desc.Width-(b.address-start))return false;
+    }
     for(const auto* root:{&compute_,&graphics_})for(UINT i=0;i<root->count;++i){
        const auto& b=root->args[i];
        if(b.param.kind==Kind::Constants)continue;
@@ -201,16 +212,13 @@ public:
           if(matches!=1)return false;
        }else{
           UINT matches=0;
-          for(const auto& dep:deps){
-             ComPtr<ID3D12Resource> r;
-             if(FAILED(dep.As(&r))||!Device(d_.Get(),r.Get()))continue;
-             auto desc=r->GetDesc();
-             if(desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER)continue;
-             UINT64 start=r->GetGPUVirtualAddress();
-             if(start&&b.value>=start&&b.value-start<desc.Width){
-                if(b.param.kind==Kind::UAV&&!(desc.Flags&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))continue;
-                ++matches;
-             }
+          for(const auto& claim:buffers){
+             if(claim.address!=b.value)continue;
+             auto desc=claim.resource->GetDesc();
+             if(b.param.kind==Kind::CBV&&claim.bytes<256)continue;
+             if((b.param.kind==Kind::SRV||b.param.kind==Kind::UAV)&&claim.bytes<4)continue;
+             if(b.param.kind==Kind::UAV&&!(desc.Flags&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))continue;
+             ++matches;
           }
           if(matches!=1)return false;
        }
