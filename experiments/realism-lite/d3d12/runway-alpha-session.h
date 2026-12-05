@@ -16,16 +16,20 @@ struct AlphaFrame {
  bool exactPlaneStates=false,serializedOwner=false,providerVerified=false,profileVerified=false;
  // Probe and telemetry are supplied by the actual owner. No FPS estimate or
  // software-renderer result may be substituted for measured device cost.
- bool explicitProbe=false,measurementTrusted=false;
- UINT64 measuredFrame=0;
- double modelMilliseconds=0,gpuPercent=0;
+ bool explicitProbe=false,loadTrusted=false;
+ UINT64 loadFrame=0;
+ double gpuPercent=0;
 };
 struct AlphaDecision {
  ffxReturnCode_t result=FFX_API_RETURN_NO_PROVIDER;
  AlphaRoute route=AlphaRoute::BypassDisabled;
  bool recorded=false,restored=false,fault=false;
 };
-class AlphaSession {
+// The only production alias has a 2 ms limit. The software renderer
+// fixture can instantiate a deliberately larger compile-time limit,
+// never a fabricated GPU cost receipt.
+template<unsigned ModelBudgetUs=2000> class BasicAlphaSession {
+ static_assert(ModelBudgetUs>0&&ModelBudgetUs<=10000000);
  HostRecorder recorder_;
  ComPtr<ID3D12Device> device_;
  ComPtr<ID3D12GraphicsCommandList> activeList_;
@@ -40,8 +44,9 @@ class AlphaSession {
  }
  bool budget(const AlphaFrame& f)const noexcept{
     if(f.explicitProbe&&!probeUsed_)return true;
-    return probeUsed_&&f.measurementTrusted&&f.measuredFrame==lastRecorded_&&f.measuredFrame<f.frame&&
-      f.frame-f.measuredFrame<=120&&std::isfinite(f.modelMilliseconds)&&f.modelMilliseconds>=0&&f.modelMilliseconds<=2.0&&
+    const auto cost=recorder_.LastCost();
+    return probeUsed_&&cost.valid&&cost.frame==lastRecorded_&&cost.frame<f.frame&&f.frame-cost.frame<=120&&
+      f.loadTrusted&&f.loadFrame==cost.frame&&std::isfinite(cost.Milliseconds())&&cost.Milliseconds()>0&&cost.Milliseconds()<=double(ModelBudgetUs)/1000.0&&
       std::isfinite(f.gpuPercent)&&f.gpuPercent>=0&&f.gpuPercent<=90.0;
  }
  bool supports(const ffxDispatchDescUpscale& c,const AlphaFrame& f)const noexcept{
@@ -55,8 +60,8 @@ class AlphaSession {
     return d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT&&UINT(m.Flags)==37;
  }
 public:
- AlphaSession(ID3D12Device* d,ffxContext context)noexcept:device_(d),context_(context){}
- AlphaSession(const AlphaSession&)=delete;AlphaSession& operator=(const AlphaSession&)=delete;
+ BasicAlphaSession(ID3D12Device* d,ffxContext context)noexcept:device_(d),context_(context){}
+ BasicAlphaSession(const BasicAlphaSession&)=delete;BasicAlphaSession& operator=(const BasicAlphaSession&)=delete;
  void Enable(bool value)noexcept{optedIn_=value;}
  bool Faulted()const noexcept{return fault_;}
  bool InitializationAttempted()const noexcept{return initAttempted_;}
@@ -83,6 +88,7 @@ public:
     if(recorder_.LateReset(l,generation_,hr))return true;
     fault_=true;return false;
  }
+ ModelCostReceipt LastCost()const noexcept{return recorder_.LastCost();}
  UINT64 ReusedScratch()const noexcept{return recorder_.ReusedScratch();}
  UINT64 ReusedHistory()const noexcept{return recorder_.ReusedHistory();}
  bool HistoryReady(UINT64 frame)const noexcept{return recorder_.HistoryReady(frame);}
@@ -111,7 +117,7 @@ public:
     if(!recorder_.Ready())return bypass(AlphaRoute::BypassInitialization);
     auto next=c;
     if(!recorder_.TryRecordHistoryLateRestorable(c,l,f->generation,f->frame,f->evidence,f->flags,
-       f->scaleX,f->scaleY,f->jitterX,f->jitterY,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true))
+       f->scaleX,f->scaleY,f->jitterX,f->jitterY,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true,true))
        return bypass(AlphaRoute::BypassRecorder);
     activeList_=l;generation_=f->generation;
     probeUsed_=true;lastRecorded_=f->frame;
@@ -125,4 +131,5 @@ public:
     return a;
  }
 };
+using AlphaSession=BasicAlphaSession<2000>;
 }
