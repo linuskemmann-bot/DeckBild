@@ -2,7 +2,7 @@ name: Linux executable backing-file identity
 on:
   push:
     branches: [experimental/report-admission-audit-2026-12-05]
-    paths: ['.github/workflows/module-identity.yml','experiments/realism-lite/fixed-measurement/live_module_identity.py','experiments/realism-lite/fixed-measurement/test_live_module_identity.py','experiments/realism-lite/fixed-measurement/live_readback_identity.py']
+    paths: ['.github/workflows/module-identity.yml','experiments/realism-lite/fixed-measurement/live_module_identity.py','experiments/realism-lite/fixed-measurement/test_live_module_identity.py','experiments/realism-lite/fixed-measurement/live_readback_identity.py','experiments/realism-lite/fixed-measurement/measurement_bridge_checkpoint.py','experiments/realism-lite/fixed-measurement/test_live_identity_bridge.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,5 +14,5 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: python3 live_readback_identity.py && python3 test_live_module_identity.py
+      - run: python3 live_readback_identity.py && python3 test_live_module_identity.py && python3 test_live_identity_bridge.py
         working-directory: experiments/realism-lite/fixed-measurement
