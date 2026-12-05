@@ -10,7 +10,17 @@ namespace realism::runway {
 class HostRestore {
 public:
  enum class Kind {Constants,Table,CBV,SRV,UAV};
- struct Param {Kind kind=Kind::Constants;UINT words=0;D3D12_DESCRIPTOR_HEAP_TYPE heap=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;};
+ struct Param {Kind kind=Kind::Constants;UINT words=0;D3D12_DESCRIPTOR_HEAP_TYPE heap=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;UINT descriptors=0;};
+ // An explicit renderer-owner declaration, not something inferred from a
+ // GPU descriptor handle. D3D12 provides no general descriptor read API.
+ // The owner must guarantee descriptor contents, including UAV counters,
+ // and the resource/heap lifetimes until the submitted generation retires.
+ struct TableLifetime {
+    ID3D12DescriptorHeap* heap=nullptr;
+    UINT64 base=0;UINT count=0;
+    bool immutableUntilRetire=false;
+    std::vector<ComPtr<ID3D12Resource>> resources;
+ };
 private:
  struct Binding {Param param{};bool known=false;UINT64 value=0;};
  struct Root {
@@ -92,7 +102,7 @@ public:
     auto& r=root(compute);
     if(r.set&&Same(r.sig.Get(),sig)){
        if(r.count!=count)return bad();
-       for(UINT i=0;i<count;i++)if(r.args[i].param.kind!=params[i].kind||r.args[i].param.words!=params[i].words||r.args[i].param.heap!=params[i].heap)return bad();
+       for(UINT i=0;i<count;i++)if(r.args[i].param.kind!=params[i].kind||r.args[i].param.words!=params[i].words||r.args[i].param.heap!=params[i].heap||r.args[i].param.descriptors!=params[i].descriptors)return bad();
        return true;
     }
     r=Root{};unsigned counts[64]{};UINT cost=0;
@@ -100,9 +110,9 @@ public:
        auto p=params[i];
        UINT add=0;
        switch(p.kind){
-       case Kind::Constants:if(!p.words||p.words>64)return bad();add=p.words;counts[i]=p.words;break;
+       case Kind::Constants:if(!p.words||p.words>64||p.descriptors)return bad();add=p.words;counts[i]=p.words;break;
        case Kind::Table:if(p.words||(p.heap!=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV&&p.heap!=D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER))return bad();add=1;break;
-       case Kind::CBV:case Kind::SRV:case Kind::UAV:if(p.words)return bad();add=2;break;
+       case Kind::CBV:case Kind::SRV:case Kind::UAV:if(p.words||p.descriptors)return bad();add=2;break;
        default:return bad();
        }
        if(add>64-cost)return bad();cost+=add;r.args[i].param=p;
@@ -149,6 +159,63 @@ public:
           if(p){ComPtr<IUnknown> ref=p;out.push_back(ref);}
        return true;
     }catch(...){return false;}
+ }
+ // Stricter alpha-only admission. Every bound descriptor table must have
+ // a matching exact range and explicit immutable owner manifest; every
+ // non-table root GPU VA must fall within a retained same-device buffer.
+ // The owner supplies actual descriptor identities and full access extents;
+ // these checks cannot prove arbitrary third-party descriptor contents.
+ bool VerifyAlphaLifetime(ID3D12GraphicsCommandList* l,UINT64 g,
+      const std::vector<TableLifetime>& tables,const std::vector<ComPtr<IUnknown>>& deps)const noexcept{
+    if(!Ready(l,g)||tables.size()>64||deps.empty()||deps.size()>24)return false;
+    auto retained=[&](ID3D12Resource* r){
+       if(!Device(d_.Get(),r))return false;
+       for(const auto& dep:deps)if(Same(dep.Get(),r))return true;
+       return false;
+    };
+    for(const auto& dep:deps)if(!dep)return false;
+    for(const auto& t:tables){
+       if(!t.heap||!t.base||!t.count||!t.immutableUntilRetire||!Device(d_.Get(),t.heap)||
+          t.resources.size()>24)return false;
+       auto desc=t.heap->GetDesc();
+       if(desc.Type!=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV&&desc.Type!=D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)return false;
+       auto& h=heaps_[desc.Type==D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER?1:0];
+       if(!Same(h.Get(),t.heap)||!inHeap(desc.Type,t.base))return false;
+       UINT64 start=h->GetGPUDescriptorHandleForHeapStart().ptr;
+       UINT stride=d_->GetDescriptorHandleIncrementSize(desc.Type);
+       if(t.count>UINT64(desc.NumDescriptors)-(t.base-start)/stride)return false;
+       // Null descriptors and sampler-only tables require an explicit
+       // owner manifest; a resource table is conservatively nonempty.
+       if(desc.Type==D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV&&t.resources.empty())return false;
+       if(desc.Type==D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER&&!t.resources.empty())return false;
+       for(const auto& r:t.resources)if(!retained(r.Get()))return false;
+    }
+    for(const auto* root:{&compute_,&graphics_})for(UINT i=0;i<root->count;++i){
+       const auto& b=root->args[i];
+       if(b.param.kind==Kind::Constants)continue;
+       if(b.param.kind==Kind::Table){
+          if(!b.param.descriptors)return false;
+          auto& heap=heaps_[b.param.heap==D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER?1:0];
+          UINT matches=0;
+          for(const auto& t:tables)if(Same(heap.Get(),t.heap)&&t.base==b.value&&t.count==b.param.descriptors)++matches;
+          if(matches!=1)return false;
+       }else{
+          UINT matches=0;
+          for(const auto& dep:deps){
+             ComPtr<ID3D12Resource> r;
+             if(FAILED(dep.As(&r))||!Device(d_.Get(),r.Get()))continue;
+             auto desc=r->GetDesc();
+             if(desc.Dimension!=D3D12_RESOURCE_DIMENSION_BUFFER)continue;
+             UINT64 start=r->GetGPUVirtualAddress();
+             if(start&&b.value>=start&&b.value-start<desc.Width){
+                if(b.param.kind==Kind::UAV&&!(desc.Flags&D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))continue;
+                ++matches;
+             }
+          }
+          if(matches!=1)return false;
+       }
+    }
+    return true;
  }
  bool Replay(ID3D12GraphicsCommandList* l,UINT64 g)const noexcept{
     if(!Ready(l,g))return false;
