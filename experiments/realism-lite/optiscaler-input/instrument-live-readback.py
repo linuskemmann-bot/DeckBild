@@ -1,6 +1,6 @@
 """Review-only actual upstream integration. No release or implicit gate activation."""
 from pathlib import Path
-import sys
+import sys,re,subprocess
 root=Path(sys.argv[1])/"OptiScaler"
 here=Path(__file__).resolve().parent
 def edit(s,a,b,n=1):
@@ -8,7 +8,11 @@ def edit(s,a,b,n=1):
     return s.replace(a,b)
 dest=root/"inputs/DeckBildLiveReadback.h"
 if dest.exists():raise ValueError("already instrumented")
-dest.write_bytes((here/dest.name).read_bytes())
+# Embed the exact source checkout in the binary. This is a build revision
+# witness, not a cryptographic measurement of loaded executable pages.
+revision=subprocess.check_output(["git","-C",str(here),"rev-parse","HEAD"],text=True).strip()
+if not re.fullmatch(r"[0-9a-f]{40}",revision):raise ValueError("invalid source revision")
+dest.write_bytes(('#define DECKBILD_READBACK_BUILD_ID "'+revision+'"\n').encode("ascii")+(here/dest.name).read_bytes())
 # All admission gates default off. Never infer ownership from FFX format alone.
 hooks=root/"hooks/D3D12_Hooks.cpp";s=hooks.read_text(encoding="utf-8-sig")
 s=edit(s,'#include "../inputs/RealismListLifecycle.h"','#include "../inputs/RealismListLifecycle.h"\n#include "../inputs/DeckBildLiveReadback.h"')
@@ -123,8 +127,10 @@ s=edit(s,a,a+'''
             std::array<char,33> run{};
             if(desc&&desc->type==FFX_API_DISPATCH_DESC_TYPE_UPSCALE){
                 bool checked=false;auto a=DeckBildLiveReadback::state().Status();
-                if(DeckBildLiveReadback::permit(run,&checked))
+                if(DeckBildLiveReadback::permit(run,&checked)){
+                    DeckBildLiveReadback::ReportIdentity(run,[](const char* msg){LOG_INFO("DeckBild Realism live identity: {}",msg);});
                     DeckBildLiveReadback::state().Record(desc,GetTickCount64(),run,&a);
+                }
                 if(checked)DeckBildLiveReadback::ReportAdmission(a,run,[](const char* msg){LOG_INFO("DeckBild Realism live admission: {}",msg);});
             }
         }''')
