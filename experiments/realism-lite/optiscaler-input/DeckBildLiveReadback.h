@@ -87,7 +87,7 @@ template<class Log> void ReportIdentity(const std::array<char,33>& run,Log&& log
  char msg[160]{};
  const int n=std::snprintf(msg,sizeof(msg),"stage=live_readback_identity run=%s build=%s",run.data(),build);
  if(n<0||size_t(n)>=sizeof(msg))return;
- log(msg);previous=run;++emitted;
+ try{log(msg);previous=run;++emitted;}catch(...){}
 }
 #else
 template<class Log> void ReportIdentity(const std::array<char,33>&,Log&&)noexcept{}
