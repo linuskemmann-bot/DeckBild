@@ -74,6 +74,24 @@ inline bool permit(std::array<char,33>& run,bool* checked=nullptr)noexcept{
  if(checked)*checked=true;
  return freshPermit(run);
 }
+// A revision witness is emitted only from the actual provider after a fresh
+// lease check. The default fixture header must never impersonate a built DLL.
+#ifdef DECKBILD_READBACK_BUILD_ID
+template<class Log> void ReportIdentity(const std::array<char,33>& run,Log&& log)noexcept{
+ static std::mutex guard;static std::array<char,33> previous{};static unsigned emitted=0;
+ std::scoped_lock lock(guard);
+ if(emitted>=32||run==previous||run[32]!=0)return;
+ for(unsigned i=0;i<32;++i)if(!((run[i]>='0'&&run[i]<='9')||(run[i]>='a'&&run[i]<='f')))return;
+ constexpr char build[]=DECKBILD_READBACK_BUILD_ID;
+ static_assert(sizeof(build)==41,"expected full git revision");
+ char msg[160]{};
+ const int n=std::snprintf(msg,sizeof(msg),"stage=live_readback_identity run=%s build=%s",run.data(),build);
+ if(n<0||size_t(n)>=sizeof(msg))return;
+ log(msg);previous=run;++emitted;
+}
+#else
+template<class Log> void ReportIdentity(const std::array<char,33>&,Log&&)noexcept{}
+#endif
 inline float half(uint16_t h)noexcept {
  const unsigned e=(h>>10)&31,m=h&1023;
  if(e==31)return m?NAN:(h&0x8000?-INFINITY:INFINITY);
