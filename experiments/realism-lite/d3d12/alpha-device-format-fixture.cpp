@@ -98,7 +98,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    ComPtr<ID3D12RootSignature> graphics;check(t.d->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&graphics)));
    t.l->SetGraphicsRootSignature(graphics.Get());
    HostRestore restored,unsealed;
-   HostRestore::Param layout[]={{HostRestore::Kind::Table,0},{HostRestore::Kind::Table,0},{HostRestore::Kind::Constants,2}};
+   HostRestore::Param layout[]={{HostRestore::Kind::Table,0,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,1},{HostRestore::Kind::Table,0,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,1},{HostRestore::Kind::Constants,2}};
    ID3D12DescriptorHeap* heaps[]={t.heap.Get()};
    req(restored.Begin(t.d.Get(),t.l.Get(),gen)&&restored.Pipeline(gen,consumer.ps.Get())&&restored.Heaps(gen,1,heaps),"restore setup");
    req(restored.Signature(gen,true,consumer.root.Get(),layout,3)&&restored.Signature(gen,false,graphics.Get(),nullptr,0),"restore signatures");
@@ -106,7 +106,12 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    req(restored.Constants(gen,true,2,0,2,dims)&&restored.Seal(gen,true),"restore seal");
    std::vector<ComPtr<IUnknown>> deps;
    for(auto* r:{output.Get(),dst.Get(),rb.Get()}){ComPtr<IUnknown> p=r;deps.push_back(p);}
-   AlphaFrame permit{};permit.restore=&restored;permit.dependencies=&deps;
+   std::vector<HostRestore::TableLifetime> tables{
+      {t.heap.Get(),t.gpu(19).ptr,1,true,{output}},
+      {t.heap.Get(),t.gpu(20).ptr,1,true,{dst}}
+   };
+   req(restored.VerifyAlphaLifetime(t.l.Get(),gen,tables,deps),"exact owner table/resource lifetime");
+   AlphaFrame permit{};permit.restore=&restored;permit.dependencies=&deps;permit.tableLifetimes=&tables;
    permit.evidence={true,true,true,true,true,true,true,true,false,true};
    permit.generation=gen;permit.frame=frame;permit.flags=flags;
    permit.scaleX=float(W);permit.scaleY=float(H);
@@ -129,6 +134,14 @@ template<unsigned Limit> int run(int argc,char** argv){try{
       };
       auto missing=permit;missing.evidence.states=false;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.restore=&unsealed;reject(current,missing,AlphaRoute::BypassUnproven);
+      missing=permit;missing.tableLifetimes=nullptr;reject(current,missing,AlphaRoute::BypassUnproven);
+      auto incomplete=tables;incomplete.pop_back();missing=permit;missing.tableLifetimes=&incomplete;
+      reject(current,missing,AlphaRoute::BypassUnproven);
+      incomplete=tables;incomplete[0].immutableUntilRetire=false;reject(current,missing,AlphaRoute::BypassUnproven);
+      incomplete=tables;incomplete[0].count=2;reject(current,missing,AlphaRoute::BypassUnproven);
+      incomplete=tables;incomplete[0].resources.clear();reject(current,missing,AlphaRoute::BypassUnproven);
+      incomplete=tables;incomplete[0].resources={color};reject(current,missing,AlphaRoute::BypassUnproven);
+      incomplete=tables;incomplete.push_back(tables[0]);reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.exactPlaneStates=false;reject(current,missing,AlphaRoute::BypassUnproven);
       auto bad=current;bad.viewSpaceToMetersFactor=-1;reject(bad,permit,AlphaRoute::BypassUnsupported);
       bad=current;bad.viewSpaceToMetersFactor=std::numeric_limits<float>::quiet_NaN();reject(bad,permit,AlphaRoute::BypassUnsupported);
