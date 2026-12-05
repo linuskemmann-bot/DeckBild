@@ -124,6 +124,14 @@ public:
  // Only for actual owner-provided, complete layout/heap/VA lifetime evidence.
  // Requiring both roots (even empty signatures) intentionally limits admission.
  // Observed completeness is NOT ownership, lifetime or permission to replay.
+ // Diagnostic mask for passive observer only. Does not confer ownership,
+ // lifetime, or permission to replay. No addresses or parameter values.
+ UINT DiagnosticMask(UINT64 g)const noexcept{
+    if(g!=generation_||!g||!d_)return 0;
+    return (valid_?1u:0u)|(heapsSet_?2u:0u)|(pso_?4u:0u)|
+      (compute_.set?8u:0u)|(graphics_.set?16u:0u)|
+      (complete(compute_)?32u:0u)|(complete(graphics_)?64u:0u);
+ }
  bool BindingsKnown(UINT64 g)const noexcept{
     return valid_&&generation_==g&&heapsSet_&&pso_&&complete(compute_)&&complete(graphics_)&&SUCCEEDED(d_->GetDeviceRemovedReason());
  }
