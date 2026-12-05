@@ -1,0 +1,77 @@
+name: Targeted rejection diagnostic review only
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/rejection-diagnostic-review.yml','experiments/realism-lite/optiscaler-input/prepare-rejection-diagnostic.py','experiments/realism-lite/optiscaler-input/test-rejection-probe.cpp','experiments/realism-lite/fixed-measurement/prepare-rejection-transport.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 9f4587a988e94aceb1d3f5b2cf6d23686b52a203
+          path: lab
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - name: Validate unchanged published schema and optional diagnostic transport
+        shell: pwsh
+        run: |
+          $p="experiments/realism-lite/fixed-measurement"
+          python "$p/prepare-rejection-transport.py" --test "$p/live_readback_schema.py" "$p/live_readback_parser.py" "lab/live_readback_schema.py"
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic schema test failed' }
+          python "$p/prepare-rejection-transport.py" --prepare "$p/live_readback_schema.py" "$p/live_readback_parser.py" "lab/live_readback_schema.py"
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic schema preparation failed' }
+      - name: Prepare temporary native header only; preserve existing Record implementation
+        shell: pwsh
+        run: |
+          $p="experiments/realism-lite/optiscaler-input"
+          New-Item -ItemType Directory -Force review/OptiScaler/inputs,review/OptiScaler/proxies | Out-Null
+          Copy-Item "$p/DeckBildLiveReadback.h" review/OptiScaler/inputs/
+          # Only a fixture anchor for this header-level test, not a production proxy build.
+          '                    DeckBildLiveReadback::state().Record(desc,GetTickCount64(),run,&a);' | Set-Content -Encoding ascii review/OptiScaler/proxies/FfxApi_Proxy.h
+          python "$p/prepare-rejection-diagnostic.py" review
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic preparation failed' }
+          Copy-Item "$p/test-rejection-probe.cpp" review/OptiScaler/inputs/
+      - name: Real WARP resource rejection without submission or GPU copy
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /D_WINDOWS /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include review\OptiScaler\inputs\test-rejection-probe.cpp /link d3d12.lib dxgi.lib /OUT:rejection-probe.exe
+          if errorlevel 1 exit /b 1
+          rejection-probe.exe > rejection.log
+          if errorlevel 1 exit /b 1
+          type rejection.log
+      - name: Validate actual emitted native metadata through Host and LAB schemas
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH="experiments/realism-lite/fixed-measurement"
+          python -c "from pathlib import Path; import json; from live_readback_parser import reduce_live; r=reduce_live(Path('rejection.log').read_bytes(),'a'*32); assert not r['rows'] and r['malformed']==0 and len(r['texture_rejections'])==1; t=r['texture_rejections'][0]; assert t['code']==5 and t['motion']['native_flags']==32 and t['motion']['native_mips']==2 and t['motion']['ffx_mips']==2 and t['gates']['same_device']==1 and t['gates']['region_valid']==1; Path('rejection.json').write_text(json.dumps(r)); print('PASS actual emitted diagnostic, zero accepted GPU samples')"
+          if ($LASTEXITCODE -ne 0) { throw 'Native diagnostic transport failed' }
+          $env:PYTHONPATH="lab"
+          python -c "import json;from pathlib import Path;from live_readback_schema import canonical; r=canonical(json.loads(Path('rejection.json').read_text()),'a'*32); assert len(r['texture_rejections'])==1 and not r['rows'];print('PASS Lab accepts diagnostic, not a readback')"
+          if ($LASTEXITCODE -ne 0) { throw 'Lab schema rejected evidence' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rejection-diagnostic-review
+          path: |
+            rejection.log
+            rejection.json
+          if-no-files-found: warn
