@@ -13,6 +13,8 @@ struct AlphaFrame {
  UINT64 generation=0,frame=0;
  UINT flags=0;
  float scaleX=0,scaleY=0,jitterX=0,jitterY=0;
+ // providerVerified must identify the actual pinned FSR 3.1.6 context,
+ // not just an API name or the proxy's reported version.
  bool exactPlaneStates=false,serializedOwner=false,providerVerified=false,profileVerified=false;
  // Probe and telemetry are supplied by the actual owner. No FPS estimate or
  // software-renderer result may be substituted for measured device cost.
@@ -52,7 +54,7 @@ template<unsigned ModelBudgetUs=2000> class BasicAlphaSession {
  bool supports(const ffxDispatchDescUpscale& c,const AlphaFrame& f)const noexcept{
     if(!profile(c)||f.flags!=41||c.header.pNext||c.flags!=0||
        c.exposure.resource||c.reactive.resource||c.transparencyAndComposition.resource||
-       !std::isfinite(c.viewSpaceToMetersFactor)||c.viewSpaceToMetersFactor<=0)return false;
+       !std::isfinite(c.viewSpaceToMetersFactor)||c.viewSpaceToMetersFactor<0)return false;
     auto* out=static_cast<ID3D12Resource*>(c.output.resource);
     auto* motion=static_cast<ID3D12Resource*>(c.motionVectors.resource);
     if(!Device(device_.Get(),out)||!Device(device_.Get(),motion))return false;
@@ -115,10 +117,20 @@ public:
     if(!budget(*f))return bypass(AlphaRoute::BypassBudget);
     if(!initAttempted_){initAttempted_=true;if(!recorder_.Init(device_.Get()))return bypass(AlphaRoute::BypassInitialization);}
     if(!recorder_.Ready())return bypass(AlphaRoute::BypassInitialization);
-    auto next=c;
-    if(!recorder_.TryRecordHistoryLateRestorable(c,l,f->generation,f->frame,f->evidence,f->flags,
+    // Pinned SDK 7539ae8b6568ad29ed78a753404351daf3b5cca7:
+    // fsr3/internal/ffx_fsr3upscaler.cpp:961 sets viewSpaceToMetersFactor
+    // to 1.0 when the supplied factor is not positive. Match that operational
+    // convention ONLY for an explicitly verified FSR 3.1.6 context and
+    // exactly zero. Negative/nonfinite values still fail closed.
+    // This is not a measurement of the game's physical world units.
+    auto modelInput=c;
+    if(modelInput.viewSpaceToMetersFactor==0)modelInput.viewSpaceToMetersFactor=1.f;
+    auto next=modelInput;
+    if(!recorder_.TryRecordHistoryLateRestorable(modelInput,l,f->generation,f->frame,f->evidence,f->flags,
        f->scaleX,f->scaleY,f->jitterX,f->jitterY,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true,true))
        return bypass(AlphaRoute::BypassRecorder);
+    // Preserve the actual game's FSR descriptor, including its original zero.
+    next.viewSpaceToMetersFactor=c.viewSpaceToMetersFactor;
     activeList_=l;generation_=f->generation;
     probeUsed_=true;lastRecorded_=f->frame;
     a.route=corrected?AlphaRoute::Neural:AlphaRoute::Control;a.recorded=true;
