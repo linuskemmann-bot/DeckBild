@@ -110,7 +110,7 @@ class Journal {
   bool planar=false;D3D12_RESOURCE_STATES depthState{},motionState{};D3D12_PLACED_SUBRESOURCE_FOOTPRINT zFootprint{};
  };
  std::mutex lock_;std::array<Entry,16> entries_{};Slot slot_{};
- uint64_t serial_=0,last_=0;UINT reports_=0;UINT next_=0;bool disabled_=false,hooksReady_=false,queueReady_=false;
+ uint64_t serial_=0,last_=0;UINT reports_=0;bool disabled_=false,hooksReady_=false,queueReady_=false;
  const void* const* listVtable_=nullptr;
 #if defined(__ID3D12GraphicsCommandList4_INTERFACE_DEFINED__) && defined(__ID3D12GraphicsCommandList7_INTERFACE_DEFINED__)
  const void* const* v4_=nullptr;const void* const* v7_=nullptr;
@@ -241,7 +241,10 @@ public:
   auto* e=find(id.Get());if(e)*e=Entry{};
   if(FAILED(hr)||disabled_||serial_==UINT64_MAX)return;
   if(!e){for(auto& x:entries_)if(!x.id){e=&x;break;}}
-  if(!e)e=&entries_[next_++%entries_.size()];
+  // Closed/invalidated lists are reusable. Never evict another open
+  // generation merely because unrelated command lists churn.
+  if(!e){for(auto& x:entries_)if(!x.open){e=&x;break;}}
+  if(!e)return; // all slots open: fail closed for the new list
   *e=Entry{};e->id=id;e->gen=++serial_;e->thread=GetCurrentThreadId();e->open=true;
  }
  void InvalidateList(ID3D12GraphicsCommandList* l)noexcept{
