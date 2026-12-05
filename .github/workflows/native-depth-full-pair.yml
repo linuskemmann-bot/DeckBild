@@ -1,0 +1,61 @@
+name: Full native-depth host-Lab controller and report acceptance – no publication
+on:
+  push:
+    branches: [experimental/native-depth-plane-2026-12-05]
+    paths: ['.github/workflows/native-depth-full-pair.yml','experiments/realism-lite/fixed-measurement/test_native_depth_full_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 872871a768d6eb97500fd65e60b0037e97f150cb
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch exact successful candidates and actual Detours WARP receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          for attempt in $(seq 1 36); do
+            gh api repos/linuskemmann-bot/DeckBild/actions/runs/47503603150 > host-run.json
+            jq -e '.head_sha=="a26ea937451ab2e45157a48de3d7df260ecb1b45" and .path==".github/workflows/native-depth-candidate.yml"' host-run.json
+            if jq -e '.status=="completed"' host-run.json; then break; fi
+            sleep 5
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' host-run.json
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47503603150/artifacts > host-artifacts.json
+          jq -e '[.artifacts[]|select(.name=="DeckBild-0.3.88-native-depth-CI" and .expired==false)]|length==1' host-artifacts.json
+          HOST_ID=$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.88-native-depth-CI")|.id' host-artifacts.json)
+          HOST_SHA=$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.88-native-depth-CI")|.digest|sub("^sha256:";"")' host-artifacts.json)
+          [[ "$HOST_SHA" =~ ^[0-9a-f]{64}$ ]]
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47503532108 | jq -e '.conclusion=="success" and .head_sha=="04b15900536e8e2bdde6441247315885da83cc2e"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47503395155 | jq -e '.conclusion=="success" and .head_sha=="872871a768d6eb97500fd65e60b0037e97f150cb"'
+          fetch DeckBild "$HOST_ID" host "$HOST_SHA"
+          fetch DeckBild-Lab 15925552744 lab c90a0492629ecd366f2cbd30566521d70dca8be82308430a86194add304ce9f5
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47502736523 | jq -e '.conclusion=="success" and .head_sha=="47af9992f5f90d3f0adafca611c05ccbd6a24ce7"'
+          fetch DeckBild 15925955379 gpu 0167852207a61f9f56bc0e6696ebce14b0cba7ab683ffa33dca72ec4c7bd8ef5
+          (cd host && sha256sum -c SHA256SUMS)
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.88.zip -d pair
+          unzip -q lab/DeckBild-Lab-0.4.53.zip -d pair
+      - name: Full actual controller and socket with isolated or synthetic receipt
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/pair/DeckBild:$PWD/pair/DeckBild/py_modules"
+          python3 experiments/realism-lite/fixed-measurement/test_native_depth_full_pair.py pair/DeckBild 'pair/DeckBild Lab' lab-source gpu/fixture.log 2>&1 | tee full-pair.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-depth-full-pair-evidence
+          path: full-pair.log
+          if-no-files-found: warn
