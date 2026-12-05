@@ -129,6 +129,19 @@ class Pair(FixedBridgeTests):
                     self.running=True
                     raw=b"/do/not/export\n"+DIRECT+b"\n"+DIRECT.replace(b"route=1",b"route=3")+b"\n"
                     n=1 if mode=="single" else 3
+                    # Inspect actual deployed proxy rather than assuming it
+                    # is a regular file. The real runtime ownership helper
+                    # must select the canonical backing path.
+                    import hashlib
+                    from test_checkpoint_bridge import main
+                    actual_profile=self.plugin._read(self.appid)
+                    actual=main.runtime.owned_proxy(self.target,self.appid,actual_profile)
+                    print("PROXY_DIAGNOSTIC",json.dumps({"proxy_symlink":proxy.is_symlink(),
+                        "proxy_digest_matches":hashlib.sha256(proxy.read_bytes()).hexdigest()==DLL_SHA256,
+                        "owned_return_type":type(actual).__name__,
+                        "owned_matches_resolved":actual is not None and Path(actual)==proxy.resolve(),
+                        "owned_is_symlink":actual is not None and Path(actual).is_symlink()}),flush=True)
+                    self.bridge.runtime.owned_proxy=lambda *args:actual
                     if mode!="unmapped":
                         with proxy.open("rb") as f:mapping=mmap.mmap(f.fileno(),0,flags=mmap.MAP_PRIVATE,prot=mmap.PROT_READ|mmap.PROT_EXEC)
                     if mode!="missing":
