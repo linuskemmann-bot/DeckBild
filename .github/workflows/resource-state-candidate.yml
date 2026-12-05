@@ -1,0 +1,62 @@
+name: Qualify exact native-depth host 0.3.89 candidate
+on:
+  push:
+    branches: [experimental/resource-state-contract-2026-12-05]
+    paths: ['.github/workflows/resource-state-candidate.yml','experiments/realism-lite/fixed-measurement/*checkpoint*.py','experiments/realism-lite/fixed-measurement/build_resource_state_candidate.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact current DeckBild and qualified native DLL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 --retry-all-errors -o /tmp/base.zip https://github.com/linuskemmann-bot/DeckBild/releases/download/v0.3.88/DeckBild-0.3.88.zip
+          echo '5e7a2a23c507dd96c618b625602d2c94869d8ac6c1dfb0e4929adec72a59e09a  /tmp/base.zip' | sha256sum -c
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47505234196 | jq -e '.conclusion=="success" and .head_sha=="832f8abb9ce4b940baeedc8a6b2f9d7adc89a03e"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47505234194 | jq -e '.conclusion=="success" and .head_sha=="832f8abb9ce4b940baeedc8a6b2f9d7adc89a03e"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15926815898/zip > /tmp/review.zip
+          python3 experiments/realism-lite/fixed-measurement/build_resource_state_candidate.py /tmp/base.zip /tmp/review.zip out
+          (cd out && sha256sum -c SHA256SUMS)
+          test -d out/fixture/DeckBild
+      - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild:$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_checkpoint_bridge.py out/fixture/DeckBild 2>&1 | tee out/checkpoint-tests.log
+      - name: Bounded route evidence and exact gate tests
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_observer_route.py 2>&1 | tee -a out/checkpoint-tests.log
+      - name: Direct FFX descriptor parsing
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_direct_inputs.py 2>&1 | tee -a out/checkpoint-tests.log
+      - name: Validated live GPU receipt aggregates
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_live_readback.py 2>&1 | tee -a out/checkpoint-tests.log
+      - name: Lease ownership and expiry tests
+        run: |
+          set -o pipefail
+          PYTHONPATH="$PWD/out/fixture/DeckBild/py_modules" python3 experiments/realism-lite/fixed-measurement/test_live_measurement_lease.py 2>&1 | tee -a out/checkpoint-tests.log
+      - name: Existing packaged regressions
+        run: |
+          set -o pipefail
+          export HOME="$(mktemp -d)"
+          (cd out/fixture/DeckBild && python3 -m unittest discover -v -s tests) 2>&1 | tee out/offline-tests.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeckBild-0.3.89-resource-state-CI
+          path: |
+            out/*.zip
+            out/SHA256SUMS
+            out/*.log
+          if-no-files-found: error
