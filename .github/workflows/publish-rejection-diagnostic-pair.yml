@@ -1,0 +1,83 @@
+name: Publish tested rejection diagnostic 0.3.94
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/publish-rejection-diagnostic-pair.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-rejection-diagnostic-0.3.94
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild
+      TESTED_SHA: e219ae8dcc4a4636170682ac6efe03b38f7bd773
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e219ae8dcc4a4636170682ac6efe03b38f7bd773
+          persist-credentials: false
+      - name: Fetch exact qualified diagnostic packages
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47528674043 | jq -e '.conclusion=="success" and .head_sha=="e219ae8dcc4a4636170682ac6efe03b38f7bd773"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15935943221 | jq -e '.expired==false and .digest=="sha256:a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9" and .workflow_run.id==47528674043'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15935943221/zip > qualified.zip
+          echo 'a8085f51bec1ab2b159fb9137fab1ea1d72cb9b9629ff29ecaf938d5c741e5e9  qualified.zip' | sha256sum -c
+          mkdir unpacked release
+          unzip -q qualified.zip -d unpacked
+          (cd unpacked && sha256sum -c SHA256SUMS)
+          cp "unpacked/DeckBild-0.3.94.zip" release/
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15935689864/zip > review.zip
+          echo '9d062abe34fe4f87fc16fac1c5f584a6c8cb634aaa9c42a8b46d2e547e91d428  review.zip' | sha256sum -c
+          unzip -q review.zip -d review
+          (cd review && echo 'a04badb90ad830bc06d59ed6d46319375644eb3c30de8842e1a1efe9a62cba77  OptiScaler.dll' | sha256sum -c)
+          python3 - <<'PY'
+          import hashlib,zipfile
+          from pathlib import Path
+          with zipfile.ZipFile("release/DeckBild-0.3.94.zip") as z:
+              assert hashlib.sha256(z.read("DeckBild/realism/OptiScaler.dll")).hexdigest()=="a04badb90ad830bc06d59ed6d46319375644eb3c30de8842e1a1efe9a62cba77"
+          with zipfile.ZipFile("release/OptiScaler-corresponding-source-patch.zip","w",zipfile.ZIP_DEFLATED) as z:
+              for p in Path("review").iterdir():
+                  if p.is_file() and p.name!="OptiScaler.dll":z.write(p,p.name)
+              for p in Path("experiments/realism-lite/optiscaler-input").iterdir():
+                  if p.suffix in (".py",".h",".cpp"):z.write(p,"instrumentation/"+p.name)
+              for n in ("prepare-rejection-transport.py","build_rejection_review_pair.py"):
+                  p=Path("experiments/realism-lite/fixed-measurement")/n;z.write(p,p.name)
+              for n in ("rejection-diagnostic-pair.yml","rejection-diagnostic-transport-review.yml"):
+                  p=Path(".github/workflows")/n;z.write(p,n)
+              z.writestr("SOURCE.txt","Upstream OptiScaler 90d9568d576d93ebb2d6c1c207596d21e9900651; native instrumentation revision a6309898ede4cce39ddc465e835823da96b1eb98; package build e219ae8dcc4a4636170682ac6efe03b38f7bd773. See upstream.patch and included headers/scripts.\n")
+          PY
+          gh release download v0.3.93 --pattern OptiScaler-LICENSE.txt --dir release
+          (cd release && echo '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  OptiScaler-LICENSE.txt' | sha256sum -c -)
+          (cd release && sha256sum 'DeckBild-0.3.94.zip' OptiScaler-corresponding-source-patch.zip OptiScaler-LICENSE.txt > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+      - name: Publish unchanged diagnostic package and verify updater release
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          Diagnosepaar DeckBild 0.3.94 / LAB 0.4.56. Nur gemeinsam aktualisieren.
+          Kein bestätigter Fix für MotionFormat (Code 5). Die Diagnose erfasst 40 zusätzliche skalare Ressourcen- und Gate-Felder bei Format-Ablehnung. Die bestehende GPU-Aufnahmeprüfung bleibt unverändert. Kontrollierter echter FFX/Wine-Integrationstest: vier vollständige Ablehnungsdiagnosen, null GPU-Readbacks, Bericht und Restore erfolgreich; simulierte Performance-Telemetrie. Physische Steam-Deck-Ursache noch offen. Ein einmaliger gezielter Geräte-Diagnoselauf darf weiterhin teilweise anzeigen. Keine Modellfreigabe. Unverändertes geprüftes ZIP aus Lauf 47528674043.
+          Quellstand und Paketgenerator: https://github.com/linuskemmann-bot/DeckBild/tree/e219ae8dcc4a4636170682ac6efe03b38f7bd773
+          EOF
+          if ! gh release view v0.3.94 >/dev/null 2>&1; then
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.93
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.3.94" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            gh release create v0.3.94 release/* --target "$TESTED_SHA" --latest --title 'DeckBild 0.3.94 – gezielte Ressourcendiagnose' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.3.94 --pattern 'DeckBild-0.3.94.zip' --pattern SHA256SUMS --dir downloaded
+          cmp 'downloaded/DeckBild-0.3.94.zip' 'release/DeckBild-0.3.94.zip'
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum 'release/DeckBild-0.3.94.zip' | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.3.94" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-0.3.94.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.3.94" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
+          echo "DIAGNOSTIC_RELEASE_VERIFIED v0.3.94 $digest"
