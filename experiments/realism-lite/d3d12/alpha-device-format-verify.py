@@ -11,7 +11,7 @@ report={"schema":"runway-alpha-device-format-v1","fixture_only":True,"runtime_ap
 def save(): (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
 save()
 try:
-    for mode in ("bypass","guard","off","on"):
+    for mode in ("bypass","guard","off","on","limit"):
         p=subprocess.run([str(exe),str(loader),str(out/mode),str(w),str(h),str(ow),str(oh),mode],capture_output=True,text=True,timeout=600)
         print(p.stdout,flush=True);print(p.stderr,flush=True)
         assert p.returncode==0,(mode,p.returncode)
@@ -24,12 +24,22 @@ try:
         assert all(r["native_formats"]=="10,19,34,10" and r["motion_flags"]=="37" and r["retired"]=="1" and r["render"]==f"{w}x{h}" and r["output"]==f"{ow}x{oh}" for r in data)
         assert all(r["provider_calls"]=="1" for r in data)
         if mode in ("bypass","guard"):
-            assert all(r["scratch_reuses"]==r["history_reuses"]==r["model_recorded"]==r["alpha_restored"]==r["model_initialized"]=="0" for r in data)
+            assert all(r["scratch_reuses"]==r["history_reuses"]==r["model_recorded"]==r["alpha_restored"]==r["model_initialized"]==r["cost_valid"]=="0" for r in data)
+        elif mode=="limit":
+            assert [r["model_recorded"] for r in data]==["1","0","0"]
+            assert [r["alpha_restored"] for r in data]==["1","0","0"]
+            assert all(r["model_initialized"]==r["cost_valid"]=="1" and r["cost_frame"]=="0" and float(r["cost_ms"])>2 for r in data)
+            assert len({r["cost_ms"] for r in data})==1
         else:
-            assert all(r["model_recorded"]==r["alpha_restored"]==r["model_initialized"]=="1" for r in data)
+            assert all(r["model_recorded"]==r["alpha_restored"]==r["model_initialized"]==r["cost_valid"]=="1" and int(r["cost_frame"])==i and float(r["cost_ms"])>0 for i,r in enumerate(data))
             assert [int(r["scratch_reuses"]) for r in data]==[0,1,2]
             assert [int(r["history_reuses"]) for r in data]==[0,0,1]
         report["modes"][mode]=data;save()
+    # The limit path intentionally changes FSR history at frame zero; later
+    # outputs need not equal an all-original temporal sequence.
+    for i in range(3):
+        p=out/f"limit-{i}.f32";assert p.stat().st_size==ow*oh*16
+        assert np.isfinite(np.fromfile(p,dtype="<f4")).all()
     changes=[]
     for i in range(3):
         frames={}
