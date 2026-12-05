@@ -97,13 +97,35 @@ class Concurrent(FixedBridgeTests):
             from test_observation_package import library
             version=self.patcher.library.version_dir(ID)/library.FILES_DIRNAME
             ini=version/"OptiScaler.ini"
-            cfg=configparser.RawConfigParser();cfg.optionxform=str
-            cfg.read_string(ini.read_text(encoding="utf-8-sig"))
+            # Preserve the exact existing INI syntax/comments. The packaged
+            # FSR4 capability check depends on the original template tokens.
+            import re
+            original_ini=ini.read_bytes()
+            updated=original_ini
             for sec,vals in {"Inputs":{"EnableFfxInputs":"true","UseFfxInputs":"false","EnableHotSwapping":"true"},
                 "FrameGen":{"Enabled":"false"},"Hotfix":{"CheckForUpdate":"false"}}.items():
-                if not cfg.has_section(sec):cfg.add_section(sec)
-                for k,v in vals.items():cfg.set(sec,k,v)
-            with ini.open("w") as f:cfg.write(f,space_around_delimiters=False)
+                header=re.compile(rb"(?m)^\["+sec.encode()+rb"\][ \t]*\r?$")
+                matches=list(header.finditer(updated))
+                assert len(matches)<=1,sec
+                if not matches:
+                    updated+=b"\n["+sec.encode()+b"]\n"
+                    matches=list(header.finditer(updated))
+                begin=updated.index(b"\n",matches[0].end())+1
+                end_match=re.search(rb"(?m)^\[",updated[begin:])
+                end=begin+end_match.start() if end_match else len(updated)
+                section=updated[begin:end]
+                for key,value in vals.items():
+                    pat=re.compile(rb"(?m)^([ \t]*"+key.encode()+rb"[ \t]*=[ \t]*)[^\r\n]*")
+                    assert len(list(pat.finditer(section)))<=1,key
+                    if pat.search(section):
+                        section=pat.sub(lambda m:m[1]+value.encode(),section)
+                    else:
+                        section+=b"\n"+key.encode()+b"="+value.encode()+b"\n"
+                updated=updated[:begin]+section+updated[end:]
+            # Do not silently change unrelated capability settings.
+            for line in original_ini.splitlines():
+                if b"Fsr4ForceEnableInt8" in line:assert line in updated.splitlines()
+            ini.write_bytes(updated)
             for path in support.iterdir():
                 if path.is_file():
                     dest=self.target/path.name
