@@ -61,7 +61,7 @@ class Journal {
  std::mutex lock_;
  std::array<Root,128> roots_{};
  std::array<Entry,8> entries_{};
- UINT next_=0;UINT64 serial_=0,lastSample_=0;
+ UINT next_=0;UINT64 serial_=0,lastSample_=0,lastProviderSample_=0,providerSequence_=0;
  static constexpr UINT64 TTL=10000,Interval=5000;
  void expire(UINT64 now)noexcept{
     for(auto& e:entries_)if(e.id&&(now<e.last||now-e.last>TTL))e=Entry{};
@@ -120,11 +120,15 @@ public:
  void Address(ID3D12GraphicsCommandList* l,bool c,UINT i,K k,UINT64 v,UINT64 now)noexcept{
     change(l,now,BindingFailure::Address,[&](Entry& e){return e.state.Address(e.generation,c,i,k,v);});
  }
- Report Inspect(ID3D12GraphicsCommandList* l,UINT64 now)noexcept{
+ Report Inspect(ID3D12GraphicsCommandList* l,UINT64 now,bool provider=false,UINT64* sequence=nullptr)noexcept{
     auto id=RealismSubmitObserve::Identity(l);
     std::scoped_lock lock(lock_);expire(now);
-    if(lastSample_&&(now<lastSample_||now-lastSample_<Interval))return {};
-    lastSample_=now;auto* e=find(id.Get());
+    auto& last=provider?lastProviderSample_:lastSample_;
+    if(last&&(now<last||now-last<Interval))return {};
+    if(provider&&providerSequence_==UINT64_MAX)return {};
+    last=now;
+    if(provider){++providerSequence_;if(sequence)*sequence=providerSequence_;}
+    auto* e=find(id.Get());
     return {true,e&&e->open,e&&e->open&&e->state.BindingsKnown(e->generation),e?e->generation:0,e?e->failure:BindingFailure::MissingList,e?e->state.DiagnosticMask(e->generation):0};
  }
  // An unobserved upscaler interval or teardown may invalidate actual state.
@@ -142,6 +146,18 @@ template<class Log>void Inspect(ID3D12GraphicsCommandList* l,UINT64 frame,Log lo
     if(n>0&&n<static_cast<int>(sizeof(line)))log(line);
     n=snprintf(line,sizeof(line),"stage=fsr_host_binding_detail feature_frame=%llu binding_generation=%llu reason=%u mask=%u",
        static_cast<unsigned long long>(frame),static_cast<unsigned long long>(r.generation),unsigned(r.failure),r.mask);
+    if(n>0&&n<static_cast<int>(sizeof(line)))log(line);
+ });
+}
+// Separate bounded sample clock at the common provider boundary. Feature
+// observations cannot consume this sample, and no feature-frame ID is inferred.
+template<class Log>void InspectProvider(ID3D12GraphicsCommandList* l,Log log)noexcept{
+ Observe([&](Journal& j){
+    UINT64 seq=0;auto r=j.Inspect(l,GetTickCount64(),true,&seq);
+    if(!r.sampled)return;
+    char line[384]{};
+    auto n=snprintf(line,sizeof(line),"stage=fsr_provider_binding_probe sequence=%llu binding_generation=%llu reset_observed=%u bindings_known=%u reason=%u mask=%u owner_verified=0 lifetime_verified=0 restore_verified=0 execution=0",
+      static_cast<unsigned long long>(seq),static_cast<unsigned long long>(r.generation),unsigned(r.observed),unsigned(r.complete),unsigned(r.failure),r.mask);
     if(n>0&&n<static_cast<int>(sizeof(line)))log(line);
  });
 }
