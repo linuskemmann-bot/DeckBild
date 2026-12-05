@@ -84,12 +84,26 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    current.depth=ffxApiGetResourceDX12(depth.Get());current.motionVectors=ffxApiGetResourceDX12(motion.Get());
    current.output=ffxApiGetResourceDX12(output.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
    current.renderSize={W,H};current.upscaleSize={OW,OH};current.motionVectorScale={float(W),float(H)};
-   current.jitterOffset={.25f,-.375f};current.preExposure=1;current.frameTimeDelta=16.667f;current.reset=reset;
+   // Include a genuinely changing raster jitter; all modes receive identical
+   // inputs. The retired raw-history sampler must use previous minus current.
+   current.jitterOffset=frame==1?FfxApiFloatCoords2D{-.25f,.125f}:FfxApiFloatCoords2D{.25f,-.375f};
+   current.preExposure=1;current.frameTimeDelta=16.667f;current.reset=reset;
    current.cameraNear=.2f;current.cameraFar=6500.f;current.cameraFovAngleVertical=1.1693693f;
    // Exercise the exact SDK zero default, not an inferred physical game scale.
    current.viewSpaceToMetersFactor=mode=="zero"?0.f:1.f;
    const UINT flags=FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE|FFX_UPSCALE_ENABLE_DEPTH_INVERTED|FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
    req(flags==41,"observed context flags");
+   // Independent pixel-coordinate oracle: a static point shifts by +jitter
+   // in the jittered raster; previous-current is its raw-history offset.
+   auto previous=current;previous.jitterOffset={.25f,-.375f};
+   float mx=0,my=0,jx=0,jy=0;
+   req(Fsr316RawHistoryMotion(current,previous,flags,flags,mx,my,jx,jy)&&mx==float(W)&&my==float(H),"SDK signed scales");
+   req(jx==(frame==1?.5f:0.f)&&jy==(frame==1?-.5f:0.f),"raw raster jitter oracle");
+   auto signedMotion=current;signedMotion.motionVectorScale.y=-float(H);
+   req(Fsr316RawHistoryMotion(signedMotion,previous,flags,flags,mx,my,jx,jy)&&my==-float(H),"preserve negative SDK scale");
+   req(!Fsr316RawHistoryMotion(current,previous,flags|4,flags,mx,my,jx,jy),"jittered motion flags denied");
+   auto invalidJitter=current;invalidJitter.jitterOffset.x=.75f;
+   req(!Fsr316RawHistoryMotion(invalidJitter,previous,flags,flags,mx,my,jx,jy),"out-of-contract jitter denied");
    req(color->GetDesc().Format==10&&depth->GetDesc().Format==19&&motion->GetDesc().Format==34&&output->GetDesc().Format==10,"native formats");
    // Known fixture bindings and lifetimes, not assumed game evidence.
    t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);
@@ -115,7 +129,6 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    AlphaFrame permit{};permit.restore=&restored;permit.dependencies=&deps;permit.tableLifetimes=&tables;permit.bufferLifetimes=&buffers;
    permit.evidence={true,true,true,true,true,true,true,true,false,true};
    permit.generation=gen;permit.frame=frame;permit.flags=flags;
-   permit.scaleX=float(W);permit.scaleY=float(H);
    permit.exactPlaneStates=permit.serializedOwner=permit.providerVerified=permit.profileVerified=true;
    // Load percentage is fixture-provided; model elapsed time is always
    // derived from actual retired GPU queries, never supplied by the caller.
@@ -161,6 +174,8 @@ template<unsigned Limit> int run(int argc,char** argv){try{
      calls++;auto& x=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
      descriptorOK=active?(h!=&current.header&&x.color.resource!=current.color.resource&&x.color.description.format==current.color.description.format&&x.reset==current.reset&&x.depth.resource==current.depth.resource&&x.motionVectors.resource==current.motionVectors.resource&&x.output.resource==current.output.resource&&x.commandList==current.commandList):h==&current.header;
      req(x.viewSpaceToMetersFactor==current.viewSpaceToMetersFactor,"original world scale preserved in provider descriptor");
+     req(x.jitterOffset.x==current.jitterOffset.x&&x.jitterOffset.y==current.jitterOffset.y&&
+         x.motionVectorScale.x==current.motionVectorScale.x&&x.motionVectorScale.y==current.motionVectorScale.y,"original provider motion and jitter preserved");
      return provider.fn.Dispatch(c,h);
    },[&](){t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);},mode=="on"||mode=="limit"||mode=="zero");
    req(calls==1&&descriptorOK&&decision.result==FFX_API_RETURN_OK&&!decision.fault,"single original provider dispatch");
@@ -196,7 +211,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    const auto receipt=session.LastCost();
    if(active)req(receipt.valid&&receipt.frame==frame&&receipt.generation==gen&&receipt.frequency==frequency&&receipt.Milliseconds()>0,"exact retired model cost");
    std::cout<<"ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" reset="<<reset<<" native_formats=10,19,34,10 motion_flags=37 render="<<W<<"x"<<H<<" output="<<OW<<"x"<<OH
-      <<" world_scale="<<current.viewSpaceToMetersFactor<<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
+      <<" world_scale="<<current.viewSpaceToMetersFactor<<" jitter_x="<<current.jitterOffset.x<<" jitter_y="<<current.jitterOffset.y<<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
       <<" scratch_reuses="<<session.ReusedScratch()<<" history_reuses="<<session.ReusedHistory()<<" retired=1 provider_calls="<<calls<<" model_recorded="<<decision.recorded<<" alpha_restored="<<decision.restored<<" model_initialized="<<session.InitializationAttempted()<<" cost_valid="<<receipt.valid<<" cost_frame="<<receipt.frame<<" cost_ms="<<receipt.Milliseconds()<<"\n";
    t.keep.clear();
  }
