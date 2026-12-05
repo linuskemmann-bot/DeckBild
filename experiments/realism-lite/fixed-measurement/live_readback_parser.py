@@ -1,6 +1,6 @@
 """Parse only fixed bounded aggregate receipts from a session-bounded safe log."""
 import re
-from live_readback_schema import empty,canonical,row,ROW,LIMIT,require
+from live_readback_schema import empty,canonical,row,ROW,PLANAR,LIMIT,require
 MARKER="DeckBild Realism live readback: stage=live_depth_motion "
 def num(s):
     require(re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?",s))
@@ -13,10 +13,10 @@ def parse(line,run):
     fields={}
     for token in payload.split():
         k,sep,v=token.partition("=");require(bool(sep) and k not in fields);fields[k]=v
-    require(set(fields)==ROW|{'run'})
+    require(set(fields) in (ROW|{'run'},ROW|PLANAR|{'run'}))
     if fields.pop('run')!=run:return None
     out={}
-    for k in ("generation","copy_bytes","readback_bytes"):out[k]=uint(fields[k])
+    for k in ("generation","copy_bytes","readback_bytes",*sorted(PLANAR&set(fields))):out[k]=uint(fields[k])
     for k in ("render","depth","motion","grid"):
         p=fields[k].split("x");require(len(p)==2);out[k]=[uint(x) for x in p]
     p=fields["scale"].split(",");require(len(p)==2);out["scale"]=[num(x) for x in p]

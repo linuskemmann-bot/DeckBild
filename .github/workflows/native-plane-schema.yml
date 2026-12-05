@@ -1,0 +1,16 @@
+name: Native depth-plane canonical host evidence
+on:
+  push:
+    branches: [experimental/native-depth-plane-2026-12-05]
+    paths: ['.github/workflows/native-plane-schema.yml','experiments/realism-lite/fixed-measurement/live_readback_schema.py','experiments/realism-lite/fixed-measurement/live_readback_parser.py','experiments/realism-lite/fixed-measurement/test_live_readback.py']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v test_live_readback test_direct_inputs test_device_readiness_gate
+        working-directory: experiments/realism-lite/fixed-measurement/

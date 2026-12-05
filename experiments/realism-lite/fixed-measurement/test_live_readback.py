@@ -26,6 +26,15 @@ class Tests(unittest.TestCase):
     def test_invalid_is_not_zero(self):
         c=[0]*45;c[0]=256;s=summarize(c)
         self.assertIsNone(s["motion_mean_px"]);self.assertIsNone(s["depth_mean"])
+    def test_native_plane_transport_and_budget(self):
+        # Expected values from native format WARP fixture, with no raw pixels.
+        counters=[256,256,256,256,8388480,43776,49151,49151,171,0,0,0,0,128,0,0,0,0,0,0,0,128,0,0,0,0,0,256,0,0,0,0,0,0,0,0,0,0,0,0,0,27392,0,0,34048]
+        row=LINE.replace(b"copy_bytes=109184",b"copy_bytes=1873188").replace(b"readback_bytes=114688",b"readback_bytes=1967616").replace(("counters="+",".join(map(str,C))).encode(),("counters="+",".join(map(str,counters))).encode())+b" native_depth_format=19 depth_row_pitch=3584"
+        r=reduce_live(row,RUN);self.assertEqual(r["malformed"],0);self.assertEqual(len(r["rows"]),1)
+        s=summarize(r["rows"][0]["counters"]);self.assertAlmostEqual(s["depth_min"],.25,places=4);self.assertAlmostEqual(s["depth_max"],.75,places=4)
+        self.assertAlmostEqual(s["depth_mean"],.5,places=4)
+        for bad in (row.replace(b"native_depth_format=19",b"native_depth_format=41"),row.replace(b"depth_row_pitch=3584",b"depth_row_pitch=3412"),row.replace(b"depth_row_pitch=3584",b"depth_row_pitch=65536"),row.replace(b" native_depth_format=19",b""),row+b" raw_stencil=1",row.replace(b"copy_bytes=1873188",b"copy_bytes=1873187")):
+            q=reduce_live(bad,RUN);self.assertEqual(q["rows"],[]);self.assertEqual(q["malformed"],1)
     def test_capacity(self):
         r=reduce_live(b"\n".join(LINE.replace(b"generation=1 ",f"generation={n} ".encode()) for n in range(1,40)),RUN)
         self.assertEqual(len(r["rows"]),32);self.assertTrue(r["truncated"])
