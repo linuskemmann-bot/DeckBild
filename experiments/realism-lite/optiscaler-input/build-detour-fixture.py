@@ -94,5 +94,6 @@ s=once(s," auto closed=work.l->Close();check(closed);journal.Close(work.l.Get(),
 s=once(s," auto ticket=journal.BeforeExecute(work.q.Get(),1,batch);require(bool(ticket)==measured);\n work.q->ExecuteCommandLists(1,batch);journal.AfterExecute(work.q.Get(),ticket);"," work.q->ExecuteCommandLists(1,batch);\n if(measured)require(matchedCalls==1);")
 s=once(s,"check(reset);journal.Reset(work.l.Get(),reset);","check(reset);")
 s=once(s,"  check(work.l->Close());\n }","  check(work.l->Close());hooks->finish();\n }")
+s=s.replace(";journal.Barriers(work.l.Get(),1,&split);",";")
 s=s.replace("SPARSE_READBACK_GPU","DETOUR_READBACK_GPU")
 Path(sys.argv[1]).write_text(s)

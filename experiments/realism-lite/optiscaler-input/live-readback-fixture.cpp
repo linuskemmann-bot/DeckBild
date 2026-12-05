@@ -143,6 +143,16 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
   colors[i*4]=float(x)/W;colors[i*4+1]=float(y)/H;colors[i*4+2]=.25f;colors[i*4+3]=1;
  }
  ComPtr<ID3D12DescriptorHeap> depthHeap;auto depth=planarDepth(device,work.l.Get(),W,H,depthHeap);
+ // A legal unrelated split transition in the same list, as occurs in
+ // complex renderers. It must not invalidate depth/motion state tracking.
+ auto unrelatedDesc=depth.gpu->GetDesc();unrelatedDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+ unrelatedDesc.Flags=D3D12_RESOURCE_FLAG_NONE;
+ auto unrelated=allocate(device,unrelatedDesc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+ D3D12_RESOURCE_BARRIER split{};split.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+ split.Transition.pResource=unrelated.Get();split.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+ split.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;split.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+ split.Flags=D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;work.l->ResourceBarrier(1,&split);journal.Barriers(work.l.Get(),1,&split);
+ split.Flags=D3D12_RESOURCE_BARRIER_FLAG_END_ONLY;work.l->ResourceBarrier(1,&split);journal.Barriers(work.l.Get(),1,&split);
  auto motion=halfMotion(device,work.l.Get(),W,H);
  auto color=texture(device,work.l.Get(),W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,colors,4);
  auto desc=color.gpu->GetDesc();desc.Width=OW;desc.Height=OH;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
