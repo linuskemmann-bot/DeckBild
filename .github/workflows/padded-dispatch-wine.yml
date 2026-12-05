@@ -117,6 +117,9 @@ jobs:
           grep '^PRODUCTION_OUTPUT_HASHES ' control-evidence.log > control.hashes
           grep '^PRODUCTION_OUTPUT_HASHES ' measured-evidence.log > measured.hashes
           cmp control.hashes measured.hashes
+          grep '^PRODUCTION_FOOTPRINT_SUMMARY ' control-evidence.log > control.footprints
+          grep '^PRODUCTION_FOOTPRINT_SUMMARY ' measured-evidence.log > measured.footprints
+          cmp control.footprints measured.footprints
           echo 'PASS exact FSR output parity across padded active regions and target extents'
       - uses: actions/upload-artifact@v4
         if: always()
