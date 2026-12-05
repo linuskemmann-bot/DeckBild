@@ -127,6 +127,17 @@ class Concurrent(FixedBridgeTests):
             for line in original_ini.splitlines():
                 if b"Fsr4ForceEnableInt8" in line:assert line in updated.splitlines()
             ini.write_bytes(updated)
+            # The disposable transition fixture includes a mock provider.
+            # Provision the pinned real SDK provider at its managed source
+            # BEFORE the installer runs. Never replace an active owned link.
+            provider_name="amd_fidelityfx_upscaler_dx12.dll"
+            source=support/provider_name
+            assert source.is_file()
+            candidates=list(version.rglob(provider_name))
+            print("MANAGED_PROVIDER_SOURCES",json.dumps([{"relative":str(x.relative_to(version)),"size":x.stat().st_size,"symlink":x.is_symlink()} for x in candidates]),flush=True)
+            assert len(candidates)==1 and candidates[0].is_file() and not candidates[0].is_symlink(),"managed provider source not uniquely identified"
+            shutil.copyfile(source,candidates[0])
+            assert hashlib.sha256(source.read_bytes()).digest()==hashlib.sha256(candidates[0].read_bytes()).digest()
             for path in support.iterdir():
                 if path.is_file():
                     dest=self.target/path.name
