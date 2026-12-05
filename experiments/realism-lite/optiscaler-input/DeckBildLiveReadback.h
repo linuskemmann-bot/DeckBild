@@ -157,7 +157,12 @@ class Journal {
   auto d=res->GetDesc();
   const bool planar=format==DXGI_FORMAT_R32G8X24_TYPELESS;
   constexpr UINT flags=UINT(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)|UINT(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-  const bool flagsOK=planar?d.Flags==D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL:(UINT(d.Flags)&~flags)==0;
+  // Physical Witcher 3 receipt 2245a42: exactly RT|UAV|SIMULTANEOUS_ACCESS (37).
+  // Same-list explicit shader-read state, lifecycle, queue and fence checks
+  // remain mandatory. No inferred COMMON promotion or cross-queue copies.
+  constexpr UINT observedMotionFlags=flags|UINT(D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
+  const bool observedMotion=format==DXGI_FORMAT_R16G16_FLOAT&&UINT(d.Flags)==observedMotionFlags;
+  const bool flagsOK=planar?d.Flags==D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL:((UINT(d.Flags)&~flags)==0||observedMotion);
   return d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D&&d.Format==format&&
    d.Width==api.description.width&&d.Height==api.description.height&&
    d.Width>=Grid&&d.Width<=MaxWidth&&d.Height>=Grid&&d.Height<=MaxHeight&&
