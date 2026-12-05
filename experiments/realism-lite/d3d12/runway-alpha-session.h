@@ -1,0 +1,127 @@
+#pragma once
+// Owner-bound alpha bridge. Not a game hook. No inferred proof, no extra
+// command-list submission, no retry of a provider call after recording.
+// The actual renderer owner must serialize Dispatch/Close/Execute/Reset.
+#include "runway-host-recorder.h"
+namespace realism::runway {
+enum class AlphaRoute { BypassDisabled, BypassUnproven, BypassBusy, BypassBudget,
+ BypassUnsupported, BypassInitialization, BypassRecorder, Neural, Control };
+struct AlphaFrame {
+ const HostRestore* restore=nullptr;
+ const std::vector<ComPtr<IUnknown>>* dependencies=nullptr;
+ Evidence evidence{};
+ UINT64 generation=0,frame=0;
+ UINT flags=0;
+ float scaleX=0,scaleY=0,jitterX=0,jitterY=0;
+ bool exactPlaneStates=false,serializedOwner=false,providerVerified=false,profileVerified=false;
+ // Probe and telemetry are supplied by the actual owner. No FPS estimate or
+ // software-renderer result may be substituted for measured device cost.
+ bool explicitProbe=false,measurementTrusted=false;
+ UINT64 measuredFrame=0;
+ double modelMilliseconds=0,gpuPercent=0;
+};
+struct AlphaDecision {
+ ffxReturnCode_t result=FFX_API_RETURN_NO_PROVIDER;
+ AlphaRoute route=AlphaRoute::BypassDisabled;
+ bool recorded=false,restored=false,fault=false;
+};
+class AlphaSession {
+ HostRecorder recorder_;
+ ComPtr<ID3D12Device> device_;
+ ComPtr<ID3D12GraphicsCommandList> activeList_;
+ ffxContext context_=nullptr;
+ UINT64 generation_=0,lastProbe_=0;
+ bool optedIn_=false,probeUsed_=false,initAttempted_=false,fault_=false;
+ static bool profile(const ffxDispatchDescUpscale& c)noexcept{
+    const auto w=c.renderSize.width,h=c.renderSize.height,ow=c.upscaleSize.width,oh=c.upscaleSize.height;
+    return (w==853&&h==533&&ow==1280&&oh==800)||
+           (w==747&&h==720&&ow==1120&&oh==1080)||
+           (w==1067&&h==600&&ow==1600&&oh==900);
+ }
+ bool budget(const AlphaFrame& f)const noexcept{
+    if(f.explicitProbe&&!probeUsed_)return true;
+    return f.measurementTrusted&&f.measuredFrame>=lastProbe_&&f.measuredFrame<f.frame&&
+      f.frame-f.measuredFrame<=120&&std::isfinite(f.modelMilliseconds)&&f.modelMilliseconds>=0&&f.modelMilliseconds<=2.0&&
+      std::isfinite(f.gpuPercent)&&f.gpuPercent>=0&&f.gpuPercent<=90.0;
+ }
+ bool supports(const ffxDispatchDescUpscale& c,const AlphaFrame& f)const noexcept{
+    if(!profile(c)||f.flags!=41||c.header.pNext||c.flags!=0||
+       c.exposure.resource||c.reactive.resource||c.transparencyAndComposition.resource||
+       !std::isfinite(c.viewSpaceToMetersFactor)||c.viewSpaceToMetersFactor<=0)return false;
+    auto* out=static_cast<ID3D12Resource*>(c.output.resource);
+    auto* motion=static_cast<ID3D12Resource*>(c.motionVectors.resource);
+    if(!Device(device_.Get(),out)||!Device(device_.Get(),motion))return false;
+    auto d=out->GetDesc(),m=motion->GetDesc();
+    return d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT&&UINT(m.Flags)==37;
+ }
+public:
+ AlphaSession(ID3D12Device* d,ffxContext context)noexcept:device_(d),context_(context){}
+ AlphaSession(const AlphaSession&)=delete;AlphaSession& operator=(const AlphaSession&)=delete;
+ void Enable(bool value)noexcept{optedIn_=value;}
+ bool Faulted()const noexcept{return fault_;}
+ bool Busy()const noexcept{return recorder_.Busy();}
+ bool Retire()noexcept{
+    if(!recorder_.Retire())return false;
+    activeList_.Reset();generation_=0;return true;
+ }
+ bool Close(ID3D12GraphicsCommandList* l,HRESULT hr)noexcept{
+    if(!activeList_||!Same(activeList_.Get(),l))return false;
+    if(recorder_.LateClosed(l,generation_,hr))return true;
+    fault_=true;return false;
+ }
+ bool AfterExecute(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* lists)noexcept{
+    if(!activeList_)return false;
+    if(!lists||!count||count>256){fault_=true;return false;}
+    bool found=false;for(UINT i=0;i<count;i++)if(Same(activeList_.Get(),lists[i]))found=true;
+    if(!found)return false;
+    if(recorder_.LateExecuted(q,count,lists,generation_))return true;
+    fault_=true;return false;
+ }
+ bool Reset(ID3D12GraphicsCommandList* l,HRESULT hr)noexcept{
+    if(!activeList_||!Same(activeList_.Get(),l))return false;
+    if(recorder_.LateReset(l,generation_,hr))return true;
+    fault_=true;return false;
+ }
+ UINT64 ReusedScratch()const noexcept{return recorder_.ReusedScratch();}
+ UINT64 ReusedHistory()const noexcept{return recorder_.ReusedHistory();}
+ bool HistoryReady(UINT64 frame)const noexcept{return recorder_.HistoryReady(frame);}
+ // Production uses corrected=true. Control is for owner fixtures only.
+ // BeforeProvider may insert a timestamp in an owner fixture; production
+ // supplies a no-op. Exactly one original provider call on every path.
+ template<class DispatchFn,class BeforeProvider>
+ AlphaDecision Dispatch(ffxContext* context,const ffxDispatchDescHeader* desc,const AlphaFrame* f,
+                        DispatchFn&& original,BeforeProvider&& beforeProvider,bool corrected=true)noexcept{
+    AlphaDecision a{};
+    auto bypass=[&](AlphaRoute r){a.route=r;beforeProvider();a.result=original(context,desc);return a;};
+    if(!optedIn_||fault_)return bypass(AlphaRoute::BypassDisabled);
+    if(!f||!context||!*context||*context!=context_||!desc||desc->type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
+       !device_||!f->restore||!f->dependencies||!f->serializedOwner||!f->providerVerified||!f->profileVerified||
+       !f->exactPlaneStates||!f->evidence.preUI||!f->evidence.native||!f->evidence.encoding||
+       !f->evidence.projection||!f->evidence.motion||!f->evidence.states||!f->evidence.ownership||
+       !f->evidence.externalFGOff)return bypass(AlphaRoute::BypassUnproven);
+    auto& c=*reinterpret_cast<const ffxDispatchDescUpscale*>(desc);
+    auto* l=static_cast<ID3D12GraphicsCommandList*>(c.commandList);
+    if(!l||!f->restore->Ready(l,f->generation))return bypass(AlphaRoute::BypassUnproven);
+    if(Busy())Retire();
+    if(Busy())return bypass(AlphaRoute::BypassBusy);
+    if(!supports(c,*f))return bypass(AlphaRoute::BypassUnsupported);
+    if(!budget(*f))return bypass(AlphaRoute::BypassBudget);
+    if(!initAttempted_){initAttempted_=true;if(!recorder_.Init(device_.Get()))return bypass(AlphaRoute::BypassInitialization);}
+    if(!recorder_.Ready())return bypass(AlphaRoute::BypassInitialization);
+    auto next=c;
+    if(!recorder_.TryRecordHistoryLateRestorable(c,l,f->generation,f->frame,f->evidence,f->flags,
+       f->scaleX,f->scaleY,f->jitterX,f->jitterY,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true))
+       return bypass(AlphaRoute::BypassRecorder);
+    activeList_=l;generation_=f->generation;
+    if(!probeUsed_){probeUsed_=true;lastProbe_=f->frame;}
+    a.route=corrected?AlphaRoute::Neural:AlphaRoute::Control;a.recorded=true;
+    beforeProvider();
+    a.result=original(context,&next.header);
+    a.restored=f->restore->Replay(l,f->generation);
+    // Recording already occurred. Never claim rollback or dispatch original a
+    // second time on provider failure. Preserve actual return and latch fault.
+    if(a.result!=FFX_API_RETURN_OK||!a.restored){fault_=true;a.fault=true;}
+    return a;
+ }
+};
+}
