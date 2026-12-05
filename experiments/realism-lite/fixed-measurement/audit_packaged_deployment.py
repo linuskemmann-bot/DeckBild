@@ -32,7 +32,14 @@ with zipfile.ZipFile(root/"DeckBild-0.3.93.zip") as z:
     # Exact shipped code, not the mock installer. Bounded static evidence for
     # dependency provenance, runtime discovery, and the startup-only gate.
     print("PACKAGE_SUPPORT_MANIFESTS",json.dumps([{"name":n,"size":files[n].file_size,"sha256":digest(z.read(n))} for n in files if n.startswith(p+"realism/") and n.endswith(".json")]),flush=True)
-    for name_key in ("py_modules/realism_install.py","deckyscaler/application/library.py","deckyscaler/domain/library.py","deckyscaler/application/patcher.py","deckyscaler/infrastructure/runtime.py"):
+    support=z.read(p+"realism/support-manifest.json")
+    pin_source=z.read(p+"py_modules/realism_pin.py").decode("utf-8-sig")
+    pin_tree=ast.parse(pin_source)
+    support_sha=next(ast.literal_eval(n.value) for n in pin_tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="SUPPORT_SHA" for t in n.targets))
+    assert digest(support)==support_sha
+    print("VERIFIED_SUPPORT_MANIFEST",json.dumps(json.loads(support)),flush=True)
+    print("RUNTIME_MODULE_LOCATORS",json.dumps([n for n in files if "runtime" in n.lower() and n.endswith(".py") and "/tests/" not in n]),flush=True)
+    for name_key in ("py_modules/realism_install.py","py_modules/realism_install_component.py","deckyscaler/application/library.py","deckyscaler/domain/library.py","deckyscaler/application/patcher.py","runtime.py"):
         basename=name_key.rsplit("/",1)[-1]
         try:name,s=one(z,name_key)
         except AssertionError as e:
@@ -40,7 +47,7 @@ with zipfile.ZipFile(root/"DeckBild-0.3.93.zip") as z:
             raise
         tree=ast.parse(s)
         print("PACKAGED_SOURCE",name,"sha256",digest(s.encode()),flush=True)
-        if basename=="realism_install.py":print(s,flush=True)
+        if basename in ("realism_install.py","realism_install_component.py"):print(s,flush=True)
         for node in ast.walk(tree):
             if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and (
                 (basename=="realism_install.py" and re.search(r"ensure|install|source|download|verif|extract|asset",node.name,re.I)) or
