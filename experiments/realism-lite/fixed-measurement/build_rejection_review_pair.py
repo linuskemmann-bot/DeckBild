@@ -28,6 +28,17 @@ with zipfile.ZipFile(deck) as d,zipfile.ZipFile(lab) as l,tempfile.TemporaryDire
     subprocess.run([sys.executable,str(here/"prepare-rejection-transport.py"),"--prepare",str(hs),str(hp),str(ls)],check=True)
     dc={dp+"py_modules/live_readback_schema.py":hs.read_bytes(),dp+"py_modules/live_readback_parser.py":hp.read_bytes(),dp+"realism/OptiScaler.dll":dll}
     lc={lp+"live_readback_schema.py":ls.read_bytes()}
+    # The released Lab generator also embeds its version in report creation,
+    # the schema allowlist and the identity requirement. Preserve that
+    # requirement for both the historical and new versions.
+    measurement=l.read(lp+"fixed_measurement.py").decode()
+    measurement=once(measurement,'data={"lab_version":"0.4.55"','data={"lab_version":"0.4.56"')
+    report=l.read(lp+"fixed_report.py").decode()
+    report=once(report,'"0.4.54","0.4.55")','"0.4.54","0.4.55","0.4.56")')
+    report=once(report,'.get("lab_version")=="0.4.55"','.get("lab_version") in ("0.4.55","0.4.56")')
+    lc[lp+"fixed_measurement.py"]=measurement.encode()
+    lc[lp+"fixed_report.py"]=report.encode()
+
     for p in ("py_modules/realism_pin.py","py_modules/deckyscaler/domain/library.py","py_modules/deckyscaler/application/patcher.py"):
         b=d.read(dp+p);b=once(b,old_id.encode(),new_id.encode());b=once(b,old_digest.encode(),digest.encode())
         if not p.endswith("patcher.py"):b=once(b,old_origin.encode(),new_origin.encode())
