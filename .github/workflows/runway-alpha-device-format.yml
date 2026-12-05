@@ -109,10 +109,10 @@ jobs:
           $m=Get-Content build/model.json -Raw | ConvertFrom-Json
           if ($m.model_sha256 -ne '7a85d6e10f7d209423493a2b4bd6cf7f44882e5cc6656c10023bf84a2e43c671' -or $m.weights_sha256 -ne '28ca2be7a32c93504a2dc5fa7ca2e254e7465be1132138894a8e711acc78bb91' -or $m.runtime_approved) { throw 'model pin mismatch' }
           $dir='ffx-sdk/Kits/FidelityFX/signedbin'
-          foreach ($n in @('amd_fidelityfx_dx12.dll','amd_fidelityfx_upscaler_dx12.dll')) {
+          foreach ($n in @('amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll')) {
             if ((Get-AuthenticodeSignature "$dir/$n").Status -ne 'Valid') { throw 'SDK signature' }
           }
-          if ((Get-FileHash "$dir/amd_fidelityfx_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb') { throw 'backend pin' }
+          if ((Get-FileHash "$dir/amd_fidelityfx_loader_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb') { throw 'backend pin' }
           if ((Get-FileHash "$dir/amd_fidelityfx_upscaler_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace') { throw 'upscaler pin' }
       - name: Actual V11 neural execution and FSR output parity
         working-directory: experiments/realism-lite/d3d12
