@@ -19,11 +19,11 @@ s=s[:a]+s[b:]
 once(" QueueWork work(device);"," QueueWork work(device);\n"+create)
 once(" require(provider.fn.Dispatch(&context,&d.header)==FFX_API_RETURN_OK);",'''
  // Host-owned pipeline bindings, through actual device/list vtables.
- D3D12_DESCRIPTOR_RANGE range{};range.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
- range.NumDescriptors=1;range.BaseShaderRegister=0;
+ D3D12_DESCRIPTOR_RANGE srvRange{};srvRange.RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+ srvRange.NumDescriptors=1;srvRange.BaseShaderRegister=0;
  D3D12_ROOT_PARAMETER params[2]{};
  params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
- params[0].DescriptorTable.NumDescriptorRanges=1;params[0].DescriptorTable.pDescriptorRanges=&range;
+ params[0].DescriptorTable.NumDescriptorRanges=1;params[0].DescriptorTable.pDescriptorRanges=&srvRange;
  params[0].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
  params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
  params[1].Constants.Num32BitValues=2;params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
