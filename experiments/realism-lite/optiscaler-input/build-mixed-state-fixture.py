@@ -38,6 +38,18 @@ once("  DeckBildLiveReadback::Admission admission{};require(journal.Record",''' 
   require(!journal.Record(&d.header,GetTickCount64(),run,&wrongState));
   require(wrongState.code==DeckBildLiveReadback::AdmissionCode::MotionState);
   transition(work.l.Get(),motion.gpu.Get(),D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,mState);
+  // A distinct native resource with the exact same description and legal
+  // initial state has no observed transition in this list. It must not
+  // inherit the original resource's state proof.
+  auto otherDepth=allocate(device,depth.gpu->GetDesc(),D3D12_HEAP_TYPE_DEFAULT,zState);
+  auto otherMotion=allocate(device,motion.gpu->GetDesc(),D3D12_HEAP_TYPE_DEFAULT,mState);
+  auto other=d;other.depth=ffxApiGetResourceDX12(otherDepth.Get());
+  require(!journal.Record(&other.header,GetTickCount64(),run,&wrongState));
+  require(wrongState.code==DeckBildLiveReadback::AdmissionCode::DepthState);
+  other=d;other.motionVectors=ffxApiGetResourceDX12(otherMotion.Get());
+  require(!journal.Record(&other.header,GetTickCount64(),run,&wrongState));
+  require(wrongState.code==DeckBildLiveReadback::AdmissionCode::MotionState);
+  std::cout<<"UNTRACKED_RESOURCE_REJECTED round="<<round+1<<std::endl;
   DeckBildLiveReadback::Admission admission{};require(journal.Record''')
 once(" auto closed=work.l->Close();check(closed);",''' // Subsequent real transitions use the original exact state, not a
  // hard-coded compute-only state. Exercise restoration on both inputs.
