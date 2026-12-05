@@ -186,7 +186,8 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
   wrong=d;wrong.reset=true;require(!journal.Record(&wrong.header,5000,run));
   wrong=d;wrong.renderSize.width=W+1;require(!journal.Record(&wrong.header,5000,run));
   std::array<unsigned char,sizeof(d)> before{};std::memcpy(before.data(),&d,sizeof(d));
-  require(journal.Record(&d.header,5000,run));require(!journal.Record(&d.header,5000,run));
+  DeckBildLiveReadback::Admission admission{};require(journal.Record(&d.header,5000,run,&admission));require(admission.code==DeckBildLiveReadback::AdmissionCode::Recorded&&admission.phase==1&&admission.mask==507);require(!journal.Record(&d.header,5000,run));
+  DeckBildLiveReadback::ReportAdmission(admission,run,[](const char* msg){std::cout<<"ADMISSION "<<msg<<"\n";});
   require(!journal.Poll(none)&&std::memcmp(before.data(),&d,sizeof(d))==0);
  }
  require(provider.fn.Dispatch(&context,&d.header)==FFX_API_RETURN_OK);

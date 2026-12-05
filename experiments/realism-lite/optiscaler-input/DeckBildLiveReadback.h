@@ -64,12 +64,14 @@ inline bool freshPermit(std::array<char,33>& run) noexcept {
  if(expiry<=now||expiry-now>15)return false;
  std::memcpy(run.data(),raw+8,32);run[32]=0;return true;
 }
-inline bool permit(std::array<char,33>& run)noexcept{
+inline bool permit(std::array<char,33>& run,bool* checked=nullptr)noexcept{
+ if(checked)*checked=false;
  // At most one filesystem check per second, no cached positive authorization.
  // The check is performed only on a candidate recording opportunity.
  static std::mutex m;static UINT64 last=0;
  std::scoped_lock lock(m);auto now=GetTickCount64();
  if(last&&now>=last&&now-last<1000)return false;last=now;
+ if(checked)*checked=true;
  return freshPermit(run);
 }
 inline float half(uint16_t h)noexcept {
@@ -86,6 +88,12 @@ struct Result {
  UINT64 copiedBytes=0,readbackBytes=0;
  UINT nativeDepthFormat=0,depthRowPitch=0; // present only for planar depth
 };
+// Bounded scalar status, independent of successful GPU readback.
+// All resource/list addresses and game content remain private.
+enum class AdmissionCode : UINT {LeaseMissing=1,Header=2,Resource=3,DepthFormat=4,MotionFormat=5,ResetFrame=6,Region=7,Identity=8,
+ Queue=9,HookCoverage=10,Disabled=11,SlotBusy=12,RateLimit=13,ListMissing=14,ListClosed=15,Thread=16,
+ DepthState=17,MotionState=18,Device=19,PlaneLayout=20,Budget=21,Allocation=22,Recorded=23};
+struct Admission {AdmissionCode code=AdmissionCode::LeaseMissing;UINT mask=0,phase=0;};
 class Journal {
  static constexpr UINT Grid=16,Rows=Grid,MaxWidth=4096,MaxHeight=4096;
  static constexpr UINT64 MaxReadback=8ull*1024*1024,MaxAlloc=8ull*1024*1024;
@@ -269,58 +277,78 @@ public:
    *state={r,{},false};
   }
  }
- bool Record(const ffxDispatchDescHeader* h,UINT64 now,const std::array<char,33>& run)noexcept{
-  if(run[32]!=0)return false;for(unsigned i=0;i<32;++i)if(!((run[i]>='0'&&run[i]<='9')||(run[i]>='a'&&run[i]<='f')))return false;
-  if(internal||!h||h->type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||h->pNext)return false;
+ Admission Status()noexcept{
+  std::scoped_lock lock(lock_);Admission a{};
+  a.mask=unsigned(hooksReady_)|unsigned(queueReady_)*2|unsigned(disabled_)*4;
+  a.phase=unsigned(slot_.phase);return a;
+ }
+ bool Record(const ffxDispatchDescHeader* h,UINT64 now,const std::array<char,33>& run,Admission* status=nullptr)noexcept{
+  auto reject=[&](AdmissionCode c){if(status)status->code=c;return false;};
+  if(run[32]!=0)return reject(AdmissionCode::Header);for(unsigned i=0;i<32;++i)if(!((run[i]>='0'&&run[i]<='9')||(run[i]>='a'&&run[i]<='f')))return reject(AdmissionCode::Header);
+  if(internal||!h||h->type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||h->pNext)return reject(AdmissionCode::Header);
   const auto& d=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
   auto l=static_cast<ID3D12GraphicsCommandList*>(d.commandList);
   auto z=static_cast<ID3D12Resource*>(d.depth.resource),m=static_cast<ID3D12Resource*>(d.motionVectors.resource);
   const bool planar=z&&z->GetDesc().Format==DXGI_FORMAT_R32G8X24_TYPELESS;
   if(!l||l->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||!z||!m||z==m||
-     !d.color.resource||!d.output.resource||d.output.resource==z||d.output.resource==m||
-     !texture(d.depth,z,planar?DXGI_FORMAT_R32G8X24_TYPELESS:DXGI_FORMAT_R32_FLOAT,FFX_API_SURFACE_FORMAT_R32_FLOAT)||
-     !texture(d.motionVectors,m,DXGI_FORMAT_R16G16_FLOAT,FFX_API_SURFACE_FORMAT_R16G16_FLOAT)||
-     d.reset||!validFloat(d.motionVectorScale.x,16384)||!validFloat(d.motionVectorScale.y,16384)||
-     d.motionVectorScale.x==0||d.motionVectorScale.y==0)return false;
+     !d.color.resource||!d.output.resource||d.output.resource==z||d.output.resource==m)return reject(AdmissionCode::Resource);
+  if(!texture(d.depth,z,planar?DXGI_FORMAT_R32G8X24_TYPELESS:DXGI_FORMAT_R32_FLOAT,FFX_API_SURFACE_FORMAT_R32_FLOAT))return reject(AdmissionCode::DepthFormat);
+  if(!texture(d.motionVectors,m,DXGI_FORMAT_R16G16_FLOAT,FFX_API_SURFACE_FORMAT_R16G16_FLOAT))return reject(AdmissionCode::MotionFormat);
+  if(d.reset)return reject(AdmissionCode::ResetFrame);
+  if(!validFloat(d.motionVectorScale.x,16384)||!validFloat(d.motionVectorScale.y,16384)||
+     d.motionVectorScale.x==0||d.motionVectorScale.y==0)return reject(AdmissionCode::Region);
   // The actual render region, not the possibly padded allocation, is sampled.
   if(d.renderSize.width<Grid||d.renderSize.height<Grid||
      d.renderSize.width>d.depth.description.width||d.renderSize.width>d.motionVectors.description.width||
-     d.renderSize.height>d.depth.description.height||d.renderSize.height>d.motionVectors.description.height)return false;
-  auto id=identity(l);if(!id)return false;std::scoped_lock lock(lock_);
-  auto* e=find(id.Get());if(!queueReady_||!covered(l)||disabled_||slot_.phase!=Phase::Empty||reports_>=32||
-     (last_&&(now<last_||now-last_<Interval))||!e||!e->open||e->thread!=GetCurrentThreadId()||
-     !known(*e,z)||!known(*e,m))return false;
+     d.renderSize.height>d.depth.description.height||d.renderSize.height>d.motionVectors.description.height)return reject(AdmissionCode::Region);
+  auto id=identity(l);if(!id)return reject(AdmissionCode::Identity);std::scoped_lock lock(lock_);
+  auto* e=find(id.Get());const bool cover=covered(l),thread=e&&e->thread==GetCurrentThreadId();
+  const bool depth=e&&known(*e,z),motion=e&&known(*e,m);
+  if(status){status->mask=unsigned(hooksReady_)|unsigned(queueReady_)*2|unsigned(disabled_)*4|
+    unsigned(cover)*8|unsigned(e!=nullptr)*16|unsigned(e&&e->open)*32|unsigned(thread)*64|
+    unsigned(depth)*128|unsigned(motion)*256;status->phase=unsigned(slot_.phase);}
+  if(!queueReady_)return reject(AdmissionCode::Queue);
+  if(!cover)return reject(AdmissionCode::HookCoverage);
+  if(disabled_)return reject(AdmissionCode::Disabled);
+  if(slot_.phase!=Phase::Empty)return reject(AdmissionCode::SlotBusy);
+  if(reports_>=32||(last_&&(now<last_||now-last_<Interval)))return reject(AdmissionCode::RateLimit);
+  if(!e)return reject(AdmissionCode::ListMissing);
+  if(!e->open)return reject(AdmissionCode::ListClosed);
+  if(!thread)return reject(AdmissionCode::Thread);
+  if(!depth)return reject(AdmissionCode::DepthState);
+  if(!motion)return reject(AdmissionCode::MotionState);
   Slot s{};s.run=run;s.listId=id;s.list=l;s.depth=z;s.motion=m;s.generation=e->gen;
   if(FAILED(l->GetDevice(IID_PPV_ARGS(&s.device)))||!sameDevice(s.device.Get(),z)||!sameDevice(s.device.Get(),m)||
-     FAILED(s.device->GetDeviceRemovedReason()))return false;
+     FAILED(s.device->GetDeviceRemovedReason()))return reject(AdmissionCode::Device);
   s.dw=d.depth.description.width;s.dh=d.depth.description.height;s.mw=d.motionVectors.description.width;s.mh=d.motionVectors.description.height;
   s.rw=d.renderSize.width;s.rh=d.renderSize.height;s.sx=d.motionVectorScale.x;s.sy=d.motionVectorScale.y;
   s.planar=planar;s.zPitch=pitch(s.rw);s.mPitch=pitch(s.rw);s.zStride=stride(s.zPitch);s.mStride=stride(s.mPitch);
   if(planar){
    auto desc=z->GetDesc();D3D12_FEATURE_DATA_FORMAT_INFO info{desc.Format,0};
-   if(FAILED(s.device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_INFO,&info,sizeof(info)))||info.PlaneCount!=2)return false;
+   if(FAILED(s.device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_INFO,&info,sizeof(info)))||info.PlaneCount!=2)return reject(AdmissionCode::PlaneLayout);
    UINT rows=0;UINT64 rowBytes=0,total=0;
    s.device->GetCopyableFootprints(&desc,0,1,0,&s.zFootprint,&rows,&rowBytes,&total);
    const auto& f=s.zFootprint.Footprint;
    const bool fmt=f.Format==DXGI_FORMAT_R32_TYPELESS||f.Format==DXGI_FORMAT_R32_FLOAT||f.Format==DXGI_FORMAT_R32_UINT||f.Format==DXGI_FORMAT_D32_FLOAT;
    if(!fmt||s.zFootprint.Offset!=0||rows!=s.dh||rowBytes!=UINT64(s.dw)*4||
       f.Width!=s.dw||f.Height!=s.dh||f.Depth!=1||f.RowPitch<rowBytes||
-      f.RowPitch%256||total<UINT64(f.RowPitch)*(s.dh-1)+rowBytes||total>UINT64(f.RowPitch)*s.dh)return false;
+      f.RowPitch%256||total<UINT64(f.RowPitch)*(s.dh-1)+rowBytes||total>UINT64(f.RowPitch)*s.dh)return reject(AdmissionCode::PlaneLayout);
    s.zPitch=f.RowPitch;s.zStride=f.RowPitch;s.mOffset=(UINT64(f.RowPitch)*s.dh+511)&~511ull;
   }else s.mOffset=s.zStride*Rows;
   s.bytes=s.mOffset+s.mStride*Rows;
-  if(!s.bytes||s.bytes>MaxReadback)return false;
+  if(!s.bytes||s.bytes>MaxReadback)return reject(AdmissionCode::Budget);
   D3D12_RESOURCE_DESC rb{};rb.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rb.Width=s.bytes;rb.Height=1;rb.DepthOrArraySize=1;rb.MipLevels=1;rb.SampleDesc.Count=1;rb.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
   auto alloc=s.device->GetResourceAllocationInfo(0,1,&rb);
-  if(!alloc.SizeInBytes||alloc.SizeInBytes>MaxAlloc)return false;
+  if(!alloc.SizeInBytes||alloc.SizeInBytes>MaxAlloc)return reject(AdmissionCode::Budget);
   D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_READBACK;heap.CreationNodeMask=heap.VisibleNodeMask=1;
   if(FAILED(s.device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&rb,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&s.readback)))||
-     FAILED(s.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&s.fence))))return false;
+     FAILED(s.device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&s.fence))))return reject(AdmissionCode::Allocation);
   // All fallible allocation and validation precedes recording. Keep the sources,
   // list and readback alive until exact retirement; never reuse an uncertain slot.
   s.phase=Phase::Recorded;slot_=std::move(s);last_=now;
   {Internal guard;if(slot_.planar)copyDepthPlane(slot_);else copyRows(slot_,z,DXGI_FORMAT_R32_FLOAT,slot_.rw,slot_.rh,slot_.zPitch,slot_.zStride,0);
    copyRows(slot_,m,DXGI_FORMAT_R16G16_FLOAT,slot_.rw,slot_.rh,slot_.mPitch,slot_.mStride,slot_.mOffset);}
+  if(status){status->code=AdmissionCode::Recorded;status->phase=unsigned(slot_.phase);}
   return true;
  }
  void Close(ID3D12GraphicsCommandList* l,HRESULT hr)noexcept{
@@ -364,6 +392,14 @@ public:
  }}
 };
 inline Journal& state(){static auto* j=new Journal;return *j;}
+template<class Log>void ReportAdmission(const Admission& a,const std::array<char,33>& run,Log log)noexcept{
+ static std::mutex m;static UINT64 last=0;static unsigned seq=0;
+ std::scoped_lock lock(m);auto now=GetTickCount64();
+ if(seq>=64||(last&&now>=last&&now-last<5000))return;last=now;
+ char line[256]{};auto n=snprintf(line,sizeof(line),"stage=live_readback_admission revision=2 sequence=%u run=%s code=%u mask=%u phase=%u",
+  ++seq,run[0]?run.data():"none",unsigned(a.code),a.mask,a.phase);
+ if(n>0&&n<int(sizeof(line)))try{log(line);}catch(...){}
+}
 template<class Log>void Report(const Result& r,Log log)noexcept{
  char line[1200]{};
  static _locale_t loc=_create_locale(LC_NUMERIC,"C");if(!loc)return;

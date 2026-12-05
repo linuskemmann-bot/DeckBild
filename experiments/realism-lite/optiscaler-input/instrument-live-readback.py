@@ -121,7 +121,12 @@ s=edit(s,a,a+'''
             if(DeckBildLiveReadback::state().Poll(sample))
                 DeckBildLiveReadback::Report(sample,[](const char* msg){LOG_INFO("DeckBild Realism live readback: {}",msg);});
             std::array<char,33> run{};
-            if(DeckBildLiveReadback::permit(run))DeckBildLiveReadback::state().Record(desc,GetTickCount64(),run);
+            if(desc&&desc->type==FFX_API_DISPATCH_DESC_TYPE_UPSCALE){
+                bool checked=false;auto a=DeckBildLiveReadback::state().Status();
+                if(DeckBildLiveReadback::permit(run,&checked))
+                    DeckBildLiveReadback::state().Record(desc,GetTickCount64(),run,&a);
+                if(checked)DeckBildLiveReadback::ReportAdmission(a,run,[](const char* msg){LOG_INFO("DeckBild Realism live admission: {}",msg);});
+            }
         }''')
 proxy.write_text(s,encoding="utf-8")
 print("Instrumented actual FFX provider and strict reset/barrier/close/execute path; experimental gate OFF by default")
