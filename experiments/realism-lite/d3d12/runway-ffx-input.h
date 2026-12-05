@@ -51,6 +51,29 @@ inline bool Frustum(float n,float f,bool reverse,bool infinite,float& a,float& b
  a=infinite?1.f:f/(f-n);b=infinite?-n:-f*n/(f-n);
  if(reverse){a=1-a;b=-b;}return std::isfinite(a)&&std::isfinite(b)&&b!=0;
 }
+// Exact FSR 3.1.6 low-resolution, unjittered motion convention (flags 41).
+// SDK docs: raw motion * signed scale gives current-to-previous pixel
+// displacement. The camera projection shifts raster positions by +jitter
+// in pixel coordinates; raw *jittered* history therefore uses
+// previousJitter-currentJitter. This is not the SDK's unjittered upscale
+// history. Owner must prove the renderer follows the SDK convention.
+inline bool Fsr316RawHistoryMotion(const ffxDispatchDescUpscale& current,
+ const ffxDispatchDescUpscale& previous,UINT flags,UINT previousFlags,
+ float& sx,float& sy,float& jx,float& jy) noexcept{
+ if(flags!=41||previousFlags!=41||current.renderSize.width!=previous.renderSize.width||
+    current.renderSize.height!=previous.renderSize.height||
+    !current.renderSize.width||!current.renderSize.height)return false;
+ auto jitter=[](const FfxApiFloatCoords2D& x){
+    return std::isfinite(x.x)&&std::isfinite(x.y)&&std::abs(x.x)<=0.5f&&std::abs(x.y)<=0.5f;
+ };
+ if(!jitter(current.jitterOffset)||!jitter(previous.jitterOffset)||
+    !std::isfinite(current.motionVectorScale.x)||!std::isfinite(current.motionVectorScale.y)||
+    current.motionVectorScale.x==0||current.motionVectorScale.y==0)return false;
+ sx=current.motionVectorScale.x;sy=current.motionVectorScale.y;
+ jx=current.reset?0.f:previous.jitterOffset.x-current.jitterOffset.x;
+ jy=current.reset?0.f:previous.jitterOffset.y-current.jitterOffset.y;
+ return true;
+}
 inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& previous,
  ID3D12GraphicsCommandList* owned,const Evidence& e,UINT flags,UINT previousFlags,bool linear,
  float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false,bool typedHalfMotion=false,bool planarDepth=false){
