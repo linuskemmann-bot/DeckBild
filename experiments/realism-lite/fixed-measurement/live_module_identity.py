@@ -27,7 +27,21 @@ def backing_file(rt,app,profile,target,expected):
         proxy=rt.owned_proxy(target,app,profile)
         if proxy is None:return result
         proxy=Path(proxy)
-        fd=os.open(proxy,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        # Only the existing ownership helper may authorize the installed
+        # managed link. Do not follow arbitrary paths from the log or IPC.
+        if proxy!=Path(target)/"dxgi.dll":return result
+        proxy_before=proxy.lstat()
+        if not (stat.S_ISREG(proxy_before.st_mode) or stat.S_ISLNK(proxy_before.st_mode)):return result
+        link_text=os.readlink(proxy) if stat.S_ISLNK(proxy_before.st_mode) else None
+        backing=proxy.resolve(strict=True)
+        def stable():
+            try:
+                if Path(rt.owned_proxy(target,app,profile))!=proxy:return False
+                if sig(proxy.lstat())!=sig(proxy_before):return False
+                if link_text is not None and os.readlink(proxy)!=link_text:return False
+                return proxy.resolve(strict=True)==backing and sig(backing.lstat())==sig(before)
+            except (OSError,ValueError,TypeError):return False
+        fd=os.open(backing,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
         with os.fdopen(fd,"rb") as f:
             before=os.fstat(f.fileno())
             if not stat.S_ISREG(before.st_mode) or not 0<before.st_size<=MAX_FILE:return result
@@ -38,7 +52,7 @@ def backing_file(rt,app,profile,target,expected):
                 n+=len(data)
                 if n>MAX_FILE:return result
                 h.update(data)
-            if n!=before.st_size or sig(os.fstat(f.fileno()))!=sig(before) or sig(proxy.lstat())!=sig(before):return result
+            if n!=before.st_size or sig(os.fstat(f.fileno()))!=sig(before) or not stable():return result
             if h.hexdigest()!=expected:
                 result["status"]="wrong_digest";return result
             result["file_digest_matched"]=True
@@ -55,7 +69,7 @@ def backing_file(rt,app,profile,target,expected):
                     if rt.start_ticks(proc)!=ticks or not rt.matches_app(proc,app):continue
                     matched=True
                 except (OSError,ValueError,TypeError):continue
-            if sig(os.fstat(f.fileno()))!=sig(before) or sig(proxy.lstat())!=sig(before):
+            if sig(os.fstat(f.fileno()))!=sig(before) or not stable():
                 result["file_digest_matched"]=False;return result
             result.update(status="matched_backing_file" if matched else "mapping_unconfirmed",executable_mapping_matched=matched)
             return result
