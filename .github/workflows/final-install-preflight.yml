@@ -1,0 +1,57 @@
+name: Final release preflight actual original library
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/final-install-preflight.yml','experiments/realism-lite/fixed-measurement/test_final_install.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact already qualified candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47517830304 | jq -e '.conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47518918478 | jq -e '.conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15931146805/zip > host.zip
+          echo '3773892cf23872c5c85240da1c91c2402d030cb72494594f6542dc8a30e7ca48  host.zip' | sha256sum -c
+          unzip -q host.zip -d host
+          (cd host && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.93.zip -d pair
+      - name: Get exact original OptiScaler archive by pinned SHA256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp 'repos/optiscaler/OptiScaler/releases?per_page=100' > releases.json
+          jq -er '[.[][]|.assets[]|select(.digest=="sha256:77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662")|.browser_download_url]|unique|if length==1 then .[0] else error("original pinned archive not uniquely available") end' releases.json > archive-url
+          URL=$(cat archive-url)
+          [[ "$URL" == https://github.com/optiscaler/OptiScaler/releases/download/* ]]
+          curl -fL --retry 3 "$URL" -o original.7z
+          echo '77e3ed76bed04e1fb32bacb5a72799ff172f3da22ed5231c0cf3e84fe6761662  original.7z' | sha256sum -c
+          mkdir unpacked
+          7z x -y -ounpacked original.7z > unpack.log
+          mapfile -t roots < <(find "$PWD/unpacked" -type f -name OptiScaler.dll -printf '%h\n')
+          test "${#roots[@]}" = 1
+          printf '%s\n' "${roots[0]}" > original-root
+      - name: Actual non-root component installation twice; verify original unchanged
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/fixed-measurement/test_final_install.py pair/DeckBild "$(cat original-root)" | tee final-install.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: final-install-evidence
+          path: |
+            final-install.log
+            archive-url
+          if-no-files-found: warn
