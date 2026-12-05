@@ -22,6 +22,13 @@ once("D3D12_RECT rects[]={{0,0,LONG(w/2),LONG(h)},{LONG(w/2),0,LONG(w),LONG(h)}}
  l->ClearDepthStencilView(handle,D3D12_CLEAR_FLAG_DEPTH|D3D12_CLEAR_FLAG_STENCIL,.96875f,127,0,nullptr);
  D3D12_RECT rects[]={{0,0,LONG(aw/2),LONG(ah)},{LONG(aw/2),0,LONG(aw),LONG(ah)}};''')
 once("planarDepth(device,work.l.Get(),W,H,depthHeap,.125f*(1+round%3),.5f+.125f*(1+round%3))","planarDepth(device,work.l.Get(),PW,PH,depthHeap,.125f*(1+round%3),.5f+.125f*(1+round%3),W,H)")
+# Query the actual driver's plane-zero footprint independently of the observer.
+once(" // A legal unrelated split transition in the same list, as occurs in",''' auto depthDesc=depth.gpu->GetDesc();
+ D3D12_PLACED_SUBRESOURCE_FOOTPRINT depthFp{};UINT depthRows=0;UINT64 depthRowBytes=0,depthTotal=0;
+ device->GetCopyableFootprints(&depthDesc,0,1,0,&depthFp,&depthRows,&depthRowBytes,&depthTotal);
+ require(depthFp.Offset==0&&depthRows==PH&&depthRowBytes==UINT64(PW)*4&&depthFp.Footprint.Width==PW&&depthFp.Footprint.Height==PH&&depthFp.Footprint.Depth==1);
+ std::cout<<"PRODUCTION_FOOTPRINT "<<round+1<<" "<<depthFp.Footprint.RowPitch<<" "<<depthRows<<" "<<depthRowBytes<<" "<<depthTotal<<std::endl;
+ // A legal unrelated split transition in the same list, as occurs in''')
 once("static Input halfMotion(ID3D12Device* d,ID3D12GraphicsCommandList* l,UINT w,UINT h){","static Input halfMotion(ID3D12Device* d,ID3D12GraphicsCommandList* l,UINT w,UINT h,UINT aw,UINT ah){")
 once("const uint16_t pair[]={0x1c00,0xa000};","const uint16_t pair[]={uint16_t(x<aw&&y<ah?0x1c00:0x3400),uint16_t(x<aw&&y<ah?0xa000:0xb400)};")
 once("halfMotion(device,work.l.Get(),W,H)","halfMotion(device,work.l.Get(),PW,PH,W,H)")
