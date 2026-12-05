@@ -26,7 +26,7 @@ jobs:
           gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15925446547/zip > /tmp/review.zip
           python3 experiments/realism-lite/fixed-measurement/build_native_depth_candidate.py /tmp/base.zip /tmp/review.zip out
           (cd out && sha256sum -c SHA256SUMS)
-          mv fixture out/fixture
+          test -d out/fixture/DeckBild
       - name: Actual packaged managed profile lifecycle, live receipt retention and rollback
         run: |
           set -o pipefail
