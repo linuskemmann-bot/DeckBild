@@ -107,7 +107,7 @@ class Journal {
   std::array<char,33> run{};
   uint64_t generation=0;UINT dw=0,dh=0,mw=0,mh=0,rw=0,rh=0,zPitch=0,mPitch=0;
   UINT64 zStride=0,mStride=0,mOffset=0,bytes=0;float sx=0,sy=0;
-  bool planar=false;D3D12_PLACED_SUBRESOURCE_FOOTPRINT zFootprint{};
+  bool planar=false;D3D12_RESOURCE_STATES depthState{},motionState{};D3D12_PLACED_SUBRESOURCE_FOOTPRINT zFootprint{};
  };
  std::mutex lock_;std::array<Entry,16> entries_{};Slot slot_{};
  uint64_t serial_=0,last_=0;UINT reports_=0;UINT next_=0;bool disabled_=false,hooksReady_=false,queueReady_=false;
@@ -145,8 +145,16 @@ class Journal {
    d.DepthOrArraySize==1&&d.MipLevels==1&&d.SampleDesc.Count==1&&
    d.Layout==D3D12_TEXTURE_LAYOUT_UNKNOWN&&flagsOK;
  }
- static bool known(const Entry& e,ID3D12Resource* r)noexcept{
-  for(const auto& x:e.states)if(x.resource==r)return x.whole&&x.state==D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+ // Admit only an explicitly observed, complete shader-read state. The
+ // additional pixel-read bit is legal in D3D12; never infer it from FFX.
+ static bool known(const Entry& e,ID3D12Resource* r,D3D12_RESOURCE_STATES& observed)noexcept{
+  for(const auto& x:e.states)if(x.resource==r){
+   constexpr UINT required=UINT(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   constexpr UINT allowed=required|UINT(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+   const UINT bits=UINT(x.state);
+   if(!x.whole||x.split||(bits&required)!=required||(bits&~allowed)!=0)return false;
+   observed=x.state;return true;
+  }
   return false;
  }
  static void transition(ID3D12GraphicsCommandList* l,ID3D12Resource* r,D3D12_RESOURCE_STATES a,D3D12_RESOURCE_STATES b)noexcept{
@@ -157,22 +165,22 @@ class Journal {
   // cover its entire subresource, never use a cropped D3D12_BOX.
   D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
   v.Transition.pResource=s.depth.Get();v.Transition.Subresource=0;
-  v.Transition.StateBefore=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+  v.Transition.StateBefore=s.depthState;
   v.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;s.list->ResourceBarrier(1,&v);
   D3D12_TEXTURE_COPY_LOCATION a{},b{};a.pResource=s.depth.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;a.SubresourceIndex=0;
   b.pResource=s.readback.Get();b.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;b.PlacedFootprint=s.zFootprint;
   s.list->CopyTextureRegion(&b,0,0,0,&a,nullptr);
   std::swap(v.Transition.StateBefore,v.Transition.StateAfter);s.list->ResourceBarrier(1,&v);
  }
- static void copyRows(const Slot& s,ID3D12Resource* src,DXGI_FORMAT fmt,UINT w,UINT h,UINT p,UINT64 step,UINT64 offset)noexcept{
-  transition(s.list.Get(),src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+ static void copyRows(const Slot& s,ID3D12Resource* src,DXGI_FORMAT fmt,UINT w,UINT h,UINT p,UINT64 step,UINT64 offset,D3D12_RESOURCE_STATES original)noexcept{
+  transition(s.list.Get(),src,original,D3D12_RESOURCE_STATE_COPY_SOURCE);
   D3D12_TEXTURE_COPY_LOCATION a{},b{};a.pResource=src;a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.pResource=s.readback.Get();b.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
   b.PlacedFootprint.Footprint={fmt,w,1,1,p};
   for(UINT j=0;j<Grid;++j){
    const UINT y=((2*j+1)*h)/(2*Grid);D3D12_BOX box{0,y,0,w,y+1,1};
    b.PlacedFootprint.Offset=offset+step*j;s.list->CopyTextureRegion(&b,0,0,0,&a,&box);
   }
-  transition(s.list.Get(),src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+  transition(s.list.Get(),src,D3D12_RESOURCE_STATE_COPY_SOURCE,original);
  }
  static bool validFloat(float x,float limit)noexcept{return std::isfinite(x)&&std::abs(x)<=limit;}
  static void reduce(const Slot& s,const unsigned char* raw,Result& r)noexcept{
@@ -303,7 +311,8 @@ public:
      d.renderSize.height>d.depth.description.height||d.renderSize.height>d.motionVectors.description.height)return reject(AdmissionCode::Region);
   auto id=identity(l);if(!id)return reject(AdmissionCode::Identity);std::scoped_lock lock(lock_);
   auto* e=find(id.Get());const bool cover=covered(l),thread=e&&e->thread==GetCurrentThreadId();
-  const bool depth=e&&known(*e,z),motion=e&&known(*e,m);
+  D3D12_RESOURCE_STATES depthState{},motionState{};
+  const bool depth=e&&known(*e,z,depthState),motion=e&&known(*e,m,motionState);
   if(status){status->mask=unsigned(hooksReady_)|unsigned(queueReady_)*2|unsigned(disabled_)*4|
     unsigned(cover)*8|unsigned(e!=nullptr)*16|unsigned(e&&e->open)*32|unsigned(thread)*64|
     unsigned(depth)*128|unsigned(motion)*256;status->phase=unsigned(slot_.phase);}
@@ -322,7 +331,7 @@ public:
      FAILED(s.device->GetDeviceRemovedReason()))return reject(AdmissionCode::Device);
   s.dw=d.depth.description.width;s.dh=d.depth.description.height;s.mw=d.motionVectors.description.width;s.mh=d.motionVectors.description.height;
   s.rw=d.renderSize.width;s.rh=d.renderSize.height;s.sx=d.motionVectorScale.x;s.sy=d.motionVectorScale.y;
-  s.planar=planar;s.zPitch=pitch(s.rw);s.mPitch=pitch(s.rw);s.zStride=stride(s.zPitch);s.mStride=stride(s.mPitch);
+  s.planar=planar;s.depthState=depthState;s.motionState=motionState;s.zPitch=pitch(s.rw);s.mPitch=pitch(s.rw);s.zStride=stride(s.zPitch);s.mStride=stride(s.mPitch);
   if(planar){
    auto desc=z->GetDesc();D3D12_FEATURE_DATA_FORMAT_INFO info{desc.Format,0};
    if(FAILED(s.device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_INFO,&info,sizeof(info)))||info.PlaneCount!=2)return reject(AdmissionCode::PlaneLayout);
@@ -346,8 +355,8 @@ public:
   // All fallible allocation and validation precedes recording. Keep the sources,
   // list and readback alive until exact retirement; never reuse an uncertain slot.
   s.phase=Phase::Recorded;slot_=std::move(s);last_=now;
-  {Internal guard;if(slot_.planar)copyDepthPlane(slot_);else copyRows(slot_,z,DXGI_FORMAT_R32_FLOAT,slot_.rw,slot_.rh,slot_.zPitch,slot_.zStride,0);
-   copyRows(slot_,m,DXGI_FORMAT_R16G16_FLOAT,slot_.rw,slot_.rh,slot_.mPitch,slot_.mStride,slot_.mOffset);}
+  {Internal guard;if(slot_.planar)copyDepthPlane(slot_);else copyRows(slot_,z,DXGI_FORMAT_R32_FLOAT,slot_.rw,slot_.rh,slot_.zPitch,slot_.zStride,0,slot_.depthState);
+   copyRows(slot_,m,DXGI_FORMAT_R16G16_FLOAT,slot_.rw,slot_.rh,slot_.mPitch,slot_.mStride,slot_.mOffset,slot_.motionState);}
   if(status){status->code=AdmissionCode::Recorded;status->phase=unsigned(slot_.phase);}
   return true;
  }
