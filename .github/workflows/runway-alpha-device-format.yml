@@ -1,4 +1,4 @@
-name: Alpha V11 exact retired GPU cost and production budget shutdown
+name: Alpha V11 retired GPU cost and budget shutdown
 on:
   push:
     branches: [experimental/runway-alpha-2026-12-05]
