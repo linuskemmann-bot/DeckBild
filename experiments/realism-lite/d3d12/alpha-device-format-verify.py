@@ -11,7 +11,7 @@ report={"schema":"runway-alpha-device-format-v1","fixture_only":True,"runtime_ap
 def save(): (out/"report.json").write_text(json.dumps(report,indent=2)+"\n")
 save()
 try:
-    for mode in ("bypass","off","on"):
+    for mode in ("bypass","guard","off","on"):
         p=subprocess.run([str(exe),str(loader),str(out/mode),str(w),str(h),str(ow),str(oh),mode],capture_output=True,text=True,timeout=600)
         print(p.stdout,flush=True);print(p.stderr,flush=True)
         assert p.returncode==0,(mode,p.returncode)
@@ -22,24 +22,28 @@ try:
         assert [int(r["frame"]) for r in data]==list(range(3))
         assert [int(r["reset"]) for r in data]==[1,0,1]
         assert all(r["native_formats"]=="10,19,34,10" and r["motion_flags"]=="37" and r["retired"]=="1" and r["render"]==f"{w}x{h}" and r["output"]==f"{ow}x{oh}" for r in data)
-        if mode=="bypass":assert all(r["scratch_reuses"]==r["history_reuses"]=="0" for r in data)
+        assert all(r["provider_calls"]=="1" for r in data)
+        if mode in ("bypass","guard"):
+            assert all(r["scratch_reuses"]==r["history_reuses"]==r["model_recorded"]==r["alpha_restored"]==r["model_initialized"]=="0" for r in data)
         else:
+            assert all(r["model_recorded"]==r["alpha_restored"]==r["model_initialized"]=="1" for r in data)
             assert [int(r["scratch_reuses"]) for r in data]==[0,1,2]
             assert [int(r["history_reuses"]) for r in data]==[0,0,1]
         report["modes"][mode]=data;save()
     changes=[]
     for i in range(3):
         frames={}
-        for mode in ("bypass","off","on"):
+        for mode in ("bypass","guard","off","on"):
             p=out/f"{mode}-{i}.f32";assert p.stat().st_size==ow*oh*16
             a=np.fromfile(p,dtype="<f4").reshape(oh,ow,4)
             assert np.isfinite(a).all() and np.any(a[...,:3]>0)
             frames[mode]=a
         assert frames["bypass"].tobytes()==frames["off"].tobytes(),"model-off changed official FSR output"
+        assert frames["bypass"].tobytes()==frames["guard"].tobytes(),"budget bypass changed official FSR output"
         d=np.abs(frames["on"][...,:3]-frames["bypass"][...,:3])
         count=int(np.any(d>1e-4,axis=-1).sum())
         assert count>0,"trained model did not change output"
-        changes.append({"frame":i,"off_bit_exact":True,"on_changed_pixels":count,"max_delta":float(d.max()),"mean_delta":float(d.mean())})
+        changes.append({"frame":i,"off_bit_exact":True,"budget_bypass_bit_exact":True,"on_changed_pixels":count,"max_delta":float(d.max()),"mean_delta":float(d.mean())})
     report["changes"]=changes;report["status"]="passed";save()
     print("ALPHA_DEVICE_FORMAT_PASS",json.dumps(report),flush=True)
 finally:
