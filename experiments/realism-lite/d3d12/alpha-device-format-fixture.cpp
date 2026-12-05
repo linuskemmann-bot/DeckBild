@@ -43,24 +43,24 @@ static Res planarDepth(Fixture& t,UINT w,UINT h,UINT frame,ComPtr<ID3D12Descript
  t.transition(z,D3D12_RESOURCE_STATE_DEPTH_WRITE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
  return z;
 }
-int main(int argc,char** argv){try{
- req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard");
+template<unsigned Limit> int run(int argc,char** argv){try{
+ req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard|limit");
  const auto dll=std::filesystem::u8path(argv[1]);req(dll.is_absolute(),"absolute pinned SDK loader");
- const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard","mode");
+ const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit","mode");
  const UINT W=std::stoul(argv[3]),H=std::stoul(argv[4]),OW=std::stoul(argv[5]),OH=std::stoul(argv[6]);
  RenderPlan plan{};req(PlanRender(W,H,plan)&&PlanOutput(plan,OW,OH),"device extent");
  req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"loader policy");
  auto cookie=AddDllDirectory(dll.parent_path().c_str());req(cookie!=nullptr,"SDK directory");
  Fixture t;Provider provider(dll.c_str());req(provider.select(t.d.Get()),"FSR3.1.6 unavailable");
  auto ctx=provider.create(t.d.Get(),W,H,OW,OH);
- AlphaSession session(t.d.Get(),ctx);session.Enable(mode!="bypass");
- const bool active=mode=="off"||mode=="on";
+ BasicAlphaSession<Limit> session(t.d.Get(),ctx);session.Enable(mode!="bypass");
  auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
  UINT64 frequency=0;check(t.q->GetTimestampFrequency(&frequency));req(frequency!=0,"timestamp frequency");
  D3D12_QUERY_HEAP_DESC qd{};qd.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;qd.Count=3;
  ComPtr<ID3D12QueryHeap> queries;check(t.d->CreateQueryHeap(&qd,IID_PPV_ARGS(&queries)));
  auto timeRB=t.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
  for(UINT frame=0;frame<3;frame++){
+   const bool active=mode=="off"||mode=="on"||(mode=="limit"&&frame==0);
    const bool reset=frame==0||frame==2;const UINT64 gen=frame+1;
    std::vector<float> rgba(size_t(W)*H*4);
    for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
@@ -111,29 +111,29 @@ int main(int argc,char** argv){try{
    permit.generation=gen;permit.frame=frame;permit.flags=flags;
    permit.scaleX=float(W);permit.scaleY=float(H);
    permit.exactPlaneStates=permit.serializedOwner=permit.providerVerified=permit.profileVerified=true;
-   // Synthetic policy evidence for this owned fixture ONLY. Physical device
-   // timing is not simulated in any production admission path.
+   // Load percentage is fixture-provided; model elapsed time is always
+   // derived from actual retired GPU queries, never supplied by the caller.
    permit.explicitProbe=active&&frame==0;
-   permit.measurementTrusted=active&&frame>0;
-   permit.measuredFrame=frame?frame-1:0;permit.modelMilliseconds=.5;permit.gpuPercent=75;
-   if(mode=="guard"){permit.explicitProbe=false;permit.measurementTrusted=true;permit.modelMilliseconds=3;permit.gpuPercent=99;}
+   permit.loadTrusted=(active||mode=="limit")&&frame>0;
+   permit.loadFrame=mode=="limit"?0:(frame?frame-1:0);permit.gpuPercent=75;
+   if(mode=="guard"){permit.explicitProbe=false;permit.loadTrusted=true;permit.gpuPercent=99;}
+   if(mode=="limit"&&frame)req(session.LastCost().valid&&session.LastCost().Milliseconds()>2.0,"production-budget fixture requires real cost over 2ms");
    if(active){
       // Negative tests call an independent spy rather than recording extra
       // provider work. Each must preserve the original pointer exactly once.
       auto reject=[&](const ffxDispatchDescUpscale& input,const AlphaFrame& p,AlphaRoute expected){
         UINT calls=0;bool originalPtr=false;
         auto d=session.Dispatch(&ctx,&input.header,&p,[&](ffxContext*,const ffxDispatchDescHeader* h){
-            calls++;originalPtr=h==&input.header;return FFX_API_RETURN_OK;},[](){},mode=="on");
+            calls++;originalPtr=h==&input.header;return FFX_API_RETURN_OK;},[](){},mode=="on"||mode=="limit");
         req(calls==1&&originalPtr&&!d.recorded&&!d.restored&&!d.fault&&d.route==expected,"negative single-call bypass");
       };
       auto missing=permit;missing.evidence.states=false;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.restore=&unsealed;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.exactPlaneStates=false;reject(current,missing,AlphaRoute::BypassUnproven);
       auto bad=current;bad.viewSpaceToMetersFactor=0;reject(bad,permit,AlphaRoute::BypassUnsupported);
-      missing=permit;missing.explicitProbe=false;missing.measurementTrusted=false;reject(current,missing,AlphaRoute::BypassBudget);
-      if(frame){missing=permit;missing.modelMilliseconds=2.1;reject(current,missing,AlphaRoute::BypassBudget);
-         missing=permit;missing.gpuPercent=91;reject(current,missing,AlphaRoute::BypassBudget);
-         missing=permit;missing.measuredFrame=frame;reject(current,missing,AlphaRoute::BypassBudget);}
+      missing=permit;missing.explicitProbe=false;missing.loadTrusted=false;reject(current,missing,AlphaRoute::BypassBudget);
+      if(frame){missing=permit;missing.gpuPercent=91;reject(current,missing,AlphaRoute::BypassBudget);
+         missing=permit;missing.loadFrame=frame;reject(current,missing,AlphaRoute::BypassBudget);}
       req(!session.Busy(),"denied path changed ownership");
    }
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
@@ -142,14 +142,14 @@ int main(int argc,char** argv){try{
      calls++;auto& x=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
      descriptorOK=active?(h!=&current.header&&x.color.resource!=current.color.resource&&x.color.description.format==current.color.description.format&&x.reset==current.reset&&x.depth.resource==current.depth.resource&&x.motionVectors.resource==current.motionVectors.resource&&x.output.resource==current.output.resource&&x.commandList==current.commandList):h==&current.header;
      return provider.fn.Dispatch(c,h);
-   },[&](){t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);},mode=="on");
+   },[&](){t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);},mode=="on"||mode=="limit");
    req(calls==1&&descriptorOK&&decision.result==FFX_API_RETURN_OK&&!decision.fault,"single original provider dispatch");
    if(active){
-     req(decision.recorded&&decision.restored&&session.Busy()&&!session.Retire(),"active owner dispatch/restore");
-     req(decision.route==(mode=="on"?AlphaRoute::Neural:AlphaRoute::Control),"active route");
+     req(decision.recorded&&decision.restored&&session.Busy()&&!session.Retire()&&!session.LastCost().valid,"active owner dispatch/restore");
+     req(decision.route==((mode=="on"||mode=="limit")?AlphaRoute::Neural:AlphaRoute::Control),"active route");
    }else{
-     req(!decision.recorded&&!decision.restored&&!session.InitializationAttempted()&&!session.Busy(),"true bypass initialized model");
-     req(decision.route==(mode=="guard"?AlphaRoute::BypassBudget:AlphaRoute::BypassDisabled),"bypass route");
+     req(!decision.recorded&&!decision.restored&&(mode=="limit"||!session.InitializationAttempted())&&!session.Busy(),"true bypass initialized model");
+     req(decision.route==((mode=="guard"||mode=="limit")?AlphaRoute::BypassBudget:AlphaRoute::BypassDisabled),"bypass route");
    }
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
    t.l->ResolveQueryData(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,timeRB.Get(),0);
@@ -173,11 +173,20 @@ int main(int argc,char** argv){try{
    if(active){
      req(session.Reset(t.l.Get(),hr)&&session.Retire()&&session.HistoryReady(frame)&&!session.Busy(),"reset/fence retirement");
    }
+   const auto receipt=session.LastCost();
+   if(active)req(receipt.valid&&receipt.frame==frame&&receipt.generation==gen&&receipt.frequency==frequency&&receipt.Milliseconds()>0,"exact retired model cost");
    std::cout<<"ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" reset="<<reset<<" native_formats=10,19,34,10 motion_flags=37 render="<<W<<"x"<<H<<" output="<<OW<<"x"<<OH
       <<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
-      <<" scratch_reuses="<<session.ReusedScratch()<<" history_reuses="<<session.ReusedHistory()<<" retired=1 provider_calls="<<calls<<" model_recorded="<<decision.recorded<<" alpha_restored="<<decision.restored<<" model_initialized="<<session.InitializationAttempted()<<"\n";
+      <<" scratch_reuses="<<session.ReusedScratch()<<" history_reuses="<<session.ReusedHistory()<<" retired=1 provider_calls="<<calls<<" model_recorded="<<decision.recorded<<" alpha_restored="<<decision.restored<<" model_initialized="<<session.InitializationAttempted()<<" cost_valid="<<receipt.valid<<" cost_frame="<<receipt.frame<<" cost_ms="<<receipt.Milliseconds()<<"\n";
    t.keep.clear();
  }
  check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");
  RemoveDllDirectory(cookie);std::cout<<"ALPHA_SEQUENCE_PASS mode="<<mode<<" frames=3 fixture_only=1 runtime_approved=0\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
+
+int main(int argc,char** argv){
+ // WARP software tests need a generous limit to exercise successive active
+ // frames. The limit mode uses the exact production 2 ms limit.
+ if(argc==8&&std::string(argv[7])=="limit")return run<2000>(argc,argv);
+ return run<10000000>(argc,argv);
+}
