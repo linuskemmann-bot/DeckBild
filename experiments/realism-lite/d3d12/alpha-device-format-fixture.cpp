@@ -5,7 +5,7 @@
 #undef main
 #include <filesystem>
 #include "runway-fsr-provider.h"
-#include "runway-host-recorder.h"
+#include "runway-alpha-session.h"
 using namespace realism::runway;
 static Res motionTexture(Fixture& t,UINT w,UINT h,bool reset){
  D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=w;desc.Height=h;
@@ -44,16 +44,17 @@ static Res planarDepth(Fixture& t,UINT w,UINT h,UINT frame,ComPtr<ID3D12Descript
  return z;
 }
 int main(int argc,char** argv){try{
- req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on");
+ req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard");
  const auto dll=std::filesystem::u8path(argv[1]);req(dll.is_absolute(),"absolute pinned SDK loader");
- const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on","mode");
+ const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard","mode");
  const UINT W=std::stoul(argv[3]),H=std::stoul(argv[4]),OW=std::stoul(argv[5]),OH=std::stoul(argv[6]);
  RenderPlan plan{};req(PlanRender(W,H,plan)&&PlanOutput(plan,OW,OH),"device extent");
  req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"loader policy");
  auto cookie=AddDllDirectory(dll.parent_path().c_str());req(cookie!=nullptr,"SDK directory");
  Fixture t;Provider provider(dll.c_str());req(provider.select(t.d.Get()),"FSR3.1.6 unavailable");
  auto ctx=provider.create(t.d.Get(),W,H,OW,OH);
- HostRecorder recorder;if(mode!="bypass")req(recorder.Init(t.d.Get()),"V11 recorder initialization");
+ AlphaSession session(t.d.Get(),ctx);session.Enable(mode!="bypass");
+ const bool active=mode=="off"||mode=="on";
  auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
  UINT64 frequency=0;check(t.q->GetTimestampFrequency(&frequency));req(frequency!=0,"timestamp frequency");
  D3D12_QUERY_HEAP_DESC qd{};qd.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;qd.Count=3;
@@ -105,47 +106,76 @@ int main(int argc,char** argv){try{
    req(restored.Constants(gen,true,2,0,2,dims)&&restored.Seal(gen,true),"restore seal");
    std::vector<ComPtr<IUnknown>> deps;
    for(auto* r:{output.Get(),dst.Get(),rb.Get()}){ComPtr<IUnknown> p=r;deps.push_back(p);}
-   auto next=current;Evidence proof{true,true,true,true,true,true,true,true,false,true};
-   auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,const HostRestore& restore,bool exact){
-     return recorder.TryRecordHistoryLateRestorable(input,t.l.Get(),gen,frame,e,flags,float(W),float(H),0,0,restore,deps,exact,true,mode=="on",next,true,true,true,true,true);
-   };
-   t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
-   if(mode!="bypass"){
-     auto missing=proof;missing.states=false;req(!attempt(current,missing,restored,true),"unknown state admitted");
-     req(!attempt(current,proof,unsealed,true)&&!attempt(current,proof,restored,false),"unknown binding or plane state admitted");
-     auto bad=current;bad.viewSpaceToMetersFactor=0;req(!attempt(bad,proof,restored,true),"unknown metric scale admitted");
-     req(!recorder.Busy()&&next.color.resource==current.color.resource,"denied call changed candidate");
-     req(attempt(current,proof,restored,true),"device-shaped planar recorder admission");
-     req(next.color.resource!=current.color.resource&&next.color.description.format==current.color.description.format&&next.reset==current.reset&&
-        next.depth.resource==current.depth.resource&&next.motionVectors.resource==current.motionVectors.resource&&next.output.resource==current.output.resource&&next.commandList==current.commandList,
-        "color-only descriptor handoff");
-     req(!recorder.Retire()&&recorder.Busy(),"early reuse");
+   AlphaFrame permit{};permit.restore=&restored;permit.dependencies=&deps;
+   permit.evidence={true,true,true,true,true,true,true,true,false,true};
+   permit.generation=gen;permit.frame=frame;permit.flags=flags;
+   permit.scaleX=float(W);permit.scaleY=float(H);
+   permit.exactPlaneStates=permit.serializedOwner=permit.providerVerified=permit.profileVerified=true;
+   // Synthetic policy evidence for this owned fixture ONLY. Physical device
+   // timing is not simulated in any production admission path.
+   permit.explicitProbe=active&&frame==0;
+   permit.measurementTrusted=active&&frame>0;
+   permit.measuredFrame=frame?frame-1:0;permit.modelMilliseconds=.5;permit.gpuPercent=75;
+   if(mode=="guard"){permit.explicitProbe=false;permit.measurementTrusted=true;permit.modelMilliseconds=3;permit.gpuPercent=99;}
+   if(active){
+      // Negative tests call an independent spy rather than recording extra
+      // provider work. Each must preserve the original pointer exactly once.
+      auto reject=[&](const ffxDispatchDescUpscale& input,const AlphaFrame& p,AlphaRoute expected){
+        UINT calls=0;bool originalPtr=false;
+        auto d=session.Dispatch(&ctx,&input.header,&p,[&](ffxContext*,const ffxDispatchDescHeader* h){
+            calls++;originalPtr=h==&input.header;return FFX_API_RETURN_OK;},[](){},mode=="on");
+        req(calls==1&&originalPtr&&!d.recorded&&!d.restored&&!d.fault&&d.route==expected,"negative single-call bypass");
+      };
+      auto missing=permit;missing.evidence.states=false;reject(current,missing,AlphaRoute::BypassUnproven);
+      missing=permit;missing.restore=&unsealed;reject(current,missing,AlphaRoute::BypassUnproven);
+      missing=permit;missing.exactPlaneStates=false;reject(current,missing,AlphaRoute::BypassUnproven);
+      auto bad=current;bad.viewSpaceToMetersFactor=0;reject(bad,permit,AlphaRoute::BypassUnsupported);
+      missing=permit;missing.explicitProbe=false;missing.measurementTrusted=false;reject(current,missing,AlphaRoute::BypassBudget);
+      if(frame){missing=permit;missing.modelMilliseconds=2.1;reject(current,missing,AlphaRoute::BypassBudget);
+         missing=permit;missing.gpuPercent=91;reject(current,missing,AlphaRoute::BypassBudget);
+         missing=permit;missing.measuredFrame=frame;reject(current,missing,AlphaRoute::BypassBudget);}
+      req(!session.Busy(),"denied path changed ownership");
    }
-   t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
-   req(provider.fn.Dispatch(&ctx,&next.header)==FFX_API_RETURN_OK,"official FSR dispatch");
+   t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+   UINT calls=0;bool descriptorOK=false;
+   auto decision=session.Dispatch(&ctx,&current.header,&permit,[&](ffxContext* c,const ffxDispatchDescHeader* h){
+     calls++;auto& x=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
+     descriptorOK=active?(h!=&current.header&&x.color.resource!=current.color.resource&&x.color.description.format==current.color.description.format&&x.reset==current.reset&&x.depth.resource==current.depth.resource&&x.motionVectors.resource==current.motionVectors.resource&&x.output.resource==current.output.resource&&x.commandList==current.commandList):h==&current.header;
+     return provider.fn.Dispatch(c,h);
+   },[&](){t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);},mode=="on");
+   req(calls==1&&descriptorOK&&decision.result==FFX_API_RETURN_OK&&!decision.fault,"single original provider dispatch");
+   if(active){
+     req(decision.recorded&&decision.restored&&session.Busy()&&!session.Retire(),"active owner dispatch/restore");
+     req(decision.route==(mode=="on"?AlphaRoute::Neural:AlphaRoute::Control),"active route");
+   }else{
+     req(!decision.recorded&&!decision.restored&&!session.InitializationAttempted()&&!session.Busy(),"true bypass initialized model");
+     req(decision.route==(mode=="guard"?AlphaRoute::BypassBudget:AlphaRoute::BypassDisabled),"bypass route");
+   }
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
    t.l->ResolveQueryData(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,timeRB.Get(),0);
    t.transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-   req(restored.Replay(t.l.Get(),gen),"post-provider host binding restore");
+   // The active adapter has already restored host bindings. Bypass retains
+   // the original owner restore path, without extra alpha bindings.
+   if(!active)req(restored.Replay(t.l.Get(),gen),"original host binding restore");
    t.l->Dispatch((OW+7)/8,(OH+7)/8,1);
    t.transition(dst,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rb.Get(),dst.Get());
    auto hr=t.l->Close();check(hr);
-   if(mode!="bypass")req(recorder.LateClosed(t.l.Get(),gen,hr),"close receipt");
+   if(active)req(session.Close(t.l.Get(),hr),"close receipt");
    ID3D12CommandList* batch[]={t.l.Get()};t.q->ExecuteCommandLists(1,batch);
-   if(mode!="bypass")req(recorder.LateExecuted(t.q.Get(),1,batch,gen),"actual submit receipt");
+   if(active)req(session.AfterExecute(t.q.Get(),1,batch),"actual submit receipt");
    check(t.q->Signal(t.fence.Get(),++t.signal));t.wait();
-   if(mode!="bypass")req(!recorder.Retire(),"retirement before reset");
+   if(active)req(!session.Retire(),"retirement before reset");
    t.save(rb,prefix+"-"+std::to_string(frame)+".f32");t.debugCheck();
    void* ptr=nullptr;D3D12_RANGE read{0,24},none{0,0};check(timeRB->Map(0,&read,&ptr));
    UINT64 ticks[3];std::memcpy(ticks,ptr,24);timeRB->Unmap(0,&none);
    req(ticks[0]<=ticks[1]&&ticks[1]<=ticks[2],"timestamp order");
    check(t.al->Reset());hr=t.l->Reset(t.al.Get(),nullptr);check(hr);
-   if(mode!="bypass"){
-     req(recorder.LateReset(t.l.Get(),gen,hr)&&recorder.Retire()&&recorder.HistoryReady(frame)&&!recorder.Busy(),"reset/fence retirement");
+   if(active){
+     req(session.Reset(t.l.Get(),hr)&&session.Retire()&&session.HistoryReady(frame)&&!session.Busy(),"reset/fence retirement");
    }
    std::cout<<"ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" reset="<<reset<<" native_formats=10,19,34,10 motion_flags=37 render="<<W<<"x"<<H<<" output="<<OW<<"x"<<OH
       <<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
-      <<" scratch_reuses="<<recorder.ReusedScratch()<<" history_reuses="<<recorder.ReusedHistory()<<" retired=1\n";
+      <<" scratch_reuses="<<session.ReusedScratch()<<" history_reuses="<<session.ReusedHistory()<<" retired=1 provider_calls="<<calls<<" model_recorded="<<decision.recorded<<" alpha_restored="<<decision.restored<<" model_initialized="<<session.InitializationAttempted()<<"\n";
    t.keep.clear();
  }
  check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");
