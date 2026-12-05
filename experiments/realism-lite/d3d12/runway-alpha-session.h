@@ -14,7 +14,8 @@ struct AlphaFrame {
  Evidence evidence{};
  UINT64 generation=0,frame=0;
  UINT flags=0;
- float scaleX=0,scaleY=0,jitterX=0,jitterY=0;
+ // Signed motion scale and raw-history jitter are derived in the recorder
+ // from the exact current descriptor and retired owned history.
  // providerVerified must identify the actual pinned FSR 3.1.6 context,
  // not just an API name or the proxy's reported version.
  bool exactPlaneStates=false,serializedOwner=false,providerVerified=false,profileVerified=false;
@@ -129,7 +130,7 @@ public:
     if(modelInput.viewSpaceToMetersFactor==0)modelInput.viewSpaceToMetersFactor=1.f;
     auto next=modelInput;
     if(!recorder_.TryRecordHistoryLateRestorable(modelInput,l,f->generation,f->frame,f->evidence,f->flags,
-       f->scaleX,f->scaleY,f->jitterX,f->jitterY,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true,true))
+       0,0,0,0,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true,true,true))
        return bypass(AlphaRoute::BypassRecorder);
     // Preserve the actual game's FSR descriptor, including its original zero.
     next.viewSpaceToMetersFactor=c.viewSpaceToMetersFactor;
