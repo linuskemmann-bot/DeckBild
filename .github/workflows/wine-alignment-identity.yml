@@ -1,0 +1,77 @@
+name: Wine native lease identity – PE file alignment A/B
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/wine-alignment-identity.yml','experiments/realism-lite/fixed-measurement/test_wine_alignment_identity.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - name: Compile isolated PE fixture and loader using exact native functions
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          mkdir pe
+          cl /nologo /std:c++17 /EHsc /O2 /MT /LD /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include experiments\realism-lite\optiscaler-input\wine-lease-fixture.cpp /link /OUT:pe\lease-fixture.dll
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /LD /Iffx-sdk\Kits\FidelityFX\upscalers\include /Iffx-sdk\Kits\FidelityFX\api\include experiments\realism-lite\optiscaler-input\wine-lease-fixture.cpp /link /FILEALIGN:4096 /OUT:pe\lease-aligned.dll
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\optiscaler-input\wine-lease-loader.cpp /link /OUT:pe\wine-lease-loader.exe
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alignment-native-lease-pe
+          path: |
+            pe/*.dll
+            pe/*.exe
+          if-no-files-found: error
+  wine:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alignment-native-lease-pe
+          path: pe
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine64 xvfb xauth
+      - name: Test real Wine load through managed symlink and host lease lifecycle
+        run: |
+          set -euo pipefail
+          mkdir -p control aligned library
+          cp pe/wine-lease-loader.exe control/
+          cp pe/wine-lease-loader.exe aligned/
+          cp pe/lease-fixture.dll pe/lease-aligned.dll library/
+          ln -s "$PWD/library/lease-fixture.dll" control/dxgi.dll
+          ln -s "$PWD/library/lease-aligned.dll" aligned/dxgi.dll
+          export WINEPREFIX="$RUNNER_TEMP/alignment-wine-prefix" WINEARCH=win64
+          xvfb-run -a python3 experiments/realism-lite/fixed-measurement/test_wine_alignment_identity.py control diagnostic 2>&1 | tee wine-lease-evidence.log
+          xvfb-run -a python3 experiments/realism-lite/fixed-measurement/test_wine_alignment_identity.py aligned strict 2>&1 | tee -a wine-lease-evidence.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wine-alignment-identity-evidence
+          path: wine-lease-evidence.log
+          if-no-files-found: warn
