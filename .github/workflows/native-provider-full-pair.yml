@@ -1,0 +1,62 @@
+name: Full native production receipt Host-Lab replay with real controlled VKD3D receipts
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/native-provider-full-pair.yml','experiments/realism-lite/fixed-measurement/test_native_provider_full_pair.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 9f4587a988e94aceb1d3f5b2cf6d23686b52a203
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch exact successful package artifacts and independent controlled GPU receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47515577664 | jq -e '.conclusion=="success" and .head_sha=="35343e0a813f26a4865348521a907c7404bdfb02"'
+          for attempt in $(seq 1 36); do
+            gh api repos/linuskemmann-bot/DeckBild/actions/runs/47516028638 > host-run.json
+            jq -e '.head_sha=="f5440992012879467be3448edfc38c8fa44b3c89" and .path==".github/workflows/native-provider-candidate.yml"' host-run.json
+            if jq -e '.status=="completed"' host-run.json; then break; fi
+            sleep 5
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' host-run.json
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47516028638/artifacts > host-artifacts.json
+          jq -e '[.artifacts[]|select(.name=="DeckBild-0.3.93-native-provider-CI" and .expired==false)]|length==1' host-artifacts.json
+          HOST_ID=$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.93-native-provider-CI")|.id' host-artifacts.json)
+          HOST_SHA=$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.93-native-provider-CI")|.digest|sub("^sha256:";"")' host-artifacts.json)
+          [[ "$HOST_SHA" =~ ^[0-9a-f]{64}$ ]]
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47511934462 | jq -e '.conclusion=="success" and .head_sha=="9f4587a988e94aceb1d3f5b2cf6d23686b52a203"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47515577664 | jq -e '.conclusion=="success" and .head_sha=="35343e0a813f26a4865348521a907c7404bdfb02"'
+          fetch DeckBild "$HOST_ID" host "$HOST_SHA"
+          fetch DeckBild-Lab 15928744425 lab 4fc471601ebc0e754e69c471e73121416e88a24d2a027521955333db6f0d5575
+          fetch DeckBild 15931151077 gpu c958a5f8f817f23c8fc44448305fa5e602321900fd21e4af053bc7e58742eb86
+          (cd host && sha256sum -c SHA256SUMS)
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.93.zip -d pair
+          unzip -q lab/DeckBild-Lab-0.4.55.zip -d pair
+      - name: Actual socket and Lab controller replaying native production receipts; simulated game attribution
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/pair/DeckBild:$PWD/pair/DeckBild/py_modules"
+          python3 experiments/realism-lite/fixed-measurement/test_native_provider_full_pair.py pair/DeckBild 'pair/DeckBild Lab' lab-source gpu/measured/DeckBildFSRObservation.log 2>&1 | tee full-pair.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-provider-full-pair-evidence
+          path: full-pair.log
+          if-no-files-found: warn
