@@ -1,0 +1,62 @@
+name: Publish frozen device acceptance candidate 0.3.93
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/final-device-candidate-publish.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: final-device-candidate-0.3.93
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: linuskemmann-bot/DeckBild
+      TESTED_SHA: f5440992012879467be3448edfc38c8fa44b3c89
+    steps:
+      - name: Fetch exact successful candidate and validate final preflight
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47519891933 | jq -e '.conclusion=="success" and .head_sha=="03d614ec0657ff1cb5d9b3bb29524f854c78c28f"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47517830304 | jq -e '.conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47518918478 | jq -e '.conclusion=="success"'
+          gh api "repos/$GH_REPO/actions/runs/47516028638" | jq -e --arg sha "$TESTED_SHA" '.status=="completed" and .conclusion=="success" and .head_sha==$sha'
+          gh api "repos/$GH_REPO/actions/artifacts/15931146805" | jq -e '.expired==false and .digest=="sha256:3773892cf23872c5c85240da1c91c2402d030cb72494594f6542dc8a30e7ca48" and .workflow_run.id==47516028638'
+          gh api "repos/$GH_REPO/actions/artifacts/15931146805/zip" > qualified.zip
+          echo '3773892cf23872c5c85240da1c91c2402d030cb72494594f6542dc8a30e7ca48  qualified.zip' | sha256sum -c
+          mkdir unpacked release
+          unzip -q qualified.zip -d unpacked
+          (cd unpacked && sha256sum -c SHA256SUMS)
+          cp "unpacked/DeckBild-0.3.93.zip" release/
+          cp unpacked/OptiScaler-corresponding-source-patch.zip release/
+          gh release download v0.3.88 --pattern OptiScaler-LICENSE.txt --dir release
+          (cd release && echo '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  OptiScaler-LICENSE.txt' | sha256sum -c -)
+          (cd release && sha256sum 'DeckBild-0.3.93.zip' OptiScaler-corresponding-source-patch.zip OptiScaler-LICENSE.txt > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+      - name: Publish only unchanged tested package and confirm ordinary updater
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          Geräteabnahmekandidat für DeckBild 0.3.93 und LAB 0.4.55. Bitte nur als gemeinsames Versionspaar verwenden.
+          Die vollständige kontrollierte LAB-Live-Integration (8/8), native FSR-3.1.6-Readbacks, Auflösungsmatrix, Paketregression und tatsächliche Originalbibliotheks-Installation sind bestanden. Software-Vulkan und simulierte Performance-Telemetrie; keine physische Steam-Deck-Abnahme, kein Modellbetrieb und keine Garantie eines erfolgreichen Spieltests. Keine Änderung der geprüften ZIP-Dateien.
+          EOF
+          if ! gh release view v0.3.93 >/dev/null 2>&1; then
+            test "$(gh api repos/$GH_REPO/releases/latest --jq .tag_name)" = v0.3.88
+            if gh api "repos/$GH_REPO/git/ref/tags/v0.3.93" > existing-tag.json 2>/dev/null; then
+              jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha' existing-tag.json
+            fi
+            gh release create v0.3.93 release/* --target "$TESTED_SHA" --latest --title 'DeckBild 0.3.93 – Geräteabnahmekandidat' --notes-file notes.md
+          fi
+          mkdir downloaded
+          gh release download v0.3.93 --pattern 'DeckBild-0.3.93.zip' --pattern SHA256SUMS --dir downloaded
+          cmp 'downloaded/DeckBild-0.3.93.zip' 'release/DeckBild-0.3.93.zip'
+          cmp downloaded/SHA256SUMS release/SHA256SUMS
+          digest="$(sha256sum 'release/DeckBild-0.3.93.zip' | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$digest" '.tag_name=="v0.3.93" and .draft==false and .prerelease==false and any(.assets[]; .name=="DeckBild-0.3.93.zip" and .digest==$digest)'
+          gh api "repos/$GH_REPO/git/ref/tags/v0.3.93" | jq -e --arg sha "$TESTED_SHA" '.object.type=="commit" and .object.sha==$sha'
+          echo "FINAL_RELEASE_VERIFIED v0.3.93 $digest"
