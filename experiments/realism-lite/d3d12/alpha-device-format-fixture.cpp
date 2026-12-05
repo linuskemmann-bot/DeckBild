@@ -4,6 +4,7 @@
 #include "runway-ffx-fixture.cpp"
 #undef main
 #include <filesystem>
+#include <limits>
 #include "runway-fsr-provider.h"
 #include "runway-alpha-session.h"
 using namespace realism::runway;
@@ -44,9 +45,9 @@ static Res planarDepth(Fixture& t,UINT w,UINT h,UINT frame,ComPtr<ID3D12Descript
  return z;
 }
 template<unsigned Limit> int run(int argc,char** argv){try{
- req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard|limit");
+ req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard|limit|zero");
  const auto dll=std::filesystem::u8path(argv[1]);req(dll.is_absolute(),"absolute pinned SDK loader");
- const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit","mode");
+ const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit"||mode=="zero","mode");
  const UINT W=std::stoul(argv[3]),H=std::stoul(argv[4]),OW=std::stoul(argv[5]),OH=std::stoul(argv[6]);
  RenderPlan plan{};req(PlanRender(W,H,plan)&&PlanOutput(plan,OW,OH),"device extent");
  req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"loader policy");
@@ -60,7 +61,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
  ComPtr<ID3D12QueryHeap> queries;check(t.d->CreateQueryHeap(&qd,IID_PPV_ARGS(&queries)));
  auto timeRB=t.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
  for(UINT frame=0;frame<3;frame++){
-   const bool active=mode=="off"||mode=="on"||(mode=="limit"&&frame==0);
+   const bool active=mode=="off"||mode=="on"||mode=="zero"||(mode=="limit"&&frame==0);
    const bool reset=frame==0||frame==2;const UINT64 gen=frame+1;
    std::vector<float> rgba(size_t(W)*H*4);
    for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
@@ -85,9 +86,8 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    current.renderSize={W,H};current.upscaleSize={OW,OH};current.motionVectorScale={float(W),float(H)};
    current.jitterOffset={.25f,-.375f};current.preExposure=1;current.frameTimeDelta=16.667f;current.reset=reset;
    current.cameraNear=.2f;current.cameraFar=6500.f;current.cameraFovAngleVertical=1.1693693f;
-   // Fixture owns its metric projection. Real report has world scale 0:
-   // do not infer a physical conversion or motion/jitter semantics from it.
-   current.viewSpaceToMetersFactor=1.f;
+   // Exercise the exact SDK zero default, not an inferred physical game scale.
+   current.viewSpaceToMetersFactor=mode=="zero"?0.f:1.f;
    const UINT flags=FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE|FFX_UPSCALE_ENABLE_DEPTH_INVERTED|FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
    req(flags==41,"observed context flags");
    req(color->GetDesc().Format==10&&depth->GetDesc().Format==19&&motion->GetDesc().Format==34&&output->GetDesc().Format==10,"native formats");
@@ -124,13 +124,15 @@ template<unsigned Limit> int run(int argc,char** argv){try{
       auto reject=[&](const ffxDispatchDescUpscale& input,const AlphaFrame& p,AlphaRoute expected){
         UINT calls=0;bool originalPtr=false;
         auto d=session.Dispatch(&ctx,&input.header,&p,[&](ffxContext*,const ffxDispatchDescHeader* h){
-            calls++;originalPtr=h==&input.header;return FFX_API_RETURN_OK;},[](){},mode=="on"||mode=="limit");
+            calls++;originalPtr=h==&input.header;return FFX_API_RETURN_OK;},[](){},mode=="on"||mode=="limit"||mode=="zero");
         req(calls==1&&originalPtr&&!d.recorded&&!d.restored&&!d.fault&&d.route==expected,"negative single-call bypass");
       };
       auto missing=permit;missing.evidence.states=false;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.restore=&unsealed;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.exactPlaneStates=false;reject(current,missing,AlphaRoute::BypassUnproven);
-      auto bad=current;bad.viewSpaceToMetersFactor=0;reject(bad,permit,AlphaRoute::BypassUnsupported);
+      auto bad=current;bad.viewSpaceToMetersFactor=-1;reject(bad,permit,AlphaRoute::BypassUnsupported);
+      bad=current;bad.viewSpaceToMetersFactor=std::numeric_limits<float>::quiet_NaN();reject(bad,permit,AlphaRoute::BypassUnsupported);
+      bad=current;bad.viewSpaceToMetersFactor=0;missing=permit;missing.providerVerified=false;reject(bad,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.explicitProbe=false;missing.loadTrusted=false;reject(current,missing,AlphaRoute::BypassBudget);
       if(frame){missing=permit;missing.gpuPercent=91;reject(current,missing,AlphaRoute::BypassBudget);
          missing=permit;missing.loadFrame=frame;reject(current,missing,AlphaRoute::BypassBudget);}
@@ -141,12 +143,13 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    auto decision=session.Dispatch(&ctx,&current.header,&permit,[&](ffxContext* c,const ffxDispatchDescHeader* h){
      calls++;auto& x=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
      descriptorOK=active?(h!=&current.header&&x.color.resource!=current.color.resource&&x.color.description.format==current.color.description.format&&x.reset==current.reset&&x.depth.resource==current.depth.resource&&x.motionVectors.resource==current.motionVectors.resource&&x.output.resource==current.output.resource&&x.commandList==current.commandList):h==&current.header;
+     req(x.viewSpaceToMetersFactor==current.viewSpaceToMetersFactor,"original world scale preserved in provider descriptor");
      return provider.fn.Dispatch(c,h);
-   },[&](){t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);},mode=="on"||mode=="limit");
+   },[&](){t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);},mode=="on"||mode=="limit"||mode=="zero");
    req(calls==1&&descriptorOK&&decision.result==FFX_API_RETURN_OK&&!decision.fault,"single original provider dispatch");
    if(active){
      req(decision.recorded&&decision.restored&&session.Busy()&&!session.Retire()&&!session.LastCost().valid,"active owner dispatch/restore");
-     req(decision.route==((mode=="on"||mode=="limit")?AlphaRoute::Neural:AlphaRoute::Control),"active route");
+     req(decision.route==((mode=="on"||mode=="limit"||mode=="zero")?AlphaRoute::Neural:AlphaRoute::Control),"active route");
    }else{
      req(!decision.recorded&&!decision.restored&&(mode=="limit"||!session.InitializationAttempted())&&!session.Busy(),"true bypass initialized model");
      req(decision.route==((mode=="guard"||mode=="limit")?AlphaRoute::BypassBudget:AlphaRoute::BypassDisabled),"bypass route");
@@ -176,7 +179,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    const auto receipt=session.LastCost();
    if(active)req(receipt.valid&&receipt.frame==frame&&receipt.generation==gen&&receipt.frequency==frequency&&receipt.Milliseconds()>0,"exact retired model cost");
    std::cout<<"ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" reset="<<reset<<" native_formats=10,19,34,10 motion_flags=37 render="<<W<<"x"<<H<<" output="<<OW<<"x"<<OH
-      <<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
+      <<" world_scale="<<current.viewSpaceToMetersFactor<<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
       <<" scratch_reuses="<<session.ReusedScratch()<<" history_reuses="<<session.ReusedHistory()<<" retired=1 provider_calls="<<calls<<" model_recorded="<<decision.recorded<<" alpha_restored="<<decision.restored<<" model_initialized="<<session.InitializationAttempted()<<" cost_valid="<<receipt.valid<<" cost_frame="<<receipt.frame<<" cost_ms="<<receipt.Milliseconds()<<"\n";
    t.keep.clear();
  }
