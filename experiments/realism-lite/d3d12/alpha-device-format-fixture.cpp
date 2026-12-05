@@ -1,0 +1,153 @@
+// Owned synthetic renderer exercising the real trained recorder and official FSR.
+// Uses the device-reported format/extent, not Witcher image contents or game ownership.
+#define main deckbild_legacy_fixture_main
+#include "runway-ffx-fixture.cpp"
+#undef main
+#include <filesystem>
+#include "runway-fsr-provider.h"
+#include "runway-host-recorder.h"
+using namespace realism::runway;
+static Res motionTexture(Fixture& t,UINT w,UINT h,bool reset){
+ D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=w;desc.Height=h;
+ desc.DepthOrArraySize=1;desc.MipLevels=1;desc.Format=DXGI_FORMAT_R16G16_FLOAT;desc.SampleDesc.Count=1;
+ desc.Flags=D3D12_RESOURCE_FLAGS(37);
+ auto r=t.resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+ req(UINT(r->GetDesc().Flags)==37,"actual motion flags");
+ D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};UINT rows=0;UINT64 rowBytes=0,total=0;
+ t.d->GetCopyableFootprints(&desc,0,1,0,&fp,&rows,&rowBytes,&total);
+ req(rows==h&&rowBytes==UINT64(w)*4,"motion footprint");
+ auto up=t.buffer(total,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+ void* p=nullptr;D3D12_RANGE no{0,0};check(up->Map(0,&no,&p));
+ for(UINT y=0;y<h;y++)for(UINT x=0;x<w;x++){
+   const uint16_t pair[]={uint16_t(reset?0:0x1c00),uint16_t(reset?0:0xa000)};
+   std::memcpy(static_cast<char*>(p)+fp.Offset+UINT64(y)*fp.Footprint.RowPitch+4*x,pair,4);
+ }
+ up->Unmap(0,nullptr);D3D12_TEXTURE_COPY_LOCATION a{},b{};
+ a.pResource=r.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.pResource=up.Get();b.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;b.PlacedFootprint=fp;
+ t.l->CopyTextureRegion(&a,0,0,0,&b,nullptr);
+ t.transition(r,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);t.keep.push_back(up);
+ return r;
+}
+static Res planarDepth(Fixture& t,UINT w,UINT h,UINT frame,ComPtr<ID3D12DescriptorHeap>& heap){
+ D3D12_RESOURCE_DESC d{};d.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;d.Width=w;d.Height=h;
+ d.DepthOrArraySize=1;d.MipLevels=1;d.Format=DXGI_FORMAT_R32G8X24_TYPELESS;d.SampleDesc.Count=1;d.Flags=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+ auto z=t.resource(d,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_DEPTH_WRITE);
+ D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;hd.NumDescriptors=1;
+ check(t.d->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));
+ D3D12_DEPTH_STENCIL_VIEW_DESC v{};v.Format=DXGI_FORMAT_D32_FLOAT_S8X24_UINT;v.ViewDimension=D3D12_DSV_DIMENSION_TEXTURE2D;
+ auto handle=heap->GetCPUDescriptorHandleForHeapStart();t.d->CreateDepthStencilView(z.Get(),&v,handle);
+ t.l->ClearDepthStencilView(handle,D3D12_CLEAR_FLAG_DEPTH|D3D12_CLEAR_FLAG_STENCIL,.125f,UINT8(17+frame),0,nullptr);
+ D3D12_RECT right{LONG(w/2),0,LONG(w),LONG(h)};
+ t.l->ClearDepthStencilView(handle,D3D12_CLEAR_FLAG_DEPTH|D3D12_CLEAR_FLAG_STENCIL,.25f,UINT8(93+frame),1,&right);
+ // Test owner explicitly establishes both planes; recorder copies plane 0 only.
+ t.transition(z,D3D12_RESOURCE_STATE_DEPTH_WRITE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+ return z;
+}
+int main(int argc,char** argv){try{
+ req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on");
+ const auto dll=std::filesystem::u8path(argv[1]);req(dll.is_absolute(),"absolute pinned SDK loader");
+ const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on","mode");
+ const UINT W=std::stoul(argv[3]),H=std::stoul(argv[4]),OW=std::stoul(argv[5]),OH=std::stoul(argv[6]);
+ RenderPlan plan{};req(PlanRender(W,H,plan)&&PlanOutput(plan,OW,OH),"device extent");
+ req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"loader policy");
+ auto cookie=AddDllDirectory(dll.parent_path().c_str());req(cookie!=nullptr,"SDK directory");
+ Fixture t;Provider provider(dll.c_str());req(provider.select(t.d.Get()),"FSR3.1.6 unavailable");
+ auto ctx=provider.create(t.d.Get(),W,H,OW,OH);
+ HostRecorder recorder;if(mode!="bypass")req(recorder.Init(t.d.Get()),"V11 recorder initialization");
+ auto consumer=t.pipe(L"runway-texture-read.hlsl",1,1,2);
+ UINT64 frequency=0;check(t.q->GetTimestampFrequency(&frequency));req(frequency!=0,"timestamp frequency");
+ D3D12_QUERY_HEAP_DESC qd{};qd.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;qd.Count=3;
+ ComPtr<ID3D12QueryHeap> queries;check(t.d->CreateQueryHeap(&qd,IID_PPV_ARGS(&queries)));
+ auto timeRB=t.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+ for(UINT frame=0;frame<3;frame++){
+   const bool reset=frame==0||frame==2;const UINT64 gen=frame+1;
+   std::vector<float> rgba(size_t(W)*H*4);
+   for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
+     auto p=(size_t(y)*W+x)*4;auto stripe=((x+frame*3)/16+y/32)%16;
+     rgba[p]=.125f+stripe/64.f;rgba[p+1]=.1875f+((x/32+y/16)%8)/32.f;
+     rgba[p+2]=.0625f+((x/16+y/32)%8)/64.f;rgba[p+3]=1.f;
+     if(y<8)rgba[p]=rgba[p+1]=rgba[p+2]=0;
+     if(y>=8&&y<16)rgba[p]=rgba[p+1]=rgba[p+2]=4;
+   }
+   auto color=t.tex(W,H,DXGI_FORMAT_R16G16B16A16_FLOAT,rgba,4);
+   ComPtr<ID3D12DescriptorHeap> dsv;auto depth=planarDepth(t,W,H,frame,dsv),motion=motionTexture(t,W,H,reset);
+   auto od=color->GetDesc();od.Width=OW;od.Height=OH;od.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+   auto output=t.resource(od,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   const UINT64 bytes=UINT64(OW)*OH*16;
+   auto dst=t.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
+   auto rb=t.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+   t.srvTex(output,19);t.uav(dst,20);UINT dims[]={OW,OH};
+   ffxDispatchDescUpscale current{};current.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
+   current.commandList=t.l.Get();current.color=ffxApiGetResourceDX12(color.Get());
+   current.depth=ffxApiGetResourceDX12(depth.Get());current.motionVectors=ffxApiGetResourceDX12(motion.Get());
+   current.output=ffxApiGetResourceDX12(output.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+   current.renderSize={W,H};current.upscaleSize={OW,OH};current.motionVectorScale={float(W),float(H)};
+   current.jitterOffset={.25f,-.375f};current.preExposure=1;current.frameTimeDelta=16.667f;current.reset=reset;
+   current.cameraNear=.2f;current.cameraFar=6500.f;current.cameraFovAngleVertical=1.1693693f;
+   // Fixture owns its metric projection. Real report has world scale 0:
+   // do not infer a physical conversion or motion/jitter semantics from it.
+   current.viewSpaceToMetersFactor=1.f;
+   const UINT flags=FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE|FFX_UPSCALE_ENABLE_DEPTH_INVERTED|FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
+   req(flags==41,"observed context flags");
+   req(color->GetDesc().Format==10&&depth->GetDesc().Format==19&&motion->GetDesc().Format==34&&output->GetDesc().Format==10,"native formats");
+   // Known fixture bindings and lifetimes, not assumed game evidence.
+   t.bind(consumer,19,20);t.l->SetComputeRoot32BitConstants(2,2,dims,0);
+   D3D12_ROOT_SIGNATURE_DESC empty{};ComPtr<ID3DBlob> sig,err;
+   check(D3D12SerializeRootSignature(&empty,D3D_ROOT_SIGNATURE_VERSION_1,&sig,&err));
+   ComPtr<ID3D12RootSignature> graphics;check(t.d->CreateRootSignature(0,sig->GetBufferPointer(),sig->GetBufferSize(),IID_PPV_ARGS(&graphics)));
+   t.l->SetGraphicsRootSignature(graphics.Get());
+   HostRestore restored,unsealed;
+   HostRestore::Param layout[]={{HostRestore::Kind::Table,0},{HostRestore::Kind::Table,0},{HostRestore::Kind::Constants,2}};
+   ID3D12DescriptorHeap* heaps[]={t.heap.Get()};
+   req(restored.Begin(t.d.Get(),t.l.Get(),gen)&&restored.Pipeline(gen,consumer.ps.Get())&&restored.Heaps(gen,1,heaps),"restore setup");
+   req(restored.Signature(gen,true,consumer.root.Get(),layout,3)&&restored.Signature(gen,false,graphics.Get(),nullptr,0),"restore signatures");
+   req(restored.Address(gen,true,0,HostRestore::Kind::Table,t.gpu(19).ptr)&&restored.Address(gen,true,1,HostRestore::Kind::Table,t.gpu(20).ptr),"restore tables");
+   req(restored.Constants(gen,true,2,0,2,dims)&&restored.Seal(gen,true),"restore seal");
+   std::vector<ComPtr<IUnknown>> deps;
+   for(auto* r:{output.Get(),dst.Get(),rb.Get()}){ComPtr<IUnknown> p=r;deps.push_back(p);}
+   auto next=current;Evidence proof{true,true,true,true,true,true,true,true,false,true};
+   auto attempt=[&](const ffxDispatchDescUpscale& input,const Evidence& e,const HostRestore& restore,bool exact){
+     return recorder.TryRecordHistoryLateRestorable(input,t.l.Get(),gen,frame,e,flags,float(W),float(H),0,0,restore,deps,exact,true,mode=="on",next,true,true,true,true,true);
+   };
+   t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+   if(mode!="bypass"){
+     auto missing=proof;missing.states=false;req(!attempt(current,missing,restored,true),"unknown state admitted");
+     req(!attempt(current,proof,unsealed,true)&&!attempt(current,proof,restored,false),"unknown binding or plane state admitted");
+     auto bad=current;bad.viewSpaceToMetersFactor=0;req(!attempt(bad,proof,restored,true),"unknown metric scale admitted");
+     req(!recorder.Busy()&&next.color.resource==current.color.resource,"denied call changed candidate");
+     req(attempt(current,proof,restored,true),"device-shaped planar recorder admission");
+     req(next.color.resource!=current.color.resource&&next.color.description.format==current.color.description.format&&next.reset==current.reset&&
+        next.depth.resource==current.depth.resource&&next.motionVectors.resource==current.motionVectors.resource&&next.output.resource==current.output.resource&&next.commandList==current.commandList,
+        "color-only descriptor handoff");
+     req(!recorder.Retire()&&recorder.Busy(),"early reuse");
+   }
+   t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
+   req(provider.fn.Dispatch(&ctx,&next.header)==FFX_API_RETURN_OK,"official FSR dispatch");
+   t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
+   t.l->ResolveQueryData(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,timeRB.Get(),0);
+   t.transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   req(restored.Replay(t.l.Get(),gen),"post-provider host binding restore");
+   t.l->Dispatch((OW+7)/8,(OH+7)/8,1);
+   t.transition(dst,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);t.l->CopyResource(rb.Get(),dst.Get());
+   auto hr=t.l->Close();check(hr);
+   if(mode!="bypass")req(recorder.LateClosed(t.l.Get(),gen,hr),"close receipt");
+   ID3D12CommandList* batch[]={t.l.Get()};t.q->ExecuteCommandLists(1,batch);
+   if(mode!="bypass")req(recorder.LateExecuted(t.q.Get(),1,batch,gen),"actual submit receipt");
+   check(t.q->Signal(t.fence.Get(),++t.signal));t.wait();
+   if(mode!="bypass")req(!recorder.Retire(),"retirement before reset");
+   t.save(rb,prefix+"-"+std::to_string(frame)+".f32");t.debugCheck();
+   void* ptr=nullptr;D3D12_RANGE read{0,24},none{0,0};check(timeRB->Map(0,&read,&ptr));
+   UINT64 ticks[3];std::memcpy(ticks,ptr,24);timeRB->Unmap(0,&none);
+   req(ticks[0]<=ticks[1]&&ticks[1]<=ticks[2],"timestamp order");
+   check(t.al->Reset());hr=t.l->Reset(t.al.Get(),nullptr);check(hr);
+   if(mode!="bypass"){
+     req(recorder.LateReset(t.l.Get(),gen,hr)&&recorder.Retire()&&recorder.HistoryReady(frame)&&!recorder.Busy(),"reset/fence retirement");
+   }
+   std::cout<<"ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" reset="<<reset<<" native_formats=10,19,34,10 motion_flags=37 render="<<W<<"x"<<H<<" output="<<OW<<"x"<<OH
+      <<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
+      <<" scratch_reuses="<<recorder.ReusedScratch()<<" history_reuses="<<recorder.ReusedHistory()<<" retired=1\n";
+   t.keep.clear();
+ }
+ check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");
+ RemoveDllDirectory(cookie);std::cout<<"ALPHA_SEQUENCE_PASS mode="<<mode<<" frames=3 fixture_only=1 runtime_approved=0\n";return 0;
+ }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
