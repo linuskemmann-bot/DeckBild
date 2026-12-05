@@ -1,0 +1,50 @@
+name: Full identity-gated Host-Lab pair with real controlled VKD3D receipts
+on:
+  push:
+    branches: [experimental/report-admission-audit-2026-12-05]
+    paths: ['.github/workflows/identity-full-pair.yml','experiments/realism-lite/fixed-measurement/test_identity_full_pair.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 9f4587a988e94aceb1d3f5b2cf6d23686b52a203
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch exact successful package artifacts and independent controlled GPU receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47511903513 | jq -e '.conclusion=="success" and .head_sha=="5e47070283fa6a709f3a9e0a433f656bf9ade0f2"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47511934462 | jq -e '.conclusion=="success" and .head_sha=="9f4587a988e94aceb1d3f5b2cf6d23686b52a203"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47510629113 | jq -e '.conclusion=="success" and .head_sha=="e77fd3e8c8a192016808dee1ff39dcc0a3bbbb7e"'
+          fetch DeckBild 15929093782 host c245d0124a009735bac156f0d37f958c764c284777e53a09723bdcc09afe62f8
+          fetch DeckBild-Lab 15928744425 lab 4fc471601ebc0e754e69c471e73121416e88a24d2a027521955333db6f0d5575
+          fetch DeckBild 15928268035 gpu cfe1dc35b1f7523110ca5eb5ac8d0223c04761a6fb40deff71ea79bf22d81159
+          (cd host && sha256sum -c SHA256SUMS)
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.90.zip -d pair
+          unzip -q lab/DeckBild-Lab-0.4.55.zip -d pair
+      - name: Actual socket and Lab controller, controlled GPU receipts, real executable mapping and simulated attribution
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/pair/DeckBild:$PWD/pair/DeckBild/py_modules"
+          python3 experiments/realism-lite/fixed-measurement/test_identity_full_pair.py pair/DeckBild 'pair/DeckBild Lab' lab-source gpu/vkd3d-evidence.log 2>&1 | tee full-pair.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: identity-full-pair-evidence
+          path: full-pair.log
+          if-no-files-found: warn
