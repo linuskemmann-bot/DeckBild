@@ -1,0 +1,61 @@
+name: Full resource-state host-Lab controller with three real VKD3D receipts – no publication
+on:
+  push:
+    branches: [experimental/resource-state-contract-2026-12-05]
+    paths: ['.github/workflows/resource-state-full-pair.yml','experiments/realism-lite/fixed-measurement/test_resource_state_full_pair.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: 8c8ceb8206acf0567cd03df108d55b7505e27c79
+          path: lab-source
+          persist-credentials: false
+      - name: Fetch exact successful candidates and actual independent VKD3D receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/$1/actions/artifacts/$2/zip" > "$3.zip"; echo "$4  $3.zip" | sha256sum -c; unzip -q "$3.zip" -d "$3"; }
+          for attempt in $(seq 1 36); do
+            gh api repos/linuskemmann-bot/DeckBild/actions/runs/47507478482 > host-run.json
+            jq -e '.head_sha=="5ec66208a0db2a2b3d5eb367262b2da28ea536c3" and .path==".github/workflows/resource-state-candidate.yml"' host-run.json
+            if jq -e '.status=="completed"' host-run.json; then break; fi
+            sleep 5
+          done
+          jq -e '.status=="completed" and .conclusion=="success"' host-run.json
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47507478482/artifacts > host-artifacts.json
+          jq -e '[.artifacts[]|select(.name=="DeckBild-0.3.89-resource-state-CI" and .expired==false)]|length==1' host-artifacts.json
+          HOST_ID=$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.89-resource-state-CI")|.id' host-artifacts.json)
+          HOST_SHA=$(jq -r '.artifacts[]|select(.name=="DeckBild-0.3.89-resource-state-CI")|.digest|sub("^sha256:";"")' host-artifacts.json)
+          [[ "$HOST_SHA" =~ ^[0-9a-f]{64}$ ]]
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47503532108 | jq -e '.conclusion=="success" and .head_sha=="04b15900536e8e2bdde6441247315885da83cc2e"'
+          gh api repos/linuskemmann-bot/DeckBild-Lab/actions/runs/47507422966 | jq -e '.conclusion=="success" and .head_sha=="8c8ceb8206acf0567cd03df108d55b7505e27c79"'
+          fetch DeckBild "$HOST_ID" host "$HOST_SHA"
+          fetch DeckBild-Lab 15927611224 lab f1b959cdaced9effa60a30a0f386cb68ebf8a293244e9907dcd167538e37caa5
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47507313422 | jq -e '.conclusion=="success" and .head_sha=="7c4f574d0fc0fb8a2bb0cb0572acfb02349e130d"'
+          fetch DeckBild 15927840173 gpu ec68bb5fc576edd2b69d90465d99ff299e40d14b40a9a38f7d60cf93b5cbe12d
+          (cd host && sha256sum -c SHA256SUMS)
+          (cd lab && sha256sum -c SHA256SUMS)
+          unzip -q host/DeckBild-0.3.89.zip -d pair
+          unzip -q lab/DeckBild-Lab-0.4.54.zip -d pair
+      - name: Full actual controller and socket with independent controlled VKD3D receipts
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD/pair/DeckBild:$PWD/pair/DeckBild/py_modules"
+          python3 experiments/realism-lite/fixed-measurement/test_resource_state_full_pair.py pair/DeckBild 'pair/DeckBild Lab' lab-source gpu/vkd3d-evidence.log 2>&1 | tee full-pair.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resource-state-full-pair-evidence
+          path: full-pair.log
+          if-no-files-found: warn
