@@ -1,4 +1,4 @@
-name: Alpha V11 native recorder with device-shaped FSR resources
+name: Alpha V11 single-dispatch session, budget bypass and owner restore
 on:
   push:
     branches: [experimental/runway-alpha-2026-12-05]
