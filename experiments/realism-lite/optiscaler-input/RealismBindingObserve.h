@@ -48,12 +48,16 @@ inline Layout Parse(const D3D12_VERSIONED_ROOT_SIGNATURE_DESC& v) noexcept{
  };
  if(v.Version==D3D_ROOT_SIGNATURE_VERSION_1_0)parse(v.Desc_1_0);
  else if(v.Version==D3D_ROOT_SIGNATURE_VERSION_1_1)parse(v.Desc_1_1);
+ else if(v.Version==D3D_ROOT_SIGNATURE_VERSION_1_2)parse(v.Desc_1_2);
  return result;
 }
-struct Report {bool sampled=false,observed=false,complete=false;UINT64 generation=0;};
+// Diagnostic reasons never authorize Seal or Replay. Preserve the first
+// failed observation rather than silently dropping the entire generation.
+enum class BindingFailure:UINT {None=0,MissingList=1,Reset=2,Pipeline=3,Heaps=4,UnknownRoot=5,Root=6,Constants=7,Address=8,Invalidated=9};
+struct Report {bool sampled=false,observed=false,complete=false;UINT64 generation=0;BindingFailure failure=BindingFailure::None;UINT mask=0;};
 class Journal {
  struct Root {ComPtr<IUnknown> id;Layout layout;};
- struct Entry {ComPtr<IUnknown> id;HostRestore state;UINT64 generation=0,last=0;bool open=false;};
+ struct Entry {ComPtr<IUnknown> id;HostRestore state;UINT64 generation=0,last=0;bool open=false;BindingFailure failure=BindingFailure::None;};
  std::mutex lock_;
  std::array<Root,128> roots_{};
  std::array<Entry,8> entries_{};
@@ -65,12 +69,12 @@ class Journal {
  Entry* find(IUnknown* id)noexcept{
     if(id)for(auto& e:entries_)if(e.id.Get()==id)return &e;return nullptr;
  }
- template<class Fn>void change(ID3D12GraphicsCommandList* l,UINT64 now,Fn f)noexcept{
+ template<class Fn>void change(ID3D12GraphicsCommandList* l,UINT64 now,BindingFailure why,Fn f)noexcept{
     auto id=RealismSubmitObserve::Identity(l);if(!id)return;
     std::scoped_lock lock(lock_);expire(now);auto* e=find(id.Get());
     if(!e||!e->open)return;
     e->last=now;
-    if(!f(*e))e->open=false;
+    if(!f(*e)){e->open=false;if(e->failure==BindingFailure::None)e->failure=why;}
  }
 public:
  void Created(ID3D12RootSignature* s,const Layout& layout)noexcept{
@@ -90,38 +94,38 @@ public:
     if(FAILED(l->GetDevice(IID_PPV_ARGS(&d)))||!d)return;
     e->id=id;e->generation=++serial_;e->last=now;
     e->open=e->state.Begin(d.Get(),l,e->generation);
-    if(p&&e->open)e->open=e->state.Pipeline(e->generation,p);
+    if(!e->open)e->failure=BindingFailure::Reset;
+    if(p&&e->open&&!e->state.Pipeline(e->generation,p)){e->open=false;e->failure=BindingFailure::Pipeline;}
  }
  void Close(ID3D12GraphicsCommandList* l)noexcept{
     auto id=RealismSubmitObserve::Identity(l);if(!id)return;
     std::scoped_lock lock(lock_);if(auto* e=find(id.Get()))*e=Entry{};
  }
  void Pipeline(ID3D12GraphicsCommandList* l,ID3D12PipelineState* p,UINT64 now)noexcept{
-    change(l,now,[&](Entry& e){return e.state.Pipeline(e.generation,p);});
+    change(l,now,BindingFailure::Pipeline,[&](Entry& e){return e.state.Pipeline(e.generation,p);});
  }
  void Heaps(ID3D12GraphicsCommandList* l,UINT n,ID3D12DescriptorHeap* const* h,UINT64 now)noexcept{
-    change(l,now,[&](Entry& e){return e.state.Heaps(e.generation,n,h);});
+    change(l,now,BindingFailure::Heaps,[&](Entry& e){return e.state.Heaps(e.generation,n,h);});
  }
  void Signature(ID3D12GraphicsCommandList* l,bool compute,ID3D12RootSignature* s,UINT64 now)noexcept{
     auto id=RealismSubmitObserve::Identity(s);
-    change(l,now,[&](Entry& e){
-       if(!id)return false;
-       for(auto& r:roots_)if(r.id.Get()==id.Get())return e.state.Signature(e.generation,compute,s,r.layout.params.data(),r.layout.count);
-       return false;
+    change(l,now,BindingFailure::Root,[&](Entry& e){
+       if(id)for(auto& r:roots_)if(r.id.Get()==id.Get())return e.state.Signature(e.generation,compute,s,r.layout.params.data(),r.layout.count);
+       e.failure=BindingFailure::UnknownRoot;return false;
     });
  }
  void Constants(ID3D12GraphicsCommandList* l,bool c,UINT i,UINT offset,UINT n,const UINT* values,UINT64 now)noexcept{
-    change(l,now,[&](Entry& e){return e.state.Constants(e.generation,c,i,offset,n,values);});
+    change(l,now,BindingFailure::Constants,[&](Entry& e){return e.state.Constants(e.generation,c,i,offset,n,values);});
  }
  void Address(ID3D12GraphicsCommandList* l,bool c,UINT i,K k,UINT64 v,UINT64 now)noexcept{
-    change(l,now,[&](Entry& e){return e.state.Address(e.generation,c,i,k,v);});
+    change(l,now,BindingFailure::Address,[&](Entry& e){return e.state.Address(e.generation,c,i,k,v);});
  }
  Report Inspect(ID3D12GraphicsCommandList* l,UINT64 now)noexcept{
     auto id=RealismSubmitObserve::Identity(l);
     std::scoped_lock lock(lock_);expire(now);
     if(lastSample_&&(now<lastSample_||now-lastSample_<Interval))return {};
     lastSample_=now;auto* e=find(id.Get());
-    return {true,e&&e->open,e&&e->open&&e->state.BindingsKnown(e->generation),e?e->generation:0};
+    return {true,e&&e->open,e&&e->open&&e->state.BindingsKnown(e->generation),e?e->generation:0,e?e->failure:BindingFailure::MissingList,e?e->state.DiagnosticMask(e->generation):0};
  }
  // An unobserved upscaler interval or teardown may invalidate actual state.
  void ClearLists()noexcept{std::scoped_lock lock(lock_);for(auto& e:entries_)e=Entry{};}
@@ -135,6 +139,9 @@ template<class Log>void Inspect(ID3D12GraphicsCommandList* l,UINT64 frame,Log lo
     auto r=j.Inspect(l,GetTickCount64());if(!r.sampled)return;
     char line[384]{};
     auto n=snprintf(line,sizeof(line),"stage=fsr_host_bindings feature_frame=%llu binding_generation=%llu reset_observed=%u bindings_known=%u owner_verified=0 lifetime_verified=0 restore_verified=0 execution=0",static_cast<unsigned long long>(frame),static_cast<unsigned long long>(r.generation),unsigned(r.observed),unsigned(r.complete));
+    if(n>0&&n<static_cast<int>(sizeof(line)))log(line);
+    n=snprintf(line,sizeof(line),"stage=fsr_host_binding_detail feature_frame=%llu binding_generation=%llu reason=%u mask=%u",
+       static_cast<unsigned long long>(frame),static_cast<unsigned long long>(r.generation),unsigned(r.failure),r.mask);
     if(n>0&&n<static_cast<int>(sizeof(line)))log(line);
  });
 }
