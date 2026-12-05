@@ -91,9 +91,10 @@ jobs:
         run: |
           set -euo pipefail
           export WINEPREFIX="$RUNNER_TEMP/deckbild-vkd3d-prefix"
-          export WINEARCH=win64 WINEDEBUG=-all WINEDLLOVERRIDES='d3d12,d3d12core,dxgi=n' VKD3D_DEBUG=warn DXVK_LOG_LEVEL=warn
+          export WINEARCH=win64 WINEDEBUG=-all WINEDLLOVERRIDES='d3d12,d3d12core,dxgi=n' VKD3D_DEBUG=info DXVK_LOG_LEVEL=info DXVK_FILTER_DEVICE_NAME=llvmpipe
           export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -iname '*lvp*.json' -print -quit)"
           test -f "$VK_ICD_FILENAMES"
+          vulkaninfo --summary
           cd run
           xvfb-run -a /usr/lib/wine/wine64 live-readback-fixture.exe 2>&1 | tee ../vkd3d-evidence.log
           grep -F 'PASS Wine VKD3D native depth-plane and signed motion values' ../vkd3d-evidence.log
