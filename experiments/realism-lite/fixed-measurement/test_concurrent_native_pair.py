@@ -25,34 +25,42 @@ from test_fixed_measurement import Plugin,hardware,fsr
 async def exercise():
     root=Path(sys.argv[1]);before=sys.argv[2];target=Path(sys.argv[3])
     c=fm.FixedMeasurement(Plugin(),root/"DeckBild Lab",root/"runtime","deck")
-    original=c.bridge.request;ops=[];probes=0
+    original=c.bridge.request;ops=[];probes=0;running=asyncio.Event();first_running=None
     async def request(run,op,**kw):
-        nonlocal probes
+        nonlocal probes,first_running
         ops.append(op)
         result=await original(run,op,**kw)
         if op=="probe":
             probes+=1
-            if (root/"native-ready").exists() or (root/"native-failed").exists():c.stop_requested=True
-            else:await real_sleep(2)
+            if result.get("running"):
+                if first_running is None:first_running=time.monotonic()
+                running.set()
+            else:running.clear()
+            if (root/"native-failed").exists():c.stop_requested=True
+            elif (root/"native-ready").exists() and first_running is not None and time.monotonic()-first_running>=125:
+                c.stop_requested=True
         return result
     c.bridge.request=request
     async def benchmark(name,kind,validator):
         # Simulated benchmark payloads, real canonical validators.
         c.slot(name,"passed","ok",validator(hardware() if name=="hardware" else fsr()))
     real_sleep=asyncio.sleep
-    async def instant(_):await real_sleep(.05)
     async def collector():
-        c.store.focus(292030)
-        c.store.ingest({"kind":"sample","app":292030,"ms":[20,22,18,24,16]})
-        c.store.ingest({"kind":"hardware","app":292030,"metrics":{"gpu_busy_pct":75,"vram_total_mib":1024,"gtt_used_mib":2048}})
-        c.store.checkpoint()
-        await real_sleep(240)
-    clock=iter(range(0,20000,2))
-    with patch.object(fm.uuid,"uuid4",return_value=SimpleNamespace(hex="a"*32)),patch.object(fm,"time",SimpleNamespace(time=time.time,monotonic=lambda:next(clock))),patch.object(fm.asyncio,"sleep",instant),patch.object(fm.Hardware,"sample",return_value={"gpu_busy_pct":0.0}),patch.object(c,"measure_benchmark",benchmark),patch.object(c,"collector",collector):
+        # Explicit fixture telemetry, delivered through the real Store over
+        # a real >=120 second session. It is not physical hardware evidence.
+        await running.wait()
+        while True:
+            if running.is_set():
+                c.store.focus(292030)
+                c.store.ingest({"kind":"sample","app":292030,"ms":[20,22,18,24,16]})
+                c.store.ingest({"kind":"hardware","app":292030,"metrics":{"gpu_busy_pct":75,"vram_total_mib":1024,"gtt_used_mib":2048}})
+                c.store.checkpoint()
+            await real_sleep(2)
+    with patch.object(fm.uuid,"uuid4",return_value=SimpleNamespace(hex="a"*32)),patch.object(fm.Hardware,"sample",return_value={"gpu_busy_pct":0.0}),patch.object(c,"measure_benchmark",benchmark),patch.object(c,"collector",collector):
         p=await c.begin(before);assert p["phase"]=="prepared",p
         launch=p["launch"];assert launch.startswith("DECKBILD_REALISM_INSPECT=1 DECKBILD_REALISM_SUBMIT_OBSERVE=1 ")
         await c.confirm(launch)
-        await asyncio.wait_for(c.task,180)
+        await asyncio.wait_for(c.task,255)
     assert c.phase=="finished",(c.phase,c.error,c.report)
     assert len(c.box.pending())==1
     raw=c.box.pending()[0].read_bytes();report=json.loads(raw)
@@ -61,8 +69,9 @@ async def exercise():
     assert report["stages"]["environment"]["data"]["lab_version"]=="0.4.55"
     assert all(report["summary"][k]=="passed" for k in ("environment","hardware","fsr"))
     g=report["stages"]["gameplay"];d=g.get("data") or {};a=d.get("input_acceptance")
-    print("LIVE_REPORT "+json.dumps({"summary":report["summary"],"reason":g.get("reason"),"input_acceptance":a,"identity":d.get("runtime_identity"),"direct_status":d.get("direct_input_status"),"observation_status":d.get("observation_status"),"ops":ops}),flush=True)
+    print("LIVE_REPORT "+json.dumps({"summary":report["summary"],"reason":g.get("reason"),"duration_s":d.get("duration_s"),"performance_status":d.get("performance_status"),"segment_samples":[x.get("sample_count") for x in d.get("segments",[])],"fixture_telemetry":True,"input_acceptance":a,"identity":d.get("runtime_identity"),"direct_status":d.get("direct_input_status"),"observation_status":d.get("observation_status"),"ops":ops}),flush=True)
     assert a is not None,"LAB did not produce input acceptance"
+    assert d["duration_s"]>=120 and d["performance_status"]=="passed",(d["duration_s"],d["performance_status"])
     assert d["direct_input_status"]=="reported" and d["live_readback_status"]=="reported",d
     assert a["complete"] and g["status"]=="passed",(a,g["reason"])
     identity=d["runtime_identity"]
@@ -225,7 +234,7 @@ class Concurrent(FixedBridgeTests):
                 reader=asyncio.create_task(monitor())
                 # Keep actual native process mapped until the host revokes the
                 # lease at snapshot/release. Wait for release phase before exit.
-                for _ in range(1800):
+                for _ in range(2800):
                     state=self.bridge.state() if self.bridge.active() else {}
                     if state.get("phase") in ("restore_pending","released") or (ready and not self.bridge.active()):break
                     if native.returncode is not None:break
@@ -245,7 +254,7 @@ class Concurrent(FixedBridgeTests):
                 proc=await asyncio.create_subprocess_exec(sys.executable,"-c",CLIENT,str(self.home),before,str(self.target),cwd=lab,
                     env={**os.environ,"PYTHONPATH":os.pathsep.join((str(lab),str(lab_tests)))},
                     stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
-                try:out,err=await asyncio.wait_for(proc.communicate(),220)
+                try:out,err=await asyncio.wait_for(proc.communicate(),300)
                 finally:
                     if proc.returncode is None:proc.kill();await proc.wait()
                 print(out.decode()[-15000:],flush=True)
@@ -267,6 +276,7 @@ class Concurrent(FixedBridgeTests):
                 launch.cancel()
                 if native is not None and native.returncode is None:native.kill();await native.wait()
                 await asyncio.gather(launch,return_exceptions=True)
+                if reader is not None:await asyncio.gather(reader,return_exceptions=True)
                 for path in self.target.glob("output-*.bin"):path.unlink()
                 await self.bridge.stop()
         asyncio.run(run())
