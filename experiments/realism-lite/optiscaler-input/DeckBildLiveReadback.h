@@ -84,10 +84,11 @@ struct Result {
  float sx=0,sy=0;
  std::array<UINT,45> counters{};
  UINT64 copiedBytes=0,readbackBytes=0;
+ UINT nativeDepthFormat=0,depthRowPitch=0; // present only for planar depth
 };
 class Journal {
  static constexpr UINT Grid=16,Rows=Grid,MaxWidth=4096,MaxHeight=4096;
- static constexpr UINT64 MaxReadback=2ull*Rows*MaxWidth*4,MaxAlloc=1024ull*1024;
+ static constexpr UINT64 MaxReadback=8ull*1024*1024,MaxAlloc=8ull*1024*1024;
  enum class Phase {Empty,Recorded,Closed,Executing,Submitted,ResetSeen,Quarantined};
  struct ResourceState {ID3D12Resource* resource=nullptr;D3D12_RESOURCE_STATES state{};bool whole=false;};
  struct Entry {ComPtr<IUnknown> id;uint64_t gen=0;DWORD thread=0;bool open=false;std::array<ResourceState,64> states{};};
@@ -98,6 +99,7 @@ class Journal {
   std::array<char,33> run{};
   uint64_t generation=0;UINT dw=0,dh=0,mw=0,mh=0,rw=0,rh=0,zPitch=0,mPitch=0;
   UINT64 zStride=0,mStride=0,mOffset=0,bytes=0;float sx=0,sy=0;
+  bool planar=false;D3D12_PLACED_SUBRESOURCE_FOOTPRINT zFootprint{};
  };
  std::mutex lock_;std::array<Entry,16> entries_{};Slot slot_{};
  uint64_t serial_=0,last_=0;UINT reports_=0;UINT next_=0;bool disabled_=false,hooksReady_=false,queueReady_=false;
@@ -126,12 +128,14 @@ class Journal {
      api.description.flags!=FFX_API_RESOURCE_FLAGS_NONE||api.description.depth!=1||api.description.mipCount!=1||
      api.state!=FFX_API_RESOURCE_STATE_COMPUTE_READ)return false;
   auto d=res->GetDesc();
+  const bool planar=format==DXGI_FORMAT_R32G8X24_TYPELESS;
   constexpr UINT flags=UINT(D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)|UINT(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+  const bool flagsOK=planar?d.Flags==D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL:(UINT(d.Flags)&~flags)==0;
   return d.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D&&d.Format==format&&
    d.Width==api.description.width&&d.Height==api.description.height&&
    d.Width>=Grid&&d.Width<=MaxWidth&&d.Height>=Grid&&d.Height<=MaxHeight&&
    d.DepthOrArraySize==1&&d.MipLevels==1&&d.SampleDesc.Count==1&&
-   d.Layout==D3D12_TEXTURE_LAYOUT_UNKNOWN&&(UINT(d.Flags)&~flags)==0;
+   d.Layout==D3D12_TEXTURE_LAYOUT_UNKNOWN&&flagsOK;
  }
  static bool known(const Entry& e,ID3D12Resource* r)noexcept{
   for(const auto& x:e.states)if(x.resource==r)return x.whole&&x.state==D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
@@ -139,6 +143,18 @@ class Journal {
  }
  static void transition(ID3D12GraphicsCommandList* l,ID3D12Resource* r,D3D12_RESOURCE_STATES a,D3D12_RESOURCE_STATES b)noexcept{
   D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;v.Transition.pResource=r;v.Transition.StateBefore=a;v.Transition.StateAfter=b;v.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;l->ResourceBarrier(1,&v);
+ }
+ static void copyDepthPlane(const Slot& s)noexcept{
+  // Plane zero only. The D32S8 family is planar; a depth/stencil copy must
+  // cover its entire subresource, never use a cropped D3D12_BOX.
+  D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  v.Transition.pResource=s.depth.Get();v.Transition.Subresource=0;
+  v.Transition.StateBefore=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+  v.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;s.list->ResourceBarrier(1,&v);
+  D3D12_TEXTURE_COPY_LOCATION a{},b{};a.pResource=s.depth.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;a.SubresourceIndex=0;
+  b.pResource=s.readback.Get();b.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;b.PlacedFootprint=s.zFootprint;
+  s.list->CopyTextureRegion(&b,0,0,0,&a,nullptr);
+  std::swap(v.Transition.StateBefore,v.Transition.StateAfter);s.list->ResourceBarrier(1,&v);
  }
  static void copyRows(const Slot& s,ID3D12Resource* src,DXGI_FORMAT fmt,UINT w,UINT h,UINT p,UINT64 step,UINT64 offset)noexcept{
   transition(s.list.Get(),src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -154,11 +170,13 @@ class Journal {
  static void reduce(const Slot& s,const unsigned char* raw,Result& r)noexcept{
   r.run=s.run;r.generation=s.generation;r.dw=s.dw;r.dh=s.dh;r.mw=s.mw;r.mh=s.mh;r.rw=s.rw;r.rh=s.rh;r.sx=s.sx;r.sy=s.sy;
   // The recorded CopyTextureRegion boxes use the active render width, not the allocated extents.
-  r.copiedBytes=UINT64(Grid)*2*s.rw*4;r.readbackBytes=s.bytes;
+  r.copiedBytes=s.planar?UINT64(s.dw)*s.dh*4+UINT64(Grid)*s.rw*4:UINT64(Grid)*2*s.rw*4;r.readbackBytes=s.bytes;
+  if(s.planar){r.nativeDepthFormat=19;r.depthRowPitch=s.zPitch;}
   auto& c=r.counters;
   for(UINT y=0;y<Grid;++y)for(UINT x=0;x<Grid;++x){
    const UINT zx=((2*x+1)*s.rw)/(2*Grid),mx=((2*x+1)*s.rw)/(2*Grid);
-   float z=0;uint16_t mv[2]{};std::memcpy(&z,raw+y*s.zStride+4*zx,4);std::memcpy(mv,raw+s.mOffset+y*s.mStride+4*mx,4);
+   const UINT zy=s.planar?((2*y+1)*s.rh)/(2*Grid):y;
+   float z=0;uint16_t mv[2]{};std::memcpy(&z,raw+UINT64(zy)*s.zStride+4*zx,4);std::memcpy(mv,raw+s.mOffset+y*s.mStride+4*mx,4);
    const float vx=half(mv[0])*s.sx,vy=half(mv[1])*s.sy,mag=std::sqrt(vx*vx+vy*vy);
    const bool dz=std::isfinite(z)&&z>=0&&z<=1,dm=validFloat(vx,16384)&&validFloat(vy,16384)&&validFloat(mag,16384);
    ++c[0];if(dz){
@@ -221,7 +239,11 @@ public:
    auto r=v.Transition.pResource;auto d=r->GetDesc();
    // Only retain local identities of candidate 32-bit formats within a legal
    // open generation. The original owner must keep recorded resources alive.
-   if(d.Format!=DXGI_FORMAT_R32_FLOAT&&d.Format!=DXGI_FORMAT_R16G16_FLOAT)continue;
+   const bool planar=d.Format==DXGI_FORMAT_R32G8X24_TYPELESS;
+   if(!planar&&d.Format!=DXGI_FORMAT_R32_FLOAT&&d.Format!=DXGI_FORMAT_R16G16_FLOAT)continue;
+   // Only the depth plane is consumed. A stencil-only transition must never
+   // overwrite a depth-plane state receipt. Nontrivial layouts remain rejected.
+   if(planar&&d.MipLevels==1&&d.DepthOrArraySize==1&&v.Transition.Subresource==1)continue;
    ResourceState* state=nullptr;for(auto& x:e->states)if(x.resource==r){state=&x;break;}
    if(!state)for(auto& x:e->states)if(!x.resource){state=&x;break;}
    if(!state){e->open=false;return;}
@@ -237,9 +259,10 @@ public:
   const auto& d=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
   auto l=static_cast<ID3D12GraphicsCommandList*>(d.commandList);
   auto z=static_cast<ID3D12Resource*>(d.depth.resource),m=static_cast<ID3D12Resource*>(d.motionVectors.resource);
+  const bool planar=z&&z->GetDesc().Format==DXGI_FORMAT_R32G8X24_TYPELESS;
   if(!l||l->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||!z||!m||z==m||
      !d.color.resource||!d.output.resource||d.output.resource==z||d.output.resource==m||
-     !texture(d.depth,z,DXGI_FORMAT_R32_FLOAT,FFX_API_SURFACE_FORMAT_R32_FLOAT)||
+     !texture(d.depth,z,planar?DXGI_FORMAT_R32G8X24_TYPELESS:DXGI_FORMAT_R32_FLOAT,FFX_API_SURFACE_FORMAT_R32_FLOAT)||
      !texture(d.motionVectors,m,DXGI_FORMAT_R16G16_FLOAT,FFX_API_SURFACE_FORMAT_R16G16_FLOAT)||
      d.reset||!validFloat(d.motionVectorScale.x,16384)||!validFloat(d.motionVectorScale.y,16384)||
      d.motionVectorScale.x==0||d.motionVectorScale.y==0)return false;
@@ -256,8 +279,20 @@ public:
      FAILED(s.device->GetDeviceRemovedReason()))return false;
   s.dw=d.depth.description.width;s.dh=d.depth.description.height;s.mw=d.motionVectors.description.width;s.mh=d.motionVectors.description.height;
   s.rw=d.renderSize.width;s.rh=d.renderSize.height;s.sx=d.motionVectorScale.x;s.sy=d.motionVectorScale.y;
-  s.zPitch=pitch(s.rw);s.mPitch=pitch(s.rw);s.zStride=stride(s.zPitch);s.mStride=stride(s.mPitch);
-  s.mOffset=s.zStride*Rows;s.bytes=s.mOffset+s.mStride*Rows;
+  s.planar=planar;s.zPitch=pitch(s.rw);s.mPitch=pitch(s.rw);s.zStride=stride(s.zPitch);s.mStride=stride(s.mPitch);
+  if(planar){
+   auto desc=z->GetDesc();D3D12_FEATURE_DATA_FORMAT_INFO info{desc.Format,0};
+   if(FAILED(s.device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_INFO,&info,sizeof(info)))||info.PlaneCount!=2)return false;
+   UINT rows=0;UINT64 rowBytes=0,total=0;
+   s.device->GetCopyableFootprints(&desc,0,1,0,&s.zFootprint,&rows,&rowBytes,&total);
+   const auto& f=s.zFootprint.Footprint;
+   const bool fmt=f.Format==DXGI_FORMAT_R32_TYPELESS||f.Format==DXGI_FORMAT_R32_FLOAT||f.Format==DXGI_FORMAT_R32_UINT||f.Format==DXGI_FORMAT_D32_FLOAT;
+   if(!fmt||s.zFootprint.Offset!=0||rows!=s.dh||rowBytes!=UINT64(s.dw)*4||
+      f.Width!=s.dw||f.Height!=s.dh||f.Depth!=1||f.RowPitch<rowBytes||
+      f.RowPitch%256||total<UINT64(f.RowPitch)*(s.dh-1)+rowBytes||total>UINT64(f.RowPitch)*s.dh)return false;
+   s.zPitch=f.RowPitch;s.zStride=f.RowPitch;s.mOffset=(UINT64(f.RowPitch)*s.dh+511)&~511ull;
+  }else s.mOffset=s.zStride*Rows;
+  s.bytes=s.mOffset+s.mStride*Rows;
   if(!s.bytes||s.bytes>MaxReadback)return false;
   D3D12_RESOURCE_DESC rb{};rb.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rb.Width=s.bytes;rb.Height=1;rb.DepthOrArraySize=1;rb.MipLevels=1;rb.SampleDesc.Count=1;rb.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
   auto alloc=s.device->GetResourceAllocationInfo(0,1,&rb);
@@ -268,7 +303,7 @@ public:
   // All fallible allocation and validation precedes recording. Keep the sources,
   // list and readback alive until exact retirement; never reuse an uncertain slot.
   s.phase=Phase::Recorded;slot_=std::move(s);last_=now;
-  {Internal guard;copyRows(slot_,z,DXGI_FORMAT_R32_FLOAT,slot_.rw,slot_.rh,slot_.zPitch,slot_.zStride,0);
+  {Internal guard;if(slot_.planar)copyDepthPlane(slot_);else copyRows(slot_,z,DXGI_FORMAT_R32_FLOAT,slot_.rw,slot_.rh,slot_.zPitch,slot_.zStride,0);
    copyRows(slot_,m,DXGI_FORMAT_R16G16_FLOAT,slot_.rw,slot_.rh,slot_.mPitch,slot_.mStride,slot_.mOffset);}
   return true;
  }
@@ -322,6 +357,10 @@ template<class Log>void Report(const Result& r,Log log)noexcept{
  if(n<=0||n>=int(sizeof(line)))return;
  for(size_t i=0;i<r.counters.size();++i){
   auto k=snprintf(line+n,sizeof(line)-n,"%s%u",i?",":"",r.counters[i]);
+  if(k<=0||k>=int(sizeof(line))-n)return;n+=k;
+ }
+ if(r.nativeDepthFormat){
+  auto k=snprintf(line+n,sizeof(line)-n," native_depth_format=%u depth_row_pitch=%u",r.nativeDepthFormat,r.depthRowPitch);
   if(k<=0||k>=int(sizeof(line))-n)return;n+=k;
  }
  auto k=snprintf(line+n,sizeof(line)-n," fence_verified=1 reset_verified=1 raw_buffer_exported=0 model_execution=0");

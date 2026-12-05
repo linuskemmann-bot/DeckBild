@@ -111,6 +111,23 @@ static Input halfMotion(ID3D12Device* d,ID3D12GraphicsCommandList* l,UINT w,UINT
  l->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
  transition(l,t.gpu.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);return t;
 }
+// Exact observed native Witcher format. Clear real depth/stencil with
+// independently varying depth values, then transition to provider input.
+static Input planarDepth(ID3D12Device* d,ID3D12GraphicsCommandList* l,UINT w,UINT h,ComPtr<ID3D12DescriptorHeap>& heap){
+ D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=w;desc.Height=h;
+ desc.DepthOrArraySize=1;desc.MipLevels=1;desc.Format=DXGI_FORMAT_R32G8X24_TYPELESS;desc.SampleDesc.Count=1;
+ desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+ Input t;t.gpu=allocate(d,desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_DEPTH_WRITE);
+ D3D12_DESCRIPTOR_HEAP_DESC hd{};hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;hd.NumDescriptors=1;
+ check(d->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&heap)));
+ D3D12_DEPTH_STENCIL_VIEW_DESC v{};v.Format=DXGI_FORMAT_D32_FLOAT_S8X24_UINT;v.ViewDimension=D3D12_DSV_DIMENSION_TEXTURE2D;
+ auto handle=heap->GetCPUDescriptorHandleForHeapStart();d->CreateDepthStencilView(t.gpu.Get(),&v,handle);
+ D3D12_RECT rects[]={{0,0,LONG(w/2),LONG(h)},{LONG(w/2),0,LONG(w),LONG(h)}};
+ l->ClearDepthStencilView(handle,D3D12_CLEAR_FLAG_DEPTH|D3D12_CLEAR_FLAG_STENCIL,.25f,71,1,&rects[0]);
+ l->ClearDepthStencilView(handle,D3D12_CLEAR_FLAG_DEPTH|D3D12_CLEAR_FLAG_STENCIL,.75f,93,1,&rects[1]);
+ transition(l,t.gpu.Get(),D3D12_RESOURCE_STATE_DEPTH_WRITE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+ return t;
+}
 static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& provider,Probe* probe,bool measured,std::array<UINT,45>* receipt){
  constexpr UINT W=853,H=533,OW=1280,OH=800;
  QueueWork work(device);
@@ -125,7 +142,7 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
   const auto i=y*W+x;motions[i*2]=3;motions[i*2+1]=4;
   colors[i*4]=float(x)/W;colors[i*4+1]=float(y)/H;colors[i*4+2]=.25f;colors[i*4+3]=1;
  }
- auto depth=texture(device,work.l.Get(),W,H,DXGI_FORMAT_R32_FLOAT,depths,1);
+ ComPtr<ID3D12DescriptorHeap> depthHeap;auto depth=planarDepth(device,work.l.Get(),W,H,depthHeap);
  auto motion=halfMotion(device,work.l.Get(),W,H);
  auto color=texture(device,work.l.Get(),W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,colors,4);
  auto desc=color.gpu->GetDesc();desc.Width=OW;desc.Height=OH;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
@@ -144,7 +161,7 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
  auto observed=[&](ID3D12Resource* resource){
   D3D12_RESOURCE_BARRIER v{};v.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
   v.Transition.pResource=resource;v.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-  v.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_DEST;v.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+  v.Transition.StateBefore=resource->GetDesc().Format==DXGI_FORMAT_R32G8X24_TYPELESS?D3D12_RESOURCE_STATE_DEPTH_WRITE:D3D12_RESOURCE_STATE_COPY_DEST;v.Transition.StateAfter=D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
   journal.Barriers(work.l.Get(),1,&v);
  };
  if(measured){
@@ -181,12 +198,13 @@ static std::vector<unsigned char> runProvider(ID3D12Device* device,Provider& pro
   check(work.a->Reset());auto reset=work.l->Reset(work.a.Get(),nullptr);check(reset);journal.Reset(work.l.Get(),reset);
   require(journal.Poll(actual)&&!journal.Poll(actual));
   require(actual.dw==W&&actual.dh==H&&actual.mw==W&&actual.mh==H&&actual.rw==W&&actual.rh==H);
-  require(actual.copiedBytes==109184&&actual.readbackBytes==114688);
+  require(actual.nativeDepthFormat==19&&actual.depthRowPitch>=W*4&&actual.depthRowPitch%256==0);
+  require(actual.copiedBytes==UINT64(W)*4*(H+16)&&actual.readbackBytes<=8ull*1024*1024);
   std::array<UINT,45> expected{};expected[0]=expected[1]=expected[2]=expected[3]=256;
   const float x=853.f/256.f,y=-533.f/128.f,m=std::sqrt(x*x+y*y);
   const UINT mq=UINT(std::floor(m*32+.5f)),xq=UINT(std::floor(x*32+.5f)),yq=UINT(std::floor(-y*32+.5f));
-  expected[4]=256*16384;expected[5]=256*mq;expected[6]=16384;expected[7]=65535-16384;
-  expected[8]=mq;expected[9+4]=256;expected[25+UINT(std::floor(std::log2(1+m)))]=256;
+  expected[4]=128*(16384+49151);expected[5]=256*mq;expected[6]=49151;expected[7]=65535-16384;
+  expected[8]=mq;expected[9+4]=128;expected[9+12]=128;expected[25+UINT(std::floor(std::log2(1+m)))]=256;
   expected[41]=256*xq;expected[44]=256*yq;
   require(actual.counters==expected&&receipt!=nullptr);*receipt=actual.counters;
   DeckBildLiveReadback::Report(actual,[](const char* msg){std::cout<<"FIXTURE "<<msg<<"\n";});
@@ -269,7 +287,7 @@ int wmain(int argc,wchar_t**argv){
    std::cout<<"SPARSE_READBACK_GPU {\"schema\":\"sparse-live-readback-fixture-v1\",\"source\":\"synthetic_warp\",\"provider\":\""<<version<<"\",\"depth_size\":[853,533],\"motion_size\":[853,533],\"grid\":[16,16],\"motion_scale\":[853,533],\"counters\":[";
    for(size_t i=0;i<receipt.size();++i){if(i)std::cout<<",";std::cout<<receipt[i];}
    std::cout<<"]}\n";
-   std::cout<<"PASS: official FSR "<<version<<" with observed Witcher formats, sparse readback and exact output parity; isolated WARP only\n";
+   std::cout<<"PASS: official FSR "<<version<<" with native Witcher depth plane, sparse motion and exact output parity; isolated WARP only\n";
   }
   return 0;
  }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
