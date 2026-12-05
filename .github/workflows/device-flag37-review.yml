@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: device-flag37-review
+  cancel-in-progress: true
 jobs:
   upstream-build:
     runs-on: windows-2022
@@ -111,7 +114,18 @@ jobs:
       - name: Use exact physically observed R16G16_FLOAT flags 37
         shell: pwsh
         run: |
-          python -c "from pathlib import Path;p=Path('experiments/realism-lite/optiscaler-input/production-dispatch.cpp');s=p.read_text();a='desc.Format=DXGI_FORMAT_R16G16_FLOAT;desc.SampleDesc.Count=1;';assert s.count(a)==1;s=s.replace(a,a+'desc.Flags=D3D12_RESOURCE_FLAGS(37);');b='Input t;t.gpu=allocate(d,desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);';assert s.count(b)>=1;s=s.replace(b,b+'if(desc.Format==DXGI_FORMAT_R16G16_FLOAT){require(UINT(t.gpu->GetDesc().Flags)==37);std::cout<<\"PRODUCTION_MOTION_FLAGS \"<<UINT(t.gpu->GetDesc().Flags)<<std::endl;}',1);p.write_text(s)"
+          @'
+          from pathlib import Path
+          p=Path('experiments/realism-lite/optiscaler-input/production-dispatch.cpp')
+          s=p.read_text()
+          a='desc.Format=DXGI_FORMAT_R16G16_FLOAT;desc.SampleDesc.Count=1;'
+          assert s.count(a)==1
+          s=s.replace(a,a+'desc.Flags=D3D12_RESOURCE_FLAGS(37);')
+          b='Input t;t.gpu=allocate(d,desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);'
+          assert s.count(b)==1
+          s=s.replace(b,b+'require(UINT(t.gpu->GetDesc().Flags)==37);std::cout<<"PRODUCTION_MOTION_FLAGS "<<UINT(t.gpu->GetDesc().Flags)<<std::endl;')
+          p.write_text(s)
+          '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'Fixture preparation failed' }
       - name: Compile independent caller (no measurement code)
         shell: cmd
