@@ -255,7 +255,7 @@ class SessionBridge:
         except (ValueError,OSError,TypeError,KeyError,ImportError):pass
         witness=audit.get('witness',assess(b'',current['run'],BUILD_REVISION))
         module=backing_file(self.runtime,APP,p,target,DLL_SHA256)
-        current['runtime_identity_receipt']=combine(witness,module)
+        current['runtime_identity_receipt']={**combine(witness,module),'run_id':current['run']}
     def checkpoint_observation(self,current):
         # Called only by the existing fixed measurement probe. A validated
         # prefix is saved locally, never a raw log or arbitrary file.
