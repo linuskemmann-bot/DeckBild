@@ -1,4 +1,4 @@
-name: Alpha V11 FSR 3.1.6 zero world-scale equivalence
+name: Alpha V11 explicit owner descriptor and buffer lifetime contract
 on:
   push:
     branches: [experimental/runway-alpha-2026-12-05]
