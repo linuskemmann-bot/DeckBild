@@ -60,7 +60,7 @@ def save_json(path,value):
         os.replace(name,path)
     finally:Path(name).unlink(missing_ok=True)
 
-def log_slice(target,started_ns,baseline=None,baseline_only=False,route=None,direct=None,live=None):
+def log_slice(target,started_ns,baseline=None,baseline_only=False,route=None,direct=None,live=None,identity=None):
     """Bounded prefix of a live append-only observer log. Never export raw bytes."""
     from game_observation import MAX_BYTES,reduce
     target=Path(target)
@@ -97,6 +97,9 @@ def log_slice(target,started_ns,baseline=None,baseline_only=False,route=None,dir
             if live is not None:
                 from live_readback_parser import reduce_live
                 live.update(reduce_live(raw,live['run_id']))
+            if identity is not None:
+                from live_readback_identity import assess
+                identity['witness']=assess(raw,identity['run'],identity['expected'])
             result=reduce(raw)
             if route is not None:
                 from observer_route_capture import log_census
@@ -238,6 +241,21 @@ class SessionBridge:
         from live_measurement_lease import revoke
         try:revoke(current["lease_target"],current["run"])
         except (ValueError,OSError,TypeError):pass # no renewal; TTL is final fail-safe
+    def identity_checkpoint(self,current,p,target):
+        # Optional for older packages; only a generated, exact package pin
+        # enables the new read-only evidence. Never grants a GPU lease.
+        try:
+            from live_identity_pin import BUILD_REVISION,DLL_SHA256
+        except ImportError:return
+        from live_readback_identity import assess
+        from live_module_identity import backing_file,combine
+        audit={'run':current['run'],'expected':BUILD_REVISION}
+        try:
+            log_slice(target,max(current['started_ns'],p['observation_started_ns']),current.get('baseline'),identity=audit)
+        except (ValueError,OSError,TypeError,KeyError,ImportError):pass
+        witness=audit.get('witness',assess(b'',current['run'],BUILD_REVISION))
+        module=backing_file(self.runtime,APP,p,target,DLL_SHA256)
+        current['runtime_identity_receipt']=combine(witness,module)
     def checkpoint_observation(self,current):
         # Called only by the existing fixed measurement probe. A validated
         # prefix is saved locally, never a raw log or arbitrary file.
@@ -252,6 +270,7 @@ class SessionBridge:
             from observer_route_capture import process_poll
             route=process_poll(current.get("route_evidence",empty(current["run"])),self.runtime,APP,p,target)
             current["route_evidence"]=route
+            self.identity_checkpoint(current,p,target)
             started=max(current["started_ns"],p["observation_started_ns"])
             from direct_input_schema import empty as empty_direct
             direct=empty_direct(current["run"])
@@ -426,6 +445,11 @@ class SessionBridge:
             if "observation_checkpoint_status" in current:
                 result["observation_checkpoint_status"]=current["observation_checkpoint_status"]
             return result
+        if op=="runtime_identity_snapshot":
+            check(current.get('phase') in ('armed','collected'),'invalid_phase')
+            # This is explicitly the last sampled in-session evidence, not
+            # an assertion about a process after it has exited.
+            return {'evidence':current.get('runtime_identity_receipt'),'historical':True}
         if op=="live_readback_snapshot":
             self.revoke_live_lease(current)
             check(current.get("phase") in ("armed","collected"),"invalid_phase")
