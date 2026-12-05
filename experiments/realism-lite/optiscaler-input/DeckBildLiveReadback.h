@@ -85,7 +85,8 @@ template<class Log> void ReportIdentity(const std::array<char,33>& run,Log&& log
  constexpr char build[]=DECKBILD_READBACK_BUILD_ID;
  static_assert(sizeof(build)==41,"expected full git revision");
  char msg[160]{};
- const int n=std::snprintf(msg,sizeof(msg),"stage=live_readback_identity run=%s build=%s",run.data(),build);
+ // Keep revision in the immutable format literal, not an optimizable local array.
+ const int n=std::snprintf(msg,sizeof(msg),"stage=live_readback_identity run=%s build=" DECKBILD_READBACK_BUILD_ID,run.data());
  if(n<0||size_t(n)>=sizeof(msg))return;
  try{log(msg);previous=run;++emitted;}catch(...){}
 }
