@@ -141,7 +141,7 @@ class Pair(FixedBridgeTests):
                         "owned_return_type":type(actual).__name__,
                         "owned_matches_resolved":actual is not None and Path(actual)==proxy.resolve(),
                         "owned_is_symlink":actual is not None and Path(actual).is_symlink()}),flush=True)
-                    self.bridge.runtime.owned_proxy=lambda *args:actual
+                    self.bridge.runtime.owned_proxy=main.runtime.owned_proxy
                     if mode!="unmapped":
                         with proxy.open("rb") as f:mapping=mmap.mmap(f.fileno(),0,flags=mmap.MAP_PRIVATE,prot=mmap.PROT_READ|mmap.PROT_EXEC)
                     if mode!="missing":
