@@ -1,0 +1,86 @@
+name: Alpha binding capture, exact upstream integration review
+on:
+  push:
+    branches: [experimental/runway-alpha-2026-12-05]
+    paths: ['.github/workflows/alpha-binding-integration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upstream-build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python experiments/realism-lite/optiscaler-input/instrument-submit-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-binding-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-session-details.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-direct-inputs.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-live-readback.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-provider-identity.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/prepare-rejection-diagnostic.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/align-release-pe.py patch upstream
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile exact upstream with passive FSR binding observation
+        working-directory: upstream
+        run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+      - name: Test actual FFX input ABI and capture output
+        shell: pwsh
+        run: |
+          $ffx = @(Get-ChildItem upstream -Recurse -Filter ffx_upscale.h -File | Where-Object { $_.FullName -notmatch 'fsr2' })
+          if ($ffx.Count -eq 0) { throw 'SDK header not found' }
+          $dir = $ffx[0].Directory.FullName
+          $vs = "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmd /c "call `"$vs`" && cl /nologo /std:c++17 /EHsc /O2 /MT /I`"$dir`" /Iupstream\OptiScaler\inputs experiments\realism-lite\optiscaler-input\direct-input-test.cpp /Fe:direct-input-test.exe && direct-input-test.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Input ABI test failed' }
+      - name: Actual D3D12 passive binding completeness and denial test
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Iupstream\OptiScaler\inputs experiments\realism-lite\optiscaler-input\alpha-binding-observe-test.cpp /Fe:alpha-binding-observe-test.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          alpha-binding-observe-test.exe
+          if errorlevel 1 exit /b 1
+      - name: Prepare review evidence only (no game installation or release)
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
+          New-Item -ItemType Directory -Path review
+          Copy-Item $dlls[0].FullName review/OptiScaler.dll
+          python experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Aligned PE verification failed' }
+          python -c "import os,pathlib; b=pathlib.Path('review/OptiScaler.dll').read_bytes(); expected=b'stage=live_readback_identity run=%s build='+os.environ['GITHUB_SHA'].encode(); print('marker=',b'stage=live_readback_identity' in b,'sha=',os.environ['GITHUB_SHA'].encode() in b); assert expected in b; print('PASS embedded exact checkout revision and identity format literal')"
+          if ($LASTEXITCODE -ne 0) { throw 'Identity witness missing from binary' }
+          (Get-FileHash review/OptiScaler.dll -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii review/OptiScaler.sha256
+          git -C upstream diff --binary | Set-Content -Encoding utf8 review/upstream.patch
+          Copy-Item upstream/OptiScaler/inputs/RealismSubmitObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismListLifecycle.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismBindingObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismSessionDetails.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildGameInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildLiveReadback.h review/
+          Copy-Item upstream/OptiScaler/inputs/runway-*.h review/
+          @{"purpose"="experimental_live_readback_lease_review_only";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"actual_game_route"=$false;"runtime_approved"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alpha-binding-review-only
+          path: review/
+          if-no-files-found: error
+          retention-days: 30
