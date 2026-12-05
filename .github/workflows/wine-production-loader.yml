@@ -69,7 +69,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends wine64 mesa-vulkan-drivers vulkan-tools xvfb xauth
           curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
-          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d87  dxvk.tar.gz' | sha256sum -c
+          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87  dxvk.tar.gz' | sha256sum -c
           tar -xf dxvk.tar.gz
           cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" run/dxgi-original.dll
       - name: Real complete proxy load and DXGI call
