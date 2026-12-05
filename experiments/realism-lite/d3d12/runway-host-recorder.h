@@ -70,13 +70,14 @@ class HostRecorder {
     D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=r;
     b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=before;b.Transition.StateAfter=after;l->ResourceBarrier(1,&b);
  }
- Snapshot allocateHistory(const ffxDispatchDescUpscale& current,ID3D12CommandQueue* queue,UINT flags,UINT64 native,bool pool,bool& reused){
+ Snapshot allocateHistory(const ffxDispatchDescUpscale& current,ID3D12CommandQueue* queue,UINT flags,UINT64 native,bool pool,bool& reused,bool planarDepth){
     Snapshot next;
     auto* c=static_cast<ID3D12Resource*>(current.color.resource);
     auto* z=static_cast<ID3D12Resource*>(current.depth.resource);
     auto cd=c->GetDesc(),zd=z->GetDesc();
     // Exact typed format, dimensions and samples; no inherited engine flags.
-    cd.Flags=D3D12_RESOURCE_FLAG_NONE;zd.Flags=D3D12_RESOURCE_FLAG_NONE;
+    cd.Flags=D3D12_RESOURCE_FLAG_NONE;
+    zd.Flags=planarDepth?D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL:D3D12_RESOURCE_FLAG_NONE;
     auto sameShape=[](ID3D12Resource* r,const D3D12_RESOURCE_DESC& d){
        if(!r)return false;const auto a=r->GetDesc();
        return a.Dimension==d.Dimension&&a.Width==d.Width&&a.Height==d.Height&&a.Format==d.Format&&
@@ -98,7 +99,7 @@ class HostRecorder {
     d.depth=ffxApiGetResourceDX12(next.depth.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
     return next;
  }
- static void copyHistory(ID3D12GraphicsCommandList* l,const ffxDispatchDescUpscale& current,const Snapshot& next,bool cycleState) noexcept{
+ static void copyHistory(ID3D12GraphicsCommandList* l,const ffxDispatchDescUpscale& current,const Snapshot& next,bool cycleState,bool planarDepth) noexcept{
     auto copy=[&](ID3D12Resource* src,ID3D12Resource* dst){
        if(cycleState)transition(l,dst,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
        transition(l,src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -107,7 +108,24 @@ class HostRecorder {
        transition(l,dst,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     };
     copy(static_cast<ID3D12Resource*>(current.color.resource),next.color.Get());
-    copy(static_cast<ID3D12Resource*>(current.depth.resource),next.depth.Get());
+    auto* depth=static_cast<ID3D12Resource*>(current.depth.resource);
+    if(!planarDepth){copy(depth,next.depth.Get());return;}
+    // Only the depth plane has owner-proven shader-read state. Do not copy
+    // the stencil plane or transition ALL_SUBRESOURCES. The complete plane
+    // is copied, never a partial depth/stencil box.
+    auto plane=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after){
+       D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+       b.Transition.pResource=r;b.Transition.Subresource=0;
+       b.Transition.StateBefore=before;b.Transition.StateAfter=after;l->ResourceBarrier(1,&b);
+    };
+    if(cycleState)plane(next.depth.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
+    plane(depth,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    D3D12_TEXTURE_COPY_LOCATION a{},b{};
+    a.pResource=next.depth.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;a.SubresourceIndex=0;
+    b.pResource=depth;b.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.SubresourceIndex=0;
+    l->CopyTextureRegion(&a,0,0,0,&b,nullptr);
+    plane(depth,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    plane(next.depth.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
  }
  static void sync(ID3D12GraphicsCommandList* l,ID3D12Resource* r) noexcept{
     D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_UAV;b.UAV.pResource=r;l->ResourceBarrier(1,&b);
@@ -125,6 +143,7 @@ class HostRecorder {
  UINT cachedW_=0,cachedH_=0;
  void srvTex(const Scratch& s,ID3D12Resource* r,UINT n){
     D3D12_SHADER_RESOURCE_VIEW_DESC v{};v.Format=r->GetDesc().Format;v.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;v.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;v.Texture2D.MipLevels=1;
+    if(v.Format==DXGI_FORMAT_R32G8X24_TYPELESS){v.Format=DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;v.Texture2D.PlaneSlice=0;}
     d_->CreateShaderResourceView(r,&v,s.cpu(n));
  }
  void srvBuf(const Scratch& s,ID3D12Resource* r,UINT n){
@@ -197,12 +216,22 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
     try{
        if(restore&&(!lateBound||!restore->Ready(list,generation)||!hostDependencies||hostDependencies->empty()||hostDependencies->size()>24))return false;
+       // This path requires an exact owner-proven plane-zero compute-read
+       // state (not simply a declared FFX read state). Reject external history
+       // because its plane lifetime and copy provenance are not owned here.
+       if(planarDepth){
+          if(!ownedHistory||!exactComputeRead||!typedHalfMotion||!typedHalf)return false;
+          D3D12_FEATURE_DATA_FORMAT_SUPPORT depthView{DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS};
+          if(FAILED(d_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&depthView,sizeof(depthView)))||
+             !(depthView.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)||
+             !(depthView.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD))return false;
+       }
        Evidence proof=evidence;
        Snapshot capture;
        bool historyReused=false;
@@ -220,14 +249,14 @@ private:
           if(!PlanRender(w,h,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||
              (!extendedRender&&(w>1280||h>800||w%2||h%2))||
              !ColorTexture(d_.Get(),current.color,w,h,typedHalf)||
-             !Texture(d_.Get(),current.depth,w,h,DXGI_FORMAT_R32_FLOAT))return false;
+             !DepthTexture(d_.Get(),current.depth,w,h,planarDepth))return false;
           const bool havePrevious=previous_.color&&previous_.depth;
           const bool compatible=havePrevious&&(lateBound||Same(previous_.queue.Get(),queue))&&
              ColorTexture(d_.Get(),previous_.descriptor.color,w,h,typedHalf)&&
-             Texture(d_.Get(),previous_.descriptor.depth,w,h,DXGI_FORMAT_R32_FLOAT);
+             DepthTexture(d_.Get(),previous_.descriptor.depth,w,h,planarDepth);
           auto action=PrivateHistory(havePrevious,compatible,previous_.native,nativeFrame,current.reset!=0,privateRecovery);
           if(action==HistoryAction::Deny)return false;
-          capture=allocateHistory(current,queue,flags,nativeFrame,poolPrivate,historyReused);
+          capture=allocateHistory(current,queue,flags,nativeFrame,poolPrivate,historyReused,planarDepth);
           // Model-local reset on first use, lost history, or resolution change.
           // FSR receives current.reset unchanged. Copy initializes the private
           // snapshot before the shader reads it; never sample stale history.
@@ -239,7 +268,7 @@ private:
        if(!proof.history)return false;
        const auto& history=*prior;
        Parameters params{};
-       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion))return false;
+       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion,planarDepth))return false;
        const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
        RenderPlan plan{};
        if(!PlanRender(W,H,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||(!extendedRender&&(W%2||H%2)))return false;
@@ -288,7 +317,7 @@ private:
           if(!late_.Reserve(d_.Get(),list,generation,nativeFrame,proof,deps))return false;
        }else if(!slot_.Reserve(d_.Get(),queue,list,fence,generation,nativeFrame,signal,proof,deps))return false;
        route_=selected;
-       if(ownedHistory){pending_=std::move(capture);spare_=Snapshot{};copyHistory(list,current,pending_,poolPrivate);}
+       if(ownedHistory){pending_=std::move(capture);spare_=Snapshot{};copyHistory(list,current,pending_,poolPrivate,planarDepth);}
        record(list,s,params,corrected,poolPrivate);
        pooledPending_=poolPrivate;
        if(poolPrivate){cached_=s;cached_.color.Reset();cachedW_=W;cachedH_=H;}
@@ -333,10 +362,10 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,planarDepth);
  }
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
  bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{return route_==Route::LateHistory&&late_.AfterExecute(q,count,batch,generation);}
