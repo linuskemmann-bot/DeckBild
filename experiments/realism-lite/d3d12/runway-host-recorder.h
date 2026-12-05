@@ -418,7 +418,7 @@ public:
     if(costPending_){
        UINT64 frequency=0;++costSubmissions_;
        costFrequencyKnown_=costSubmissions_==1&&q&&SUCCEEDED(q->GetTimestampFrequency(&frequency))&&frequency>0;
-       costFrequency=costFrequencyKnown_?frequency:0;
+       costFrequency_=costFrequencyKnown_?frequency:0;
     }
     return true;
  }
