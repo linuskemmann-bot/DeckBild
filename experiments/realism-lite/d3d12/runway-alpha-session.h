@@ -30,7 +30,7 @@ class AlphaSession {
  ComPtr<ID3D12Device> device_;
  ComPtr<ID3D12GraphicsCommandList> activeList_;
  ffxContext context_=nullptr;
- UINT64 generation_=0,lastProbe_=0;
+ UINT64 generation_=0,lastRecorded_=0;
  bool optedIn_=false,probeUsed_=false,initAttempted_=false,fault_=false;
  static bool profile(const ffxDispatchDescUpscale& c)noexcept{
     const auto w=c.renderSize.width,h=c.renderSize.height,ow=c.upscaleSize.width,oh=c.upscaleSize.height;
@@ -40,7 +40,7 @@ class AlphaSession {
  }
  bool budget(const AlphaFrame& f)const noexcept{
     if(f.explicitProbe&&!probeUsed_)return true;
-    return f.measurementTrusted&&f.measuredFrame>=lastProbe_&&f.measuredFrame<f.frame&&
+    return probeUsed_&&f.measurementTrusted&&f.measuredFrame==lastRecorded_&&f.measuredFrame<f.frame&&
       f.frame-f.measuredFrame<=120&&std::isfinite(f.modelMilliseconds)&&f.modelMilliseconds>=0&&f.modelMilliseconds<=2.0&&
       std::isfinite(f.gpuPercent)&&f.gpuPercent>=0&&f.gpuPercent<=90.0;
  }
@@ -59,6 +59,7 @@ public:
  AlphaSession(const AlphaSession&)=delete;AlphaSession& operator=(const AlphaSession&)=delete;
  void Enable(bool value)noexcept{optedIn_=value;}
  bool Faulted()const noexcept{return fault_;}
+ bool InitializationAttempted()const noexcept{return initAttempted_;}
  bool Busy()const noexcept{return recorder_.Busy();}
  bool Retire()noexcept{
     if(!recorder_.Retire())return false;
@@ -113,7 +114,7 @@ public:
        f->scaleX,f->scaleY,f->jitterX,f->jitterY,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true))
        return bypass(AlphaRoute::BypassRecorder);
     activeList_=l;generation_=f->generation;
-    if(!probeUsed_){probeUsed_=true;lastProbe_=f->frame;}
+    probeUsed_=true;lastRecorded_=f->frame;
     a.route=corrected?AlphaRoute::Neural:AlphaRoute::Control;a.recorded=true;
     beforeProvider();
     a.result=original(context,&next.header);
