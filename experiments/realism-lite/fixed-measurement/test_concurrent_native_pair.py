@@ -32,7 +32,7 @@ async def exercise():
         result=await original(run,op,**kw)
         if op=="probe":
             probes+=1
-            if (root/"native-ready").exists() and result.get("running"):c.stop_requested=True
+            if (root/"native-ready").exists() or (root/"native-failed").exists():c.stop_requested=True
             else:await real_sleep(2)
         return result
     c.bridge.request=request
@@ -60,8 +60,9 @@ async def exercise():
     assert b"/do/not/export" not in raw and not report["execution"] and not report["runtime_approved"]
     assert report["stages"]["environment"]["data"]["lab_version"]=="0.4.55"
     assert all(report["summary"][k]=="passed" for k in ("environment","hardware","fsr"))
-    g=report["stages"]["gameplay"];d=g["data"];a=d["input_acceptance"]
-    print("LIVE_REPORT "+json.dumps({"summary":report["summary"],"input_acceptance":a,"identity":d.get("runtime_identity"),"direct_status":d.get("direct_input_status"),"observation_status":d.get("observation_status")}),flush=True)
+    g=report["stages"]["gameplay"];d=g.get("data") or {};a=d.get("input_acceptance")
+    print("LIVE_REPORT "+json.dumps({"summary":report["summary"],"reason":g.get("reason"),"input_acceptance":a,"identity":d.get("runtime_identity"),"direct_status":d.get("direct_input_status"),"observation_status":d.get("observation_status"),"ops":ops}),flush=True)
+    assert a is not None,"LAB did not produce input acceptance"
     assert d["direct_input_status"]=="reported" and d["live_readback_status"]=="reported",d
     assert a["complete"] and g["status"]=="passed",(a,g["reason"])
     identity=d["runtime_identity"]
@@ -140,6 +141,16 @@ class Concurrent(FixedBridgeTests):
             assert proxy.is_symlink() and hashlib.sha256(proxy.read_bytes()).hexdigest()==DLL_SHA256
             log=self.target/"DeckBildFSRObservation.log"
             assert not log.exists()
+            # Inspect the effective installed config, not the source template.
+            effective=configparser.RawConfigParser(interpolation=None);effective.optionxform=str
+            effective.read_string((self.target/"OptiScaler.ini").read_text(encoding="utf-8-sig"))
+            keys={"Inputs":("EnableFfxInputs","UseFfxInputs","EnableHotSwapping"),
+                  "FrameGen":("Enabled",),"Hotfix":("CheckForUpdate",),
+                  "Log":("LogToFile","LogLevel","SingleFile","LogFileName")}
+            print("EFFECTIVE_CONFIG",json.dumps({sec:{k:effective.get(sec,k,fallback=None) for k in ks} for sec,ks in keys.items()}),flush=True)
+            support_ok={p.name:(self.target/p.name).is_file() and hashlib.sha256((self.target/p.name).read_bytes()).digest()==hashlib.sha256(p.read_bytes()).digest() for p in support.iterdir() if p.is_file()}
+            print("SUPPORT_FILE_MATCHES",json.dumps(support_ok),flush=True)
+            assert all(support_ok.values()),"managed profile changed fixture support files"
             def ticks(path):return int((path/"stat").read_text().rsplit(")",1)[1].split()[19])
             def matches(path,app):
                 try:return b"SteamAppId="+app.encode() in (path/"environ").read_bytes().split(b"\0")
@@ -156,27 +167,35 @@ class Concurrent(FixedBridgeTests):
                 return out
             self.bridge.runtime=SimpleNamespace(processes=lambda app:list(samples()),snapshot=lambda *a:samples(),
                 owned_proxy=main.runtime.owned_proxy,start_ticks=ticks,matches_app=matches,mapped_pids=main.runtime.mapped_pids)
-            invoke=self.bridge.invoke;native=None;reader=None;ready=False;seen_rounds=0
+            invoke=self.bridge.invoke;native=None;reader=None;ready=False;ready_at=None;seen_rounds=0
+            from collections import deque
+            native_tail=deque(maxlen=32);probe_count=0
             async def monitor():
-                nonlocal ready,seen_rounds
+                nonlocal ready,ready_at,seen_rounds
                 while True:
                     line=await native.stdout.readline()
                     if not line:break
                     line=line.rstrip(b"\r\n")
+                    native_tail.append(line[:512].decode("utf-8","replace"))
                     if line.startswith(b"PRODUCTION_"):
                         print(line.decode("ascii","replace"),flush=True)
                     if line.startswith(b"PRODUCTION_DISPATCH_COMPLETE "):seen_rounds+=1
-                    if line==b"PRODUCTION_READY_FOR_IDENTITY":ready=True
+                    if line==b"PRODUCTION_READY_FOR_IDENTITY":ready=True;ready_at=time.monotonic()
             def wrapped(req):
-                nonlocal native,reader
+                nonlocal native,reader,probe_count
                 op=req["op"]
                 result=invoke(req)
-                if op=="probe" and ready and seen_rounds==4:
-                    # Only allow the controller to finish once the real
-                    # throttled checkpoint includes the current identity.
+                if op=="probe":
+                    probe_count+=1
                     state=self.bridge.state()
-                    identity=state.get("runtime_identity_receipt",{})
-                    if identity.get("corroborated") is True and len(state.get("live_readback_receipt",{}).get("rows",[]))==3:
+                    identity=state.get("runtime_identity_receipt") or {}
+                    live=state.get("live_readback_receipt") or {}
+                    if probe_count%5==1 or ready:
+                        print("HOST_PROBE",json.dumps({"number":probe_count,"running":result.get("running"),"seen_running":result.get("seen_running"),"checkpoint":result.get("observation_checkpoint_status"),"readbacks":len(live.get("rows",[])),"identity":identity.get("corroborated")}),flush=True)
+                    # Finish independently of measured values. Allow a full
+                    # 15-second checkpoint interval after actual native completion.
+                    # Acceptance is tested only on the resulting report.
+                    if ready and ready_at is not None and time.monotonic()-ready_at>=16:
                         (self.home/"native-ready").write_text("ready")
                 return result
             # Actual arm/lease and probe run through unchanged production RPC.
@@ -204,6 +223,9 @@ class Concurrent(FixedBridgeTests):
                     native.stdin.write(b"quit\n");await native.stdin.drain()
                     assert await asyncio.wait_for(native.wait(),30)==0
                 await reader
+                if native.returncode!=0 or not ready or seen_rounds!=4:
+                    print("NATIVE_FAILURE",json.dumps({"exit":native.returncode,"ready":ready,"rounds":seen_rounds,"tail":list(native_tail)}),flush=True)
+                    (self.home/"native-failed").write_text("failed")
                 (self.home/"native-exited").write_text("exited")
             self.bridge.invoke=wrapped
             await self.bridge.start()
@@ -216,6 +238,11 @@ class Concurrent(FixedBridgeTests):
                 finally:
                     if proc.returncode is None:proc.kill();await proc.wait()
                 print(out.decode()[-15000:],flush=True)
+                if proc.returncode!=0:
+                    print("NATIVE_TAIL",json.dumps(list(native_tail)),flush=True)
+                    if log.exists():
+                        raw=log.read_bytes()[:16*1024*1024]
+                        print("NATIVE_DIAGNOSTICS",json.dumps({"readbacks":reduce_live(raw,RUN),"identity":assess(raw,RUN,BUILD_REVISION),"provider_lines":[x[:512].decode("utf-8","replace") for x in raw.splitlines() if b"DeckBild Realism native provider version:" in x][:8]}),flush=True)
                 self.assertEqual(proc.returncode,0,err.decode()[-10000:])
                 await asyncio.wait_for(launch,40)
                 self.assertEqual(seen_rounds,4)
