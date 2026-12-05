@@ -214,7 +214,7 @@ class SessionBridge:
         from live_readback_schema import canonical
         canonical(live,current["run"])
         old=current.get("live_readback_receipt")
-        if old is None or (len(live["rows"])>=len(old["rows"]) and live["rows"][:len(old["rows"])]==old["rows"]):
+        if old is None or (len(live["rows"])>=len(old["rows"]) and live["rows"][:len(old["rows"])]==old["rows"] and live.get("admission",[])[:len(old.get("admission",[]))]==old.get("admission",[])):
             current["live_readback_receipt"]=live
     def refresh_live_lease(self,current):
         # Only the existing same-UID active Lab controller can renew. A crash
