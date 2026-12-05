@@ -110,8 +110,9 @@ template<unsigned Limit> int run(int argc,char** argv){try{
       {t.heap.Get(),t.gpu(19).ptr,1,true,{output}},
       {t.heap.Get(),t.gpu(20).ptr,1,true,{dst}}
    };
-   req(restored.VerifyAlphaLifetime(t.l.Get(),gen,tables,deps),"exact owner table/resource lifetime");
-   AlphaFrame permit{};permit.restore=&restored;permit.dependencies=&deps;permit.tableLifetimes=&tables;
+   const std::vector<HostRestore::BufferLifetime> buffers;
+   req(restored.VerifyAlphaLifetime(t.l.Get(),gen,tables,buffers,deps),"exact owner table/resource lifetime");
+   AlphaFrame permit{};permit.restore=&restored;permit.dependencies=&deps;permit.tableLifetimes=&tables;permit.bufferLifetimes=&buffers;
    permit.evidence={true,true,true,true,true,true,true,true,false,true};
    permit.generation=gen;permit.frame=frame;permit.flags=flags;
    permit.scaleX=float(W);permit.scaleY=float(H);
@@ -135,6 +136,9 @@ template<unsigned Limit> int run(int argc,char** argv){try{
       auto missing=permit;missing.evidence.states=false;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.restore=&unsealed;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.tableLifetimes=nullptr;reject(current,missing,AlphaRoute::BypassUnproven);
+      missing=permit;missing.bufferLifetimes=nullptr;reject(current,missing,AlphaRoute::BypassUnproven);
+      std::vector<HostRestore::BufferLifetime> badBuffers{{dst,dst->GetGPUVirtualAddress(),bytes+1,true}};
+      missing=permit;missing.bufferLifetimes=&badBuffers;reject(current,missing,AlphaRoute::BypassUnproven);
       auto incomplete=tables;incomplete.pop_back();missing=permit;missing.tableLifetimes=&incomplete;
       reject(current,missing,AlphaRoute::BypassUnproven);
       incomplete=tables;incomplete[0].immutableUntilRetire=false;reject(current,missing,AlphaRoute::BypassUnproven);
