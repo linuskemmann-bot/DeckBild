@@ -27,32 +27,43 @@ u=replace(u,'    RealismListLifecycle::Close(commandList, result);','    Realism
 t=replace(t,'    RealismListLifecycle::Close(This, result);','    RealismListLifecycle::Close(This, result);\n    RealismBindingObserve::Observe([&](auto& j){j.Close(This);});')
 t=replace(t,'    RealismListLifecycle::Invalidate();','    RealismListLifecycle::Invalidate();\n    RealismBindingObserve::Observe([](auto& j){j.Clear();});')
 u=replace(u,'    RealismListLifecycle::Invalidate();','    RealismListLifecycle::Invalidate();\n    RealismBindingObserve::Observe([](auto& j){j.Clear();});')
-# The original hook may substitute the serialized root blob for sampler overrides.
-# Only register unchanged-layout calls. Deserialize the actual caller blob after
-# successful creation, via upstream's existing D3D12 proxy.
+# Observe the actual serialized blob sent to the device (including sampler
+# overrides), not the original request or a guessed root layout.
 start='VALIDATE_HOOK(hkCreateRootSignature, PFN_CreateRootSignature)\nstatic HRESULT hkCreateRootSignature('
-u=replace(u,start,'static HRESULT RealismOriginalCreateRootSignature(')
-anchor='// Swapchain buffers get the HDR format on resize, their views must match it'
-u=replace(u,anchor,'''VALIDATE_HOOK(hkCreateRootSignature, PFN_CreateRootSignature)
-static HRESULT hkCreateRootSignature(ID3D12Device* device, UINT nodeMask, const void* pBlobWithRootSignature,
-                                     SIZE_T blobLengthInBytes, REFIID riid, void** ppvRootSignature)
+a=u.index(start)
+b=u.index('// Swapchain buffers get the HDR format on resize, their views must match it',a)
+original=u[a:b]
+assert original.count('o_CreateRootSignature(')==5
+original=original.replace('o_CreateRootSignature(','RealismCreateObservedRootSignature(')
+helper='''static HRESULT RealismCreateObservedRootSignature(ID3D12Device* device, UINT nodeMask, const void* blob,
+                                                    SIZE_T length, REFIID riid, void** output)
 {
-    auto hr=RealismOriginalCreateRootSignature(device,nodeMask,pBlobWithRootSignature,blobLengthInBytes,riid,ppvRootSignature);
-    if (SUCCEEDED(hr) && ppvRootSignature && *ppvRootSignature &&
-        riid == __uuidof(ID3D12RootSignature) && !Config::Instance()->MipmapBiasOverride.has_value() &&
-        !Config::Instance()->AnisotropyOverride.has_value())
+    auto hr=o_CreateRootSignature(device,nodeMask,blob,length,riid,output);
+    if(SUCCEEDED(hr)&&output&&*output&&blob&&length&&riid==__uuidof(ID3D12RootSignature))
         RealismBindingObserve::Observe([&](auto& j){
-            Microsoft::WRL::ComPtr<ID3D12VersionedRootSignatureDeserializer> deserializer;
+            Microsoft::WRL::ComPtr<ID3D12VersionedRootSignatureDeserializer> parser;
             auto fn=D3d12Proxy::D3D12CreateVersionedRootSignatureDeserializer_();
-            if(fn && SUCCEEDED(fn(pBlobWithRootSignature,blobLengthInBytes,IID_PPV_ARGS(&deserializer))) && deserializer){
-                const auto* desc=deserializer->GetUnconvertedRootSignatureDesc();
-                if(desc)j.Created(static_cast<ID3D12RootSignature*>(*ppvRootSignature),RealismBindingObserve::Parse(*desc));
+            if(fn&&SUCCEEDED(fn(blob,length,IID_PPV_ARGS(&parser)))&&parser){
+                auto* desc=parser->GetUnconvertedRootSignatureDesc();
+                if(desc)j.Created(static_cast<ID3D12RootSignature*>(*output),RealismBindingObserve::Parse(*desc));
             }
         });
     return hr;
 }
 
-'''+anchor)
+'''
+u=u[:a]+helper+original+u[b:]
+# Existing detours were gated by unrelated OptiScaler Restore settings.
+# Enable installation for the existing opt-in passive observer without
+# changing the actual upstream RestoreRoot configuration or any GPU calls.
+a=u.index('void D3D12Hooks::HookToCommandListLate(')
+b=u.index('static void UnhookAll()',a)
+install=u[a:b]
+for setting in ('RestoreComputeSignature','RestoreGraphicSignature','ExtendedStateRestore'):
+    old='Config::Instance()->'+setting+'.value_or_default();'
+    assert install.count(old)==(1 if setting=='RestoreComputeSignature' else 2),setting
+    install=install.replace(old,'(Config::Instance()->'+setting+'.value_or_default() || RealismBindingObserve::Enabled());')
+u=u[:a]+install+u[b:]
 # Both early and late paths are observed, but not twice when the existing
 # late detour calls the early one. Internal upscaler writes are not host state.
 calls={"SetPipelineState":"j.Pipeline(commandList,pPipelineState,GetTickCount64())",
