@@ -55,7 +55,30 @@ try:
     renew(target,RUN);probe(RUN)
     module=backing_file(rt,"292030",{},target,sha)
     print("WINE_MAPPING",module,flush=True)
-    assert combine(assess(log,RUN,BUILD),module)["corroborated"],(module,assess(log,RUN,BUILD))
+    # Diagnose real Wine mappings without exposing paths, PIDs or environment.
+    # Retain exact executable-inode gate; non-executable mappings are diagnostic only.
+    st=proxy.stat();counts={"matching_app":0,"selected_processes":0,"any_backing_mapping":0,
+        "executable_backing_mapping":0,"selected_backing_mapping":0,"selected_executable_mapping":0}
+    selected=samples();counts["selected_processes"]=len(selected)
+    for path in Path("/proc").iterdir():
+        if not path.name.isdecimal():continue
+        try:
+            if not matching(path,"292030"):continue
+            counts["matching_app"]+=1
+            for line in (path/"maps").read_bytes().splitlines():
+                parts=line.split(None,5)
+                if len(parts)<5:continue
+                major,minor=(int(v,16) for v in parts[3].split(b":"))
+                if (major,minor,int(parts[4]))!=(os.major(st.st_dev),os.minor(st.st_dev),st.st_ino):continue
+                counts["any_backing_mapping"]+=1
+                chosen=int(path.name) in selected
+                if chosen:counts["selected_backing_mapping"]+=1
+                if parts[1][2:3]==b"x":
+                    counts["executable_backing_mapping"]+=1
+                    if chosen:counts["selected_executable_mapping"]+=1
+        except (OSError,ValueError,TypeError):continue
+    print("WINE_MAP_CENSUS",counts,flush=True)
+    identity_ok=combine(assess(log,RUN,BUILD),module)["corroborated"]
     probe(RUN);assert assess(log,RUN,BUILD)["witnesses"]==1
     revoke(target,RUN);probe("none")
     renew(target,RUN,now=int(time.time())-30);probe("none")
@@ -66,7 +89,9 @@ try:
     assert assess(log,NEXT,BUILD)["stale"]==1
     revoke(target,NEXT);probe("none")
     p.stdin.write(b"quit\n");p.stdin.flush();assert p.wait(timeout=20)==0
-    print("PASS actual Wine PE load, executable inode mapping, host lease, expiry, revocation and native revision witness")
+    print("PASS actual Wine PE load, host lease, expiry, revocation and native revision witness",flush=True)
+    assert identity_ok,"executable inode mapping remains unconfirmed"
+    print("PASS executable inode mapping")
 finally:
     sel.close()
     if p.poll() is None:p.kill();p.wait()
