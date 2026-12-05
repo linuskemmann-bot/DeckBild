@@ -39,7 +39,7 @@ with zipfile.ZipFile(root/"DeckBild-0.3.93.zip") as z:
     assert digest(support)==support_sha
     print("VERIFIED_SUPPORT_MANIFEST",json.dumps(json.loads(support)),flush=True)
     print("RUNTIME_MODULE_LOCATORS",json.dumps([n for n in files if "runtime" in n.lower() and n.endswith(".py") and "/tests/" not in n]),flush=True)
-    for name_key in ("py_modules/realism_install.py","py_modules/realism_install_component.py","deckyscaler/application/library.py","deckyscaler/domain/library.py","deckyscaler/application/patcher.py","runtime.py"):
+    for name_key in ("py_modules/realism_install.py","py_modules/realism_install_component.py","deckyscaler/application/library.py","deckyscaler/domain/library.py","deckyscaler/application/patcher.py","py_modules/deckbild_runtime.py"):
         basename=name_key.rsplit("/",1)[-1]
         try:name,s=one(z,name_key)
         except AssertionError as e:
@@ -52,7 +52,7 @@ with zipfile.ZipFile(root/"DeckBild-0.3.93.zip") as z:
             if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and (
                 (basename=="realism_install.py" and re.search(r"ensure|install|source|download|verif|extract|asset",node.name,re.I)) or
                 (basename=="library.py" and re.search(r"install|download|fetch|asset|file|release",node.name,re.I)) or
-                (basename=="runtime.py" and node.name in ("processes","snapshot","matches_app","owned_proxy","start_ticks","mapped_pids"))):
+                (basename=="deckbild_runtime.py" and node.name in ("processes","snapshot","matches_app","owned_proxy","start_ticks","mapped_pids"))):
                 print("FUNCTION",node.name,"lines",node.lineno,node.end_lineno,flush=True)
                 src=block(s,node)
                 if src and len(src)<=6500:print(src,flush=True)
