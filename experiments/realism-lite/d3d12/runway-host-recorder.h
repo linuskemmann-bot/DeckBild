@@ -227,6 +227,11 @@ private:
        // because its plane lifetime and copy provenance are not owned here.
        if(planarDepth){
           if(!ownedHistory||!exactComputeRead||!typedHalfMotion||!typedHalf)return false;
+          D3D12_FEATURE_DATA_FORMAT_SUPPORT halfOutput{DXGI_FORMAT_R16G16B16A16_FLOAT};
+          if(FAILED(d_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&halfOutput,sizeof(halfOutput)))||
+             !(halfOutput.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)||
+             !(halfOutput.Support1&D3D12_FORMAT_SUPPORT1_SHADER_LOAD)||
+             !(halfOutput.Support2&D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE))return false;
           D3D12_FEATURE_DATA_FORMAT_SUPPORT depthView{DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS};
           if(FAILED(d_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT,&depthView,sizeof(depthView)))||
              !(depthView.Support1&D3D12_FORMAT_SUPPORT1_TEXTURE2D)||
@@ -291,14 +296,14 @@ private:
           Check(d_->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&s.heap)));s.stride=d_->GetDescriptorHandleIncrementSize(hd.Type);
        }
        D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=W;desc.Height=H;desc.DepthOrArraySize=1;desc.MipLevels=1;
-       desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;desc.SampleDesc.Count=1;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+       desc.Format=planarDepth?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R32G32B32A32_FLOAT;desc.SampleDesc.Count=1;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
        s.color=resource(desc,D3D12_HEAP_TYPE_DEFAULT,poolPrivate?D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE:D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
        srvTex(s,color,0);srvTex(s,depth,1);srvTex(s,motion,2);srvTex(s,oldColor,3);srvTex(s,oldDepth,4);uav(s,s.packed.Get(),5);
        srvBuf(s,s.packed.Get(),6);srvBuf(s,weights_.Get(),7);uav(s,s.work.Get(),8);uav(s,s.result.Get(),9);
        srvTex(s,color,10);srvBuf(s,s.packed.Get(),11);srvBuf(s,s.result.Get(),12);
        D3D12_UNORDERED_ACCESS_VIEW_DESC u{};u.Format=desc.Format;u.ViewDimension=D3D12_UAV_DIMENSION_TEXTURE2D;d_->CreateUnorderedAccessView(s.color.Get(),nullptr,&u,s.cpu(13));
        auto next=current;next.color=ffxApiGetResourceDX12(s.color.Get(),FFX_API_RESOURCE_STATE_COMPUTE_READ);
-       if(next.color.resource!=s.color.Get()||next.color.description.width!=W||next.color.description.height!=H||next.color.description.format!=FFX_API_SURFACE_FORMAT_R32G32B32A32_FLOAT)return false;
+       if(next.color.resource!=s.color.Get()||next.color.description.width!=W||next.color.description.height!=H||next.color.description.format!=(planarDepth?FFX_API_SURFACE_FORMAT_R16G16B16A16_FLOAT:FFX_API_SURFACE_FORMAT_R32G32B32A32_FLOAT))return false;
        std::vector<ComPtr<IUnknown>> deps;
        auto retain=[&](IUnknown* p){if(!p)throw std::runtime_error("missing dependency");ComPtr<IUnknown> ref=p;deps.push_back(ref);};
        for(auto* r:{color,depth,motion,oldColor,oldDepth,output,s.packed.Get(),s.work.Get(),s.result.Get(),s.color.Get(),weights_.Get()})retain(r);
