@@ -38,8 +38,27 @@ class ModuleIdentity(unittest.TestCase):
         with self.mapped(self.proxy):
             self.proxy.unlink();self.proxy.write_bytes(self.data)
             self.assertEqual(self.audit()["status"],"mapping_unconfirmed")
-    def test_symlink(self):
+    def test_unowned_symlink(self):
         other=self.root/"other.dll";self.proxy.rename(other);self.proxy.symlink_to(other)
+        self.rt.owned_proxy=lambda *a:None
+        with self.mapped(other):self.assertEqual(self.audit()["status"],"unavailable")
+    def test_owned_symlink(self):
+        other=self.root/"other.dll";self.proxy.rename(other);self.proxy.symlink_to(other)
+        with self.mapped(other):self.assertEqual(self.audit()["status"],"matched_backing_file")
+    def test_owned_symlink_changed(self):
+        other=self.root/"other.dll";self.proxy.rename(other);self.proxy.symlink_to(other)
+        replacement=self.root/"replacement.dll";replacement.write_bytes(self.data)
+        calls=0
+        def owned(*args):
+            nonlocal calls
+            calls+=1
+            if calls==2:self.proxy.unlink();self.proxy.symlink_to(replacement)
+            return self.proxy
+        self.rt.owned_proxy=owned
+        with self.mapped(other):self.assertEqual(self.audit()["status"],"unavailable")
+    def test_owned_foreign_path(self):
+        other=self.root/"other.dll";other.write_bytes(self.data)
+        self.rt.owned_proxy=lambda *a:other
         with self.mapped(other):self.assertEqual(self.audit()["status"],"unavailable")
     def test_changed_process(self):
         with self.mapped(self.proxy):
