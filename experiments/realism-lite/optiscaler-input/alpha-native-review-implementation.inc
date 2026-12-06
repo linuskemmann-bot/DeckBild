@@ -22,9 +22,7 @@ extern "C" __declspec(dllexport) UINT WINAPI DeckBildAlphaReviewV1(alpha_review:
  try{
     if(p->op==Open){
        if(reviewSession||p->session||!p->device||!p->context||!*p->context)return 0;
-       ffxQueryGetProviderVersion q{};q.header.type=FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
-       if(FfxApiProxy::D3D12_Query(p->context,&q.header)!=FFX_API_RETURN_OK||!q.versionId||
-          !q.versionName||std::strcmp(q.versionName,"3.1.6")!=0)return 0;
+       if(!FfxApiProxy::AlphaReviewProviderVerified(p->context))return 0;
        reviewSession=new ReviewSession(p->device,*p->context);
        reviewSession->alpha.Enable(p->enable==1);p->session=reviewSession;return 1;
     }
