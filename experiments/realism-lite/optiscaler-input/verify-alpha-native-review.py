@@ -1,6 +1,6 @@
 """Verify isolated native DLL model execution, GPU retirement and fallback."""
 from pathlib import Path
-import hashlib,json,re,sys
+import hashlib,json,math,re,sys
 import numpy as np
 root=Path(sys.argv[1])
 report={"schema":"native-alpha-review-v1","fixture_only":True,"runtime_approved":False,"physical_game_approved":False,"modes":{},"status":"pending"}
@@ -8,13 +8,23 @@ try:
     for mode in ("bypass","limit"):
         p=root/mode
         text=(p/"stdout.log").read_text(errors="replace")
-        rows=[dict(x.split("=",1) for x in line.split()) for line in re.findall(r"^NATIVE_ALPHA_FRAME (.*)$",text,re.M)]
+        rows=[]
+        for line in re.findall(r"^NATIVE_ALPHA_FRAME (.*)$",text,re.M):
+            pairs=[x.split("=",1) for x in line.split()]
+            row=dict(pairs)
+            assert len(row)==len(pairs),"duplicate receipt keys"
+            rows.append(row)
         assert len(rows)==3 and [int(r["frame"]) for r in rows]==[0,1,2],(mode,rows)
         expect=["1","0","0"] if mode=="limit" else ["0","0","0"]
         assert [r["recorded"] for r in rows]==expect and [r["restored"] for r in rows]==expect
         assert all(r["fixture_only"]=="1" and r["runtime_approved"]=="0" and r["retired"]=="1" for r in rows)
         assert [r["cost_valid"] for r in rows]==expect
-        if mode=="limit":assert float(rows[0]["cost_ms"])>2
+        assert all(r["mode"]==mode for r in rows)
+        assert [r["route"] for r in rows]==(["3","2","2"] if mode=="limit" else ["1","1","1"]),"unexpected bypass cause"
+        assert all(math.isfinite(float(r["cost_ms"])) for r in rows)
+        if mode=="limit":
+            assert int(rows[0]["cost_frame"])==0 and float(rows[0]["cost_ms"])>2
+        assert all(float(r["cost_ms"])==0 for r in rows if r["cost_valid"]=="0")
         report["modes"][mode]=rows
         assert "ALPHA_SEQUENCE_PASS" in text
     frames={}
