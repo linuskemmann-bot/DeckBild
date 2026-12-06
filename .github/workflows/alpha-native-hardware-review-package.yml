@@ -1,0 +1,86 @@
+name: REVIEW ONLY package controlled AMD hardware probe
+on:
+  push:
+    branches: [experimental/native-review-route-evidence-2026-12-06]
+    paths: ['.github/workflows/alpha-native-hardware-review-package.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-hardware-review-package
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - name: Offline verifier tests and launcher syntax
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/optiscaler-input/test-alpha-native-hardware-probe.py
+          python3 -m py_compile experiments/realism-lite/optiscaler-input/run-alpha-native-hardware-probe.py
+      - name: Reuse the exact successfully qualified three-mode caller and DLL
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47628252350 | jq -e '.head_sha=="45e74daae5b7a180d4e37f103e6a0e511e7b2c24" and .conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/jobs/146014804557 | jq -e '.run_id==47628252350 and .name=="wine" and .conclusion=="success"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15978128370 | jq -e '.expired==false and .digest=="sha256:e2a97f3f382048f7db4e09697fd35812f5f817cc72a93dafdb99ca1aa587cf83" and .workflow_run.id==47628252350'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15978128370/zip > review.zip
+          echo 'e2a97f3f382048f7db4e09697fd35812f5f817cc72a93dafdb99ca1aa587cf83  review.zip' | sha256sum -c
+          unzip -q review.zip -d review
+          (cd review; echo "$(tr -d '\r\n' < OptiScaler.sha256)  OptiScaler.dll" | sha256sum -c; echo "$(tr -d '\r\n' < Caller.sha256)  alpha-native-owner.exe" | sha256sum -c)
+          test "$(tr -d '\r\n' < review/Caller.revision)" = 45e74daae5b7a180d4e37f103e6a0e511e7b2c24
+          jq -e '.host_commit=="85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743" and .runtime_approved==false and .actual_game_route==false' < <(sed '1s/^\xef\xbb\xbf//' review/evidence.json)
+          python3 experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+      - name: Assemble isolated fixture (not a plugin or game install)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 -o vkd3d.tar.zst https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.0.1/vkd3d-proton-3.0.1.tar.zst
+          echo '3cf2315522af5e43605ef6d3c41dad91387040bf97199934f3f7ab76caaa2f0c  vkd3d.tar.zst' | sha256sum -c
+          tar --zstd -xf vkd3d.tar.zst
+          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
+          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87  dxvk.tar.gz' | sha256sum -c
+          tar -xf dxvk.tar.gz
+          mkdir -p package/fixture
+          cp review/OptiScaler.dll package/fixture/dxgi.dll
+          cp review/alpha-native-owner.exe package/fixture/
+          cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" package/fixture/dxgi-original.dll
+          cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12.dll' -print -quit)" package/fixture/
+          cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12core.dll' -print -quit)" package/fixture/
+          find ffx-sdk/Kits/FidelityFX/signedbin -maxdepth 1 -name '*.dll' -exec cp '{}' package/fixture/ \;
+          test -f package/fixture/amd_fidelityfx_loader_dx12.dll
+          objdump -p package/fixture/amd_fidelityfx_loader_dx12.dll > loader-exports.txt
+          for name in ffxCreateContext ffxDestroyContext ffxQuery ffxDispatch; do
+            grep -Eq "[[:space:]]$name$" loader-exports.txt
+          done
+          printf '[Inputs]\nEnableFfxInputs=true\nUseFfxInputs=false\nEnableHotSwapping=true\n[FrameGen]\nEnabled=false\n[Hotfix]\nCheckForUpdate=false\n[Log]\nLogToFile=true\nLogLevel=2\nSingleFile=true\nLogFileName=DeckBildFSRObservation.log\n' > package/fixture/OptiScaler.ini
+          cp experiments/realism-lite/optiscaler-input/{run,verify}-alpha-native-hardware-probe.py package/
+          printf '%s\n' 'REVIEW ONLY - DO NOT INSTALL INTO A GAME OR DECKY.' 'Requires a separately selected installed Proton and local vulkaninfo; not yet tested on Steam Deck.' 'No runtime approval; no raw frame upload. Use a new directory outside Steam game/prefix folders.' 'Run script with --help for explicit arguments. Do not execute until review instructions are issued.' > package/README.txt
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          p=pathlib.Path("package")
+          files={str(f.relative_to(p)):hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(p.rglob("*")) if f.is_file()}
+          m={"schema":"native-alpha-hardware-review-package-v1","runtime_approved":False,"physical_game_approved":False,
+             "qualified_software_run":47628252350,"source_artifact":15978128370,
+             "caller_revision":"45e74daae5b7a180d4e37f103e6a0e511e7b2c24","dll_revision":"85a1c4caccbbbcdba2f6d7ab346f24ffbdeaa743","files":files}
+          (p/"package-manifest.json").write_text(json.dumps(m,indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alpha-native-HARDWARE-REVIEW-ONLY-NOT-A-PLUGIN
+          path: package/
+          if-no-files-found: error
+          retention-days: 30
