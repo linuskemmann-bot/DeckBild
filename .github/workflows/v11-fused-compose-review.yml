@@ -1,0 +1,145 @@
+name: REVIEW ONLY V11 fused reconstruction and scene composition parity
+on:
+  push:
+    branches: [experimental/v11-fused-compose-review-2026-12-06]
+    paths: ['.github/workflows/v11-fused-compose-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: v11-fused-compose-review
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: e747601ccb412636145d52094c07d41384dd84c8
+          path: lab-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - name: Fetch exact qualified V11 weights
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47446979368 | jq -e '.conclusion=="success" and .head_sha=="7d0103e8d1610cd632743c4f9e127dd149f9403b"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15901545881 | jq -e '.expired==false and .digest=="sha256:29fe78a709c20e68ca16eb7ab0ecabb1801062a903f90c9056743e1fe3050309" and .workflow_run.id==47446979368'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15901545881/zip > v11.zip
+          echo '29fe78a709c20e68ca16eb7ab0ecabb1801062a903f90c9056743e1fe3050309  v11.zip' | sha256sum -c
+          mkdir build
+          python experiments/realism-lite/d3d12/prepare-alpha-v11.py v11.zip experiments/realism-lite/d3d12/deckbild-qualified-weights.h build/model.json
+      - name: Compile real recorder and shader bytecode
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT lab-source\fsr_compile_shaders.cpp /Fe:build\compile-shaders.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd experiments\realism-lite\d3d12
+          "%GITHUB_WORKSPACE%\build\compile-shaders.exe"
+          if errorlevel 1 exit /b 1
+          popd
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include experiments\realism-lite\d3d12\alpha-device-format-fixture.cpp /Fe:build\alpha-baseline.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Compile isolated fused variant; never change baseline
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          copy /Y lab-source\fsr_compile_shaders.cpp build\fused-compile.cpp
+          python experiments\realism-lite\d3d12\prepare-fused-compose-review.py experiments\realism-lite\d3d12 build\fused-compile.cpp
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT build\fused-compile.cpp /Fe:build\compile-fused.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd experiments\realism-lite\d3d12
+          "%GITHUB_WORKSPACE%\build\compile-fused.exe"
+          if errorlevel 1 exit /b 1
+          popd
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include experiments\realism-lite\d3d12\alpha-device-format-fixture.cpp /Fe:build\alpha-fused.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v11-fused-compose-fixtures
+          path: |
+            build/alpha-baseline.exe
+            build/alpha-fused.exe
+            build/model.json
+          if-no-files-found: error
+          retention-days: 30
+  qualify:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: 800p
+            size: '853 533 1280 800'
+          - id: glasses
+            size: '747 720 1120 1080'
+          - id: 900p
+            size: '1067 600 1600 900'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - uses: actions/download-artifact@v4
+        with:
+          name: v11-fused-compose-fixtures
+          path: build
+      - name: Verify pinned model and official SDK
+        shell: pwsh
+        run: |
+          $m=Get-Content build/model.json -Raw | ConvertFrom-Json
+          if ($m.model_sha256 -ne '7a85d6e10f7d209423493a2b4bd6cf7f44882e5cc6656c10023bf84a2e43c671' -or $m.weights_sha256 -ne '28ca2be7a32c93504a2dc5fa7ca2e254e7465be1132138894a8e711acc78bb91' -or $m.runtime_approved) { throw 'model pin mismatch' }
+          $dir='ffx-sdk/Kits/FidelityFX/signedbin'
+          foreach ($n in @('amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll')) {
+            if ((Get-AuthenticodeSignature "$dir/$n").Status -ne 'Valid') { throw 'SDK signature' }
+          }
+          if ((Get-FileHash "$dir/amd_fidelityfx_loader_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb') { throw 'backend pin' }
+          if ((Get-FileHash "$dir/amd_fidelityfx_upscaler_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace') { throw 'upscaler pin' }
+      - name: Compare actual baseline and fused V11 FSR output
+        working-directory: experiments/realism-lite/d3d12
+        shell: pwsh
+        run: |
+          python verify-fused-compose-review.py "../../../build/alpha-baseline.exe" "../../../build/alpha-fused.exe" "../../../ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll" "../../../evidence" ${{ matrix.size }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v11-fused-${{ matrix.id }}-evidence
+          path: evidence/report.json
+          if-no-files-found: warn
