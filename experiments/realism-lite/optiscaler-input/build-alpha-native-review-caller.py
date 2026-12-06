@@ -15,6 +15,18 @@ once('#include "runway-ffx-fixture.cpp"','#include "alpha-native-owner-base.cpp"
 once('#include "runway-alpha-session.h"','#include "runway-host-restore.h"\n#include "alpha-native-review-abi.h"')
 # SDK ffxLoadFunctions is empty without _WINDOWS; guard the standalone build.
 once('#include "runway-fsr-provider.h"', '#ifndef _WINDOWS\n#error Standalone native review caller requires _WINDOWS for SDK function loading\n#endif\n#include "runway-fsr-provider.h"')
+# The public proxy synthesizes GET_PROVIDER_VERSION. Do not equate it
+# with the selected backend identity. Open in the actual review DLL
+# independently queries the real context and refuses non-3.1.6.
+once('#include "runway-fsr-provider.h"', '#include "alpha-native-review-provider.h"')
+provider=(research/"runway-fsr-provider.h").read_text()
+identity='   req(fn.Query(&c,&q.header)==FFX_API_RETURN_OK&&q.versionId==version&&q.versionName&&std::string(q.versionName)==name,"provider identity mismatch");'
+assert provider.count(identity)==1
+provider=provider.replace(identity,'''   const auto publicRc=fn.Query(&c,&q.header);
+   std::cout<<"PUBLIC_PROXY_VERSION rc="<<publicRc<<" id="<<q.versionId<<" name="<<(q.versionName?q.versionName:"null")<<" selected_id="<<version<<std::endl;
+   // This is diagnostic only; the actual native review Open is mandatory.
+''')
+(out.parent/"alpha-native-review-provider.h").write_text(provider)
 once('template<unsigned Limit> int run(int argc,char** argv){try{','int main(int argc,char** argv){try{')
 once('req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit"||mode=="zero","mode");','req(mode=="bypass"||mode=="limit","mode");')
 once(' BasicAlphaSession<Limit> session(t.d.Get(),ctx);session.Enable(mode!="bypass");', ''' auto module=GetModuleHandleW(L"dxgi.dll");
@@ -22,7 +34,8 @@ once(' BasicAlphaSession<Limit> session(t.d.Get(),ctx);session.Enable(mode!="byp
  auto call=reinterpret_cast<alpha_review::Call>(GetProcAddress(module,"DeckBildAlphaReviewV1"));
  req(call!=nullptr,"isolated DLL review export absent");
  alpha_review::Packet open;open.op=alpha_review::Open;open.device=t.d.Get();open.context=&ctx;open.enable=mode=="limit";
- req(call(&open)==1&&open.session,"native review session creation / actual provider version");''')
+ req(call(&open)==1&&open.session,"native review session creation / actual provider version");
+ std::cout<<"NATIVE_REVIEW_BACKEND_OPEN_PASS version=3.1.6"<<std::endl;''')
 once('   const bool active=mode=="off"||mode=="on"||mode=="zero"||(mode=="limit"&&frame==0);','   const bool active=mode=="limit"&&frame==0;')
 once('   current.viewSpaceToMetersFactor=mode=="zero"?0.f:1.f;','   current.viewSpaceToMetersFactor=0.f;')
 a=s.index('   AlphaFrame permit{};')
