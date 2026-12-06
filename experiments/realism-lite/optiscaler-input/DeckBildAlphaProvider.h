@@ -10,6 +10,7 @@ using realism::runway::AlphaFrame;
 struct OwnerCall final {
  AlphaSession& session;
  const AlphaFrame& frame;
+ realism::runway::AlphaDecision* decision=nullptr;
 };
 template<class Original>
 ffxReturnCode_t Dispatch(ffxContext* context,const ffxDispatchDescHeader* desc,
@@ -17,7 +18,9 @@ ffxReturnCode_t Dispatch(ffxContext* context,const ffxDispatchDescHeader* desc,
  // No owner => no model initialization, no extra GPU commands, no descriptor
  // mutation, no provider retry. Not even a session object is constructed.
  if(!owner)return original(context,desc);
- return owner->session.Dispatch(context,desc,&owner->frame,
-     std::forward<Original>(original),[]() noexcept {},true).result;
+ auto result=owner->session.Dispatch(context,desc,&owner->frame,
+     std::forward<Original>(original),[]() noexcept {},true);
+ if(owner->decision)*owner->decision=result;
+ return result.result;
 }
 }
