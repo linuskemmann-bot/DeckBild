@@ -35,6 +35,8 @@ s=s[:a]+'''   alpha_review::Packet packet;
    req(call(&packet)==1&&packet.result==FFX_API_RETURN_OK&&!packet.fault,"native DLL FFX dispatch");
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
    req(packet.recorded==UINT(active)&&packet.restored==UINT(active)&&packet.busy==UINT(active),"native DLL active/bypass decision");
+   const UINT expectedRoute=mode=="bypass"?alpha_review::RouteDisabled:(active?alpha_review::RouteNeural:alpha_review::RouteBudget);
+   req(packet.route==expectedRoute,"native DLL exact alpha route");
 '''+s[b:]
 once('if(active)req(session.Close(t.l.Get(),hr),"close receipt");','if(active){packet.op=alpha_review::Closed;packet.status=hr;req(call(&packet)==1,"native close");}')
 once('if(active)req(session.AfterExecute(t.q.Get(),1,batch),"actual submit receipt");','if(active){packet.op=alpha_review::Executed;packet.queue=t.q.Get();packet.count=1;packet.batch=batch;req(call(&packet)==1,"native submit");}')
@@ -46,7 +48,7 @@ s=s[:a]+'''   if(active){
       packet.op=alpha_review::Retire;req(call(&packet)==1&&!packet.busy&&packet.costValid&&packet.costFrame==frame&&packet.costMs>2.0,"native retired cost above production threshold");
    }
    std::cout<<"NATIVE_ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" recorded="<<packet.recorded<<" restored="<<packet.restored
-     <<" cost_valid="<<packet.costValid<<" cost_ms="<<packet.costMs<<" retired=1 fixture_only=1 runtime_approved=0\\n";
+     <<" route="<<packet.route<<" cost_valid="<<packet.costValid<<" cost_frame="<<packet.costFrame<<" cost_ms="<<packet.costMs<<" retired=1 fixture_only=1 runtime_approved=0\\n";
 '''+s[b:]
 once(' check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");',' open.op=alpha_review::Dispose;req(call(&open)==1&&!open.session,"native review disposal");\n check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");')
 a=s.index('\nint main(int argc,char** argv){\n // WARP software tests')
