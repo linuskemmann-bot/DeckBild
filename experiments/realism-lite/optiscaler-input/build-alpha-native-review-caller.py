@@ -28,15 +28,15 @@ provider=provider.replace(identity,'''   const auto publicRc=fn.Query(&c,&q.head
 ''')
 (out.parent/"alpha-native-review-provider.h").write_text(provider)
 once('template<unsigned Limit> int run(int argc,char** argv){try{','int main(int argc,char** argv){try{')
-once('req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit"||mode=="zero","mode");','req(mode=="bypass"||mode=="limit","mode");')
+once('req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit"||mode=="zero","mode");','req(mode=="bypass"||mode=="limit"||mode=="probe","mode");')
 once(' BasicAlphaSession<Limit> session(t.d.Get(),ctx);session.Enable(mode!="bypass");', ''' auto module=GetModuleHandleW(L"dxgi.dll");
  req(module!=nullptr,"native proxy not loaded");
  auto call=reinterpret_cast<alpha_review::Call>(GetProcAddress(module,"DeckBildAlphaReviewV1"));
  req(call!=nullptr,"isolated DLL review export absent");
- alpha_review::Packet open;open.op=alpha_review::Open;open.device=t.d.Get();open.context=&ctx;open.enable=mode=="limit";
+ alpha_review::Packet open;open.op=alpha_review::Open;open.device=t.d.Get();open.context=&ctx;open.enable=mode!="bypass";
  req(call(&open)==1&&open.session,"native review session creation / actual provider version");
  std::cout<<"NATIVE_REVIEW_BACKEND_OPEN_PASS version=3.1.6"<<std::endl;''')
-once('   const bool active=mode=="off"||mode=="on"||mode=="zero"||(mode=="limit"&&frame==0);','   const bool active=mode=="limit"&&frame==0;')
+once('   const bool active=mode=="off"||mode=="on"||mode=="zero"||(mode=="limit"&&frame==0);','   const bool active=mode!="bypass"&&frame==0;')
 once('   current.viewSpaceToMetersFactor=mode=="zero"?0.f:1.f;','   current.viewSpaceToMetersFactor=0.f;')
 a=s.index('   AlphaFrame permit{};')
 b=s.index('   t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);',a)
@@ -45,7 +45,7 @@ s=s[:a]+'''   alpha_review::Packet packet;
    packet.list=t.l.Get();packet.pipeline=consumer.ps.Get();packet.compute=consumer.root.Get();packet.graphics=graphics.Get();
    packet.heap=t.heap.Get();packet.srv=output.Get();packet.uav=dst.Get();
    packet.srvHandle=t.gpu(19).ptr;packet.uavHandle=t.gpu(20).ptr;packet.generation=gen;packet.nativeFrame=frame;
-   packet.width=OW;packet.height=OH;packet.probe=active;packet.loadKnown=frame>0;packet.gpuPercent=75;packet.loadFrame=0;
+   packet.width=OW;packet.height=OH;packet.probe=active;packet.loadKnown=mode=="limit"&&frame>0;packet.gpuPercent=packet.loadKnown?75:0;packet.loadFrame=0;
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
    req(call(&packet)==1&&packet.result==FFX_API_RETURN_OK&&!packet.fault,"native DLL FFX dispatch");
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);
@@ -60,10 +60,10 @@ a=s.index('   if(active){\n     req(session.Reset')
 b=s.index('   t.keep.clear();',a)
 s=s[:a]+'''   if(active){
       packet.op=alpha_review::Reset;packet.status=hr;req(call(&packet)==1,"native reset");
-      packet.op=alpha_review::Retire;req(call(&packet)==1&&!packet.busy&&packet.costValid&&packet.costFrame==frame&&packet.costMs>2.0,"native retired cost above production threshold");
+      packet.op=alpha_review::Retire;req(call(&packet)==1&&!packet.busy&&packet.costValid&&packet.costFrame==frame&&std::isfinite(packet.costMs)&&packet.costMs>0&&(mode!="limit"||packet.costMs>2.0),"native retired cost receipt");
    }
    std::cout<<"NATIVE_ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" recorded="<<packet.recorded<<" restored="<<packet.restored
-     <<" route="<<packet.route<<" cost_valid="<<packet.costValid<<" cost_frame="<<packet.costFrame<<" cost_ms="<<packet.costMs<<" retired=1 fixture_only=1 runtime_approved=0\\n";
+     <<" route="<<packet.route<<" load_known="<<packet.loadKnown<<" gpu_percent="<<packet.gpuPercent<<" cost_valid="<<packet.costValid<<" cost_frame="<<packet.costFrame<<" cost_ms="<<packet.costMs<<" retired=1 fixture_only=1 runtime_approved=0\\n";
 '''+s[b:]
 once(' check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");',' open.op=alpha_review::Dispose;req(call(&open)==1&&!open.session,"native review disposal");\n check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");')
 a=s.index('\nint main(int argc,char** argv){\n // WARP software tests')
@@ -79,7 +79,12 @@ s=s[:a]+'''  req(GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"wine_get_version
   ComPtr<IDXGIFactory4> f;check(CreateDXGIFactory1(IID_PPV_ARGS(&f)));
   for(UINT i=0;;i++){
     ComPtr<IDXGIAdapter1> next;if(f->EnumAdapters1(i,&next)==DXGI_ERROR_NOT_FOUND)break;
-    if(SUCCEEDED(D3D12CreateDevice(next.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&d))))break;
+    if(SUCCEEDED(D3D12CreateDevice(next.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&d)))) {
+      DXGI_ADAPTER_DESC1 adapter{};check(next->GetDesc1(&adapter));
+      std::cout<<"NATIVE_REVIEW_ADAPTER vendor="<<adapter.VendorId<<" device="<<adapter.DeviceId
+               <<" software_flag="<<UINT((adapter.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)!=0)<<std::endl;
+      break;
+    }
   }
   req(bool(d),"software Vulkan D3D12 device unavailable");
 '''+s[b:]
