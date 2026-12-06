@@ -115,9 +115,9 @@ jobs:
           curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
           echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87  dxvk.tar.gz' | sha256sum -c
           tar -xf dxvk.tar.gz
-          mkdir bypass limit library
+          mkdir bypass limit probe library
           cp review/OptiScaler.dll library/
-          for d in bypass limit; do
+          for d in bypass limit probe; do
             cp review/alpha-native-owner.exe "$d/"
             ln -s "$PWD/library/OptiScaler.dll" "$d/dxgi.dll"
             cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" "$d/dxgi-original.dll"
@@ -139,7 +139,7 @@ jobs:
           export WINEDLLOVERRIDES='dxgi,d3d12,d3d12core=n,b'
           export DECKBILD_REALISM_SUBMIT_OBSERVE=0 DECKBILD_REALISM_LIVE_READBACK=0
           test -f "$VK_ICD_FILENAMES"
-          for mode in bypass limit; do
+          for mode in bypass limit probe; do
             (cd "$mode"; export WINEPREFIX="$RUNNER_TEMP/alpha-native-$mode"; xvfb-run -a /usr/lib/wine/wine64 ./alpha-native-owner.exe "Z:$PWD/amd_fidelityfx_loader_dx12.dll" out 853 533 1280 800 "$mode" > stdout.log 2>&1) || { cat "$mode/stdout.log"; exit 1; }
             cat "$mode/stdout.log"
           done
@@ -153,7 +153,9 @@ jobs:
           path: |
             bypass/stdout.log
             limit/stdout.log
+            probe/stdout.log
             report.json
             bypass/loader-exports.txt
             limit/loader-exports.txt
+            probe/loader-exports.txt
           if-no-files-found: warn
