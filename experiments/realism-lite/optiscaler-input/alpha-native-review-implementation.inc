@@ -64,6 +64,12 @@ extern "C" __declspec(dllexport) UINT WINAPI DeckBildAlphaReviewV1(alpha_review:
        DeckBildAlphaProvider::OwnerCall owner{a,permit,&decision};
        p->result=FfxApiProxy::D3D12_DispatchWithOwner(p->context,&p->frame->header,&owner);
        p->recorded=decision.recorded;p->restored=decision.restored;p->fault=decision.fault;
+       switch(decision.route){
+          case AlphaRoute::BypassDisabled:p->route=RouteDisabled;break;
+          case AlphaRoute::BypassBudget:p->route=RouteBudget;break;
+          case AlphaRoute::Neural:p->route=RouteNeural;break;
+          default:p->route=RouteOther;break;
+       }
        p->busy=a.Busy();
        return 1;
     }
