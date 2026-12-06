@@ -6,6 +6,8 @@
 #include <cstdint>
 namespace alpha_review {
 enum : UINT {Open=1,Dispatch=2,Closed=3,Executed=4,Reset=5,Retire=6,Dispose=7};
+// Explicit stable review-only route codes, independent of internal enum order.
+enum : UINT {RouteUnknown=0, RouteDisabled=1, RouteBudget=2, RouteNeural=3, RouteOther=4};
 struct Packet {
  UINT size=sizeof(Packet),op=0;
  void* session=nullptr;
@@ -27,7 +29,7 @@ struct Packet {
  HRESULT status=S_OK;
  UINT count=0;
  ID3D12CommandList* const* batch=nullptr;
- UINT result=0,recorded=0,restored=0,fault=0,busy=0,costValid=0;
+ UINT result=0,recorded=0,restored=0,fault=0,busy=0,costValid=0,route=RouteUnknown;
  double costMs=0;
  UINT64 costFrame=0;
 };
