@@ -4,6 +4,9 @@ on:
     branches: [experimental/native-review-route-evidence-2026-12-06]
     paths: ['.github/workflows/alpha-native-active-review.yml']
   workflow_dispatch:
+concurrency:
+  group: native-review-route-evidence
+  cancel-in-progress: true
 permissions:
   contents: read
   actions: read
