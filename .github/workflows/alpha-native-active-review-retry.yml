@@ -1,0 +1,88 @@
+name: REVIEW ONLY retry active native V11 using exact prior build
+on:
+  push:
+    branches: [experimental/runway-alpha-2026-12-05]
+    paths: ['.github/workflows/alpha-native-active-review-retry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  wine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dfef137dfd1b5ddace8b97ac22653ccde84dcb4d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - name: Fetch exact successful native build (not the failed runtime artifact)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47625896544 | jq -e '.head_sha=="dfef137dfd1b5ddace8b97ac22653ccde84dcb4d"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/jobs/146007145035 | jq -e '.run_id==47625896544 and .conclusion=="success" and .name=="upstream-build"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15976989062 | jq -e '.expired==false and .name=="alpha-native-ACTIVE-REVIEW-DO-NOT-INSTALL" and .digest=="sha256:03d3452662e79026e5a92d9bf75aa19dd6834994d516d65d4d6a09056a34e55f" and .workflow_run.id==47625896544 and .workflow_run.head_sha=="dfef137dfd1b5ddace8b97ac22653ccde84dcb4d"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15976989062/zip > native-review.zip
+          echo '03d3452662e79026e5a92d9bf75aa19dd6834994d516d65d4d6a09056a34e55f  native-review.zip' | sha256sum -c
+          unzip -q native-review.zip -d review
+          python3 -c "import json,pathlib; x=json.loads(pathlib.Path('review/evidence.json').read_text(encoding='utf-8-sig')); assert x['host_commit']=='dfef137dfd1b5ddace8b97ac22653ccde84dcb4d' and not x['actual_game_route'] and not x['runtime_approved']"
+      - run: (cd review && echo "$(tr -d '\r\n' < OptiScaler.sha256)  OptiScaler.dll" | sha256sum -c)
+      - run: python3 experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+      - name: Install pinned Wine VKD3D DXVK and software Vulkan
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine64 mesa-vulkan-drivers vulkan-tools xvfb xauth zstd
+          test -x /usr/lib/wine/wine64
+          /usr/lib/wine/wine64 --version
+          curl -fL --retry 4 -o vkd3d.tar.zst https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.0.1/vkd3d-proton-3.0.1.tar.zst
+          echo '3cf2315522af5e43605ef6d3c41dad91387040bf97199934f3f7ab76caaa2f0c  vkd3d.tar.zst' | sha256sum -c
+          tar --zstd -xf vkd3d.tar.zst
+          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
+          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87  dxvk.tar.gz' | sha256sum -c
+          tar -xf dxvk.tar.gz
+          mkdir bypass limit library
+          cp review/OptiScaler.dll library/
+          for d in bypass limit; do
+            cp review/alpha-native-owner.exe "$d/"
+            ln -s "$PWD/library/OptiScaler.dll" "$d/dxgi.dll"
+            cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" "$d/dxgi-original.dll"
+            cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12.dll' -print -quit)" "$d/"
+            cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12core.dll' -print -quit)" "$d/"
+            find ffx-sdk/Kits/FidelityFX/signedbin -maxdepth 1 -name '*.dll' -exec cp '{}' "$d/" \;
+            test -f "$d/amd_fidelityfx_loader_dx12.dll"
+            printf '[Inputs]\nEnableFfxInputs=true\nUseFfxInputs=false\nEnableHotSwapping=true\n[FrameGen]\nEnabled=false\n[Hotfix]\nCheckForUpdate=false\n[Log]\nLogToFile=true\nLogLevel=2\nSingleFile=true\nLogFileName=DeckBildFSRObservation.log\n' > "$d/OptiScaler.ini"
+          done
+      - name: Actual V11 execution inside the native review DLL
+        run: |
+          set -euo pipefail
+          export WINEARCH=win64 DXVK_FILTER_DEVICE_NAME=llvmpipe VKD3D_DEBUG=info
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -iname '*lvp*.json' -print -quit)"
+          export WINEDLLOVERRIDES='dxgi,d3d12,d3d12core=n,b'
+          export DECKBILD_REALISM_SUBMIT_OBSERVE=0 DECKBILD_REALISM_LIVE_READBACK=0
+          test -f "$VK_ICD_FILENAMES"
+          for mode in bypass limit; do
+            (cd "$mode"; export WINEPREFIX="$RUNNER_TEMP/alpha-native-$mode"; xvfb-run -a /usr/lib/wine/wine64 ./alpha-native-owner.exe "Z:$PWD/amd_fidelityfx_loader_dx12.dll" out 853 533 1280 800 "$mode" > stdout.log 2>&1) || { cat "$mode/stdout.log"; exit 1; }
+            cat "$mode/stdout.log"
+          done
+          python3 -m venv verify-env
+          verify-env/bin/pip install numpy==1.26.4
+          verify-env/bin/python experiments/realism-lite/optiscaler-input/verify-alpha-native-review.py .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha-native-active-review-retry-evidence
+          path: |
+            bypass/stdout.log
+            limit/stdout.log
+            report.json
+          if-no-files-found: warn
