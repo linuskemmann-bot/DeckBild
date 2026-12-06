@@ -13,6 +13,8 @@ def once(a,b):
     s=s.replace(a,b)
 once('#include "runway-ffx-fixture.cpp"','#include "alpha-native-owner-base.cpp"')
 once('#include "runway-alpha-session.h"','#include "runway-host-restore.h"\n#include "alpha-native-review-abi.h"')
+# SDK ffxLoadFunctions is empty without _WINDOWS; guard the standalone build.
+once('#include "runway-fsr-provider.h"', '#ifndef _WINDOWS\\n#error Standalone native review caller requires _WINDOWS for SDK function loading\\n#endif\\n#include "runway-fsr-provider.h"')
 once('template<unsigned Limit> int run(int argc,char** argv){try{','int main(int argc,char** argv){try{')
 once('req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit"||mode=="zero","mode");','req(mode=="bypass"||mode=="limit","mode");')
 once(' BasicAlphaSession<Limit> session(t.d.Get(),ctx);session.Enable(mode!="bypass");', ''' auto module=GetModuleHandleW(L"dxgi.dll");
