@@ -209,6 +209,18 @@ template<unsigned Limit> int run(int argc,char** argv){try{
      req(decision.route==((mode=="guard"||mode=="limit")?AlphaRoute::BypassBudget:AlphaRoute::BypassDisabled),"bypass route");
    }
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
+   // Verify that the provider and model returned the borrowed sources to
+   // the exact state declared by this actual owner. No stencil plane writes.
+   auto checkSource=[&](const Res& r,uint32_t state,UINT subresource){
+      D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+      b.Transition.pResource=r.Get();b.Transition.Subresource=subresource;
+      b.Transition.StateBefore=NativeModelReadState(state);b.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+      t.l->ResourceBarrier(1,&b);std::swap(b.Transition.StateBefore,b.Transition.StateAfter);
+      t.l->ResourceBarrier(1,&b);
+   };
+   checkSource(color,cs,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+   checkSource(depth,zs,0);
+   checkSource(motion,ms,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
    t.l->ResolveQueryData(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,timeRB.Get(),0);
    // Provider must return the original output state. The independent consumer
    // reads after the exact owner transition (D3D12 debug layer validates).
