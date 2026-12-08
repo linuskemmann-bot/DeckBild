@@ -131,11 +131,11 @@ static FfxErrorCode fsr3upscalerRelease(''')
                 for(uint32_t i=0;i<dbBatch->Count();++i)
                     if(api.fpScheduleGpuJob(&api,&dbBatch->Jobs()[i])!=FFX_OK)return FFX_ERROR_BACKEND_API_ERROR;
                 context->srvResources[FFX_FSR3UPSCALER_RESOURCE_IDENTIFIER_INPUT_COLOR]=dbPrivate;
-                dbActive=true;std::fprintf(stderr,"DECKBILD_RESEARCH_V11_SCHEDULED_9\\\\n");
+                dbActive=true;std::fprintf(stderr,"DECKBILD_RESEARCH_V11_SCHEDULED_9\\n");
             }
         }
     }
-    if(!dbActive)std::fprintf(stderr,"DECKBILD_RESEARCH_V11_BYPASS\\\\n");
+    if(!dbActive)std::fprintf(stderr,"DECKBILD_RESEARCH_V11_BYPASS\\n");
 '''+s[end:]
     p.write_text(s,encoding="utf-8",newline="\n")
     t=b.read_text()
@@ -185,7 +185,7 @@ static FfxErrorCode fsr3upscalerRelease(''')
     z=t.index("\n                break;",a)
     t=t[:a]+'''                if(GpuJob->computeJobDescriptor.pipeline.passId>=0x44424950u &&
                    GpuJob->computeJobDescriptor.pipeline.passId<=0x44424952u && errorCode==FFX_OK)
-                    std::fwprintf(stderr,L"DB_V11_RECORDED %ls\\\\n",GpuJob->jobLabel);'''+t[z:]
+                    std::fprintf(stderr,"DB_V11_RECORDED %ls\\n",GpuJob->jobLabel);'''+t[z:]
     # After a completed fixture fence, D3D12 buffers have decayed to COMMON.
     # Correct tracked state only for our three private buffers, at first pack.
     # No production caller is allowed to use this research assumption.

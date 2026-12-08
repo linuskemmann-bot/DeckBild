@@ -35,6 +35,8 @@ jobs:
           run-id: 47446979368
           github-token: ${{ github.token }}
           path: original-model
+      - name: Test strict model parity verifier with synthetic evidence
+        run: python experiments/realism-lite/provider-model-integration/test-verify-model.py
       - name: Check provider pipeline storage on Windows before SDK compilation
         shell: cmd
         run: |
