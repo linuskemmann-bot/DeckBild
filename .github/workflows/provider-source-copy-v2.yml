@@ -26,27 +26,37 @@ jobs:
           run-id: 48124390012
           github-token: ${{ github.token }}
           path: reference
-      - name: Pin baseline and patch only exact source checkout
+      - name: Verify historical artifact and build clean paired reference once
         shell: pwsh
         run: |
           $pin='6da7183bda62273e4396c0f041cb1a444700db5dd15f42209593813693000170'
-          if ((Get-FileHash reference/RESEARCH-ONLY-amd_fidelityfx_dx12.dll -Algorithm SHA256).Hash.ToLowerInvariant() -ne $pin) { throw 'reference pin' }
-          New-Item -ItemType Directory -Path evidence
-          python experiments/realism-lite/provider-source-copy/patch-source.py sdk-source evidence/patch.json
-          if ($LASTEXITCODE -ne 0) { throw 'source patch' }
-      - name: Build patched research-only API from official source recipe
+          if ((Get-FileHash reference/RESEARCH-ONLY-amd_fidelityfx_dx12.dll -Algorithm SHA256).Hash.ToLowerInvariant() -ne $pin) { throw 'historical reference pin' }
+          if ((git -C sdk-source rev-parse HEAD).Trim() -ne 'c6efa6bf7f2027b3ec94f28578bb5965eabb9e55') { throw 'source pin' }
+          if ((git -C sdk-source status --porcelain --untracked-files=no)) { throw 'dirty reference sources' }
+          New-Item -ItemType Directory -Path evidence,paired-reference
+          cmake -S sdk-source/ffx-api -B provider-build -G 'Visual Studio 17 2022' -A x64 -DFFX_API_BACKEND=DX12_X64 -DFFX_AUTO_COMPILE_SHADERS=ON
+          if ($LASTEXITCODE -ne 0) { throw 'configure reference' }
+          cmake --build provider-build --config Release --target amd_fidelityfx_dx12 --parallel 4 -- /p:CL_MPcount=4
+          if ($LASTEXITCODE -ne 0) { throw 'build reference' }
+          Copy-Item sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll paired-reference/amd_fidelityfx_dx12.dll
+          python experiments/realism-lite/provider-source-copy/shader-pair.py snapshot provider-build evidence/shaders-before.json
+          if ($LASTEXITCODE -ne 0) { throw 'snapshot generated shader set' }
+      - name: Rebuild only patched host sources against same generated shader set
         shell: pwsh
         run: |
-          cmake -S sdk-source/ffx-api -B provider-build -G 'Visual Studio 17 2022' -A x64 -DFFX_API_BACKEND=DX12_X64 -DFFX_AUTO_COMPILE_SHADERS=ON
-          if ($LASTEXITCODE -ne 0) { throw 'configure' }
+          python experiments/realism-lite/provider-source-copy/patch-source.py sdk-source evidence/patch.json
+          if ($LASTEXITCODE -ne 0) { throw 'source patch' }
+          $changed=@(git -C sdk-source diff --name-only)
+          $expected=@('sdk/src/backends/dx12/ffx_dx12.cpp','sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp')
+          if (Compare-Object ($changed | Sort-Object) ($expected | Sort-Object)) { throw 'unexpected source modifications' }
           cmake --build provider-build --config Release --target amd_fidelityfx_dx12 --parallel 4 -- /p:CL_MPcount=4
-          if ($LASTEXITCODE -ne 0) { throw 'build' }
-          $dll='sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll'
-          if (!(Test-Path $dll)) { throw 'candidate missing' }
-          if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant() -eq '6da7183bda62273e4396c0f041cb1a444700db5dd15f42209593813693000170') { throw 'candidate identical' }
-          $headers=@(Get-ChildItem sdk-source,provider-build -Recurse -Filter ffx_fsr3upscaler_prepare_inputs_pass_permutations.h -File)
-          if ($headers.Count -lt 1 -or @($headers | Where-Object {(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne '0053e9d6ae3569aece0b4dddb673293eefbe8e01bc5d5d588a5bf5848402996c'}).Count -ne 0) { throw 'shader generation drift' }
-          @{baseline_sha256='6da7183bda62273e4396c0f041cb1a444700db5dd15f42209593813693000170';candidate_sha256=(Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant();fixture_only=$true;runtime_approved=$false} | ConvertTo-Json | Set-Content evidence/build.json
+          if ($LASTEXITCODE -ne 0) { throw 'candidate incremental build' }
+          python experiments/realism-lite/provider-source-copy/shader-pair.py compare provider-build evidence/shaders-before.json evidence/shaders-after.json
+          if ($LASTEXITCODE -ne 0) { throw 'generated shader bytes changed' }
+          $ref=(Get-FileHash paired-reference/amd_fidelityfx_dx12.dll -Algorithm SHA256).Hash.ToLowerInvariant()
+          $cand=(Get-FileHash sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($ref -eq $cand) { throw 'candidate identical' }
+          @{historical_reference_sha256='6da7183bda62273e4396c0f041cb1a444700db5dd15f42209593813693000170';paired_reference_sha256=$ref;candidate_sha256=$cand;same_generated_shader_bytes=$true;fixture_only=$true;runtime_approved=$false} | ConvertTo-Json | Set-Content evidence/build.json
       - name: Compile WARP-only source provider fixture
         shell: cmd
         run: |
@@ -54,10 +64,10 @@ jobs:
           if errorlevel 1 exit /b 1
           cl /nologo /std:c++17 /EHsc /O2 /MT /I sdk-source\ffx-api\include experiments\realism-lite\provider-source-copy\source-fixture.cpp /Fe:source-fixture.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
           if errorlevel 1 exit /b 1
-      - name: Run exact reference and candidate, active and bypass, with GPU fences and debug layer
+      - name: Run paired reference and candidate, active and bypass, with GPU fences and debug layer
         shell: pwsh
         run: |
-          $ref=(Resolve-Path reference/RESEARCH-ONLY-amd_fidelityfx_dx12.dll).Path
+          $ref=(Resolve-Path paired-reference/amd_fidelityfx_dx12.dll).Path
           $cand=(Resolve-Path sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll).Path
           foreach ($w in @(64,80)) {
             foreach ($v in @('reference','copy')) {
