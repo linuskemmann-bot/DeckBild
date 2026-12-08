@@ -9,6 +9,10 @@ on:
       - 'tools/pipeline_v2/warm-build-plan.json'
       - '.github/workflows/warm-fixture-v2.yml'
       - 'experiments/realism-lite/d3d12/alpha-device-format-fixture.cpp'
+      - 'tools/pipeline_v2/native_build.py'
+      - 'tools/pipeline_v2/prepare_native.py'
+      - 'experiments/realism-lite/d3d12/runway-*.h'
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read

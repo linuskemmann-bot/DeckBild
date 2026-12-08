@@ -2,7 +2,8 @@ name: Native V2 reusable fresh and historical FP32 review matrix
 on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['tools/pipeline_v2/native_build.py','tools/pipeline_v2/native-build-plan.json','.github/workflows/native-build-v2.yml','tools/pipeline_v2/setup_software_ci.sh']
+    paths: ['tools/pipeline_v2/native_build.py','tools/pipeline_v2/native-build-plan.json','.github/workflows/native-build-v2.yml','tools/pipeline_v2/setup_software_ci.sh','tools/pipeline_v2/prepare_native.py','experiments/realism-lite/d3d12/**','experiments/realism-lite/optiscaler-input/**']
+  workflow_dispatch:
 concurrency:
   group: native-v2-review-${{ github.ref }}
   cancel-in-progress: false

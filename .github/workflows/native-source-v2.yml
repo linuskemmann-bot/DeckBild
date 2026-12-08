@@ -2,7 +2,8 @@ name: Native V2 shared source recipe (shadow replay)
 on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['tools/pipeline_v2/**','.github/workflows/native-source-v2.yml']
+    paths: ['tools/pipeline_v2/native-source-plan.json','tools/pipeline_v2/prepare_native.py','.github/workflows/native-source-v2.yml']
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read

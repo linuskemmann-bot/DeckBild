@@ -1,8 +1,7 @@
 name: V2 SDK provider-owned queue transaction
+# Historical research retained. Reopen only through an explicit research run.
 on:
-  push:
-    branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['experiments/realism-lite/provider-internal/**','.github/workflows/provider-internal-v2.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -1,8 +1,7 @@
 name: V2 isolated source-build feasibility (FSR 3.1.4 research only)
+# Historical research retained. Reopen only through an explicit research run.
 on:
-  push:
-    branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['.github/workflows/provider-source-baseline-v2.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

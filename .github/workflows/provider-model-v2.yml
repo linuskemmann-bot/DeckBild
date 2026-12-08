@@ -1,8 +1,7 @@
 name: V2 V11 model job assembly for source FSR ABI
+# Historical research retained. Reopen only through an explicit research run.
 on:
-  push:
-    branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['experiments/realism-lite/provider-model/**','.github/workflows/provider-model-v2.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
