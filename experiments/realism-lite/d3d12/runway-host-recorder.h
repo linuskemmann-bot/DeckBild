@@ -125,16 +125,17 @@ class HostRecorder {
     return next;
  }
  static void copyHistory(ID3D12GraphicsCommandList* l,const ffxDispatchDescUpscale& current,const Snapshot& next,bool cycleState,bool planarDepth) noexcept{
-    auto copy=[&](ID3D12Resource* src,ID3D12Resource* dst){
+    auto copy=[&](ID3D12Resource* src,ID3D12Resource* dst,D3D12_RESOURCE_STATES sourceState){
        if(cycleState)transition(l,dst,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
-       transition(l,src,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+       transition(l,src,sourceState,D3D12_RESOURCE_STATE_COPY_SOURCE);
        l->CopyResource(dst,src);
-       transition(l,src,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+       transition(l,src,D3D12_RESOURCE_STATE_COPY_SOURCE,sourceState);
        transition(l,dst,D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     };
-    copy(static_cast<ID3D12Resource*>(current.color.resource),next.color.Get());
+    copy(static_cast<ID3D12Resource*>(current.color.resource),next.color.Get(),NativeModelReadState(current.color.state));
     auto* depth=static_cast<ID3D12Resource*>(current.depth.resource);
-    if(!planarDepth){copy(depth,next.depth.Get());return;}
+    const auto depthState=NativeModelReadState(current.depth.state);
+    if(!planarDepth){copy(depth,next.depth.Get(),depthState);return;}
     // Only the depth plane has owner-proven shader-read state. Do not copy
     // the stencil plane or transition ALL_SUBRESOURCES. The complete plane
     // is copied, never a partial depth/stencil box.
@@ -144,12 +145,12 @@ class HostRecorder {
        b.Transition.StateBefore=before;b.Transition.StateAfter=after;l->ResourceBarrier(1,&b);
     };
     if(cycleState)plane(next.depth.Get(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_DEST);
-    plane(depth,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE);
+    plane(depth,depthState,D3D12_RESOURCE_STATE_COPY_SOURCE);
     D3D12_TEXTURE_COPY_LOCATION a{},b{};
     a.pResource=next.depth.Get();a.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;a.SubresourceIndex=0;
     b.pResource=depth;b.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;b.SubresourceIndex=0;
     l->CopyTextureRegion(&a,0,0,0,&b,nullptr);
-    plane(depth,D3D12_RESOURCE_STATE_COPY_SOURCE,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    plane(depth,D3D12_RESOURCE_STATE_COPY_SOURCE,depthState);
     plane(next.depth.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
  }
  static void sync(ID3D12GraphicsCommandList* l,ID3D12Resource* r) noexcept{
@@ -241,11 +242,13 @@ private:
     bool ownerRestoreProof,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
     bool ownedHistory,bool exactComputeRead,bool lateBound=false,
     const HostRestore* restore=nullptr,const std::vector<ComPtr<IUnknown>>* hostDependencies=nullptr,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false,bool fsr316Motion=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false,bool fsr316Motion=false,bool combinedRead=false) noexcept{
     const Route selected=lateBound?Route::LateHistory:ownedHistory?Route::OwnedHistory:Route::ExternalHistory;
     if(!Ready()||Busy()||!ownerRestoreProof||!list||(!lateBound&&(!queue||!fence))||
        (route_!=Route::Unset&&route_!=selected))return false;
     try{
+       // Additional state support is restricted to the explicit, restorable owner path.
+       if(combinedRead&&(!ownedHistory||!lateBound||!restore||!exactComputeRead||!planarDepth))return false;
        if(restore&&(!lateBound||!restore->Ready(list,generation)||!hostDependencies||hostDependencies->empty()||hostDependencies->size()>24))return false;
        // This path requires an exact owner-proven plane-zero compute-read
        // state (not simply a declared FFX read state). Reject external history
@@ -286,8 +289,8 @@ private:
           RenderPlan plan{};
           if(!PlanRender(w,h,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||
              (!extendedRender&&(w>1280||h>800||w%2||h%2))||
-             !ColorTexture(d_.Get(),current.color,w,h,typedHalf)||
-             !DepthTexture(d_.Get(),current.depth,w,h,planarDepth))return false;
+             !ColorTexture(d_.Get(),current.color,w,h,typedHalf,combinedRead)||
+             !DepthTexture(d_.Get(),current.depth,w,h,planarDepth,combinedRead))return false;
           const bool havePrevious=previous_.color&&previous_.depth;
           const bool compatible=havePrevious&&(lateBound||Same(previous_.queue.Get(),queue))&&
              ColorTexture(d_.Get(),previous_.descriptor.color,w,h,typedHalf)&&
@@ -307,12 +310,13 @@ private:
        const auto& history=*prior;
        if(fsr316Motion&&(!ownedHistory||!Fsr316RawHistoryMotion(modelCurrent,history,flags,previousFlags,scaleX,scaleY,jitterX,jitterY)))return false;
        Parameters params{};
-       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion,planarDepth))return false;
+       if(!Prepare(d_.Get(),modelCurrent,history,list,proof,flags,previousFlags,true,scaleX,scaleY,jitterX,jitterY,params,typedHalf,true,extendedRender,typedHalfMotion,planarDepth,combinedRead))return false;
        const UINT W=params.width,H=params.height,pixels=W*H,lp=(W/2)*(H/2),size=lp*N;
        RenderPlan plan{};
        if(!PlanRender(W,H,plan)||!PlanOutput(plan,current.upscaleSize.width,current.upscaleSize.height)||(!extendedRender&&(W%2||H%2)))return false;
        auto* output=static_cast<ID3D12Resource*>(current.output.resource);
-       if(!Device(d_.Get(),output)||current.output.state!=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS)return false;
+       if(!Device(d_.Get(),output)||(current.output.state!=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS&&
+          !(combinedRead&&current.output.state==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ)))return false;
        const auto outputDesc=output->GetDesc();
        if(outputDesc.Dimension!=D3D12_RESOURCE_DIMENSION_TEXTURE2D||outputDesc.Width!=current.upscaleSize.width||outputDesc.Height!=current.upscaleSize.height||outputDesc.SampleDesc.Count!=1)return false;
        auto* color=static_cast<ID3D12Resource*>(current.color.resource);auto* depth=static_cast<ID3D12Resource*>(current.depth.resource);auto* motion=static_cast<ID3D12Resource*>(current.motionVectors.resource);
@@ -409,10 +413,10 @@ public:
     UINT flags,float scaleX,float scaleY,float jitterX,float jitterY,
     const HostRestore& restore,const std::vector<ComPtr<IUnknown>>& hostDependencies,
     bool exactComputeRead,bool typedHalf,bool corrected,ffxDispatchDescUpscale& candidate,
-    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false,bool fsr316Motion=false) noexcept{
+    bool privateRecovery=false,bool extendedRender=false,bool poolPrivate=false,bool typedHalfMotion=false,bool planarDepth=false,bool measureCost=false,bool fsr316Motion=false,bool combinedRead=false) noexcept{
     ffxDispatchDescUpscale empty{};
     return TryRecordImpl(current,empty,list,nullptr,nullptr,generation,nativeFrame,0,evidence,flags,flags,
-      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,planarDepth,measureCost,fsr316Motion);
+      scaleX,scaleY,jitterX,jitterY,restore.Ready(list,generation),typedHalf,corrected,candidate,true,exactComputeRead,true,&restore,&hostDependencies,privateRecovery,extendedRender,poolPrivate,typedHalfMotion,planarDepth,measureCost,fsr316Motion,combinedRead);
  }
  bool LateClosed(ID3D12GraphicsCommandList* l,UINT64 generation,HRESULT hr) noexcept{return route_==Route::LateHistory&&late_.Closed(l,generation,hr);}
  bool LateExecuted(ID3D12CommandQueue* q,UINT count,ID3D12CommandList* const* batch,UINT64 generation) noexcept{
