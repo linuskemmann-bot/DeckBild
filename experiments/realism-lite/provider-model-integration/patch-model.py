@@ -21,11 +21,13 @@ def main(root,weights,receipt):
     # Include existing tested job assembly as exact bytes via absolute include.
     batch=here.parent/"provider-model/provider-v11-batch.h"
     weightinc=weights.resolve()/"provider-v11-weights.inc"
+    storage=here/"provider-pipeline-storage.h"
+    require(storage.is_file(),"pipeline storage header")
     require(sha((weights/"weights.f32").read_bytes())=="28ca2be7a32c93504a2dc5fa7ca2e254e7465be1132138894a8e711acc78bb91","packed weights")
     s=p.read_text()
-    s=once(s,"#include <cstdio>\n",'#include <cstdio>\n#include <memory>\n#include <new>\n#include "'+batch.as_posix()+'"\n#include "'+weightinc.as_posix()+'"\n')
+    s=once(s,"#include <cstdio>\n",'#include <cstdio>\n#include <memory>\n#include <new>\n#include "'+batch.as_posix()+'"\n#include "'+weightinc.as_posix()+'"\n#include "'+storage.as_posix()+'"\n')
     q=priv.read_text()
-    q=once(q,"FfxPipelineState                    deckbildIdentityPipeline;","FfxPipelineState                    deckbildModelPipelines[3];")
+    q=once(q,"FfxPipelineState                    deckbildIdentityPipeline;","FfxPipelineState*                   deckbildModelPipelines;")
     priv.write_text(q,encoding="utf-8",newline="\n")
     start=s.index("        FfxPipelineDescription dbDesc{};")
     end=s.index("\n    }\n    // copy resources",start)
@@ -57,16 +59,32 @@ def main(root,weights,receipt):
                  slot==54?L"DB_V11_oldColor":L"DB_V11_oldDepth",
                  {FFX_RESOURCE_INIT_DATA_TYPE_UNINITIALIZED})!=FFX_OK)return FFX_ERROR_BACKEND_API_ERROR;
         }
+        // Pipeline objects are created only after the original SDK initialization succeeds.'''+s[end:]
+    # Keep one pointer in the SDK's opaque memset-initialized context. Publish
+    # the three independently allocated pipeline states only after base creation.
+    s=once(s,"    return FFX_OK;\n}\n\nstatic FfxErrorCode fsr3upscalerRelease(",'''    if(context->srvResources[59].internalIndex>0){
+        auto& api=context->contextDescription.backendInterface;
         FfxPipelineDescription dbDesc{};dbDesc.stage=FFX_BIND_COMPUTE_SHADER_STAGE;
-        for(uint32_t k=0;k<3;++k){
-            const auto dbStatus=api.fpCreatePipeline(&api,FFX_EFFECT_FSR3UPSCALER,
-                static_cast<FfxPass>(0x44424950u+k),0,&dbDesc,context->effectContextId,
-                &context->deckbildModelPipelines[k]);
-            if(dbStatus!=FFX_OK)return dbStatus;
-        }'''+s[end:]
+        deckbild::provider314::CreateModelPipelines(context->deckbildModelPipelines,
+            [&](uint32_t k,FfxPipelineState& pipe){
+                return api.fpCreatePipeline(&api,FFX_EFFECT_FSR3UPSCALER,
+                    static_cast<FfxPass>(0x44424950u+k),0,&dbDesc,context->effectContextId,&pipe)==FFX_OK
+                    && pipe.pipeline && pipe.rootSignature;
+            },[&](FfxPipelineState& pipe){
+                ffxSafeReleasePipeline(&api,&pipe,context->effectContextId);
+            });
+        // Failure leaves the pointer null, and the original FSR path bypasses.
+        // The extra registered resources remain owned by the SDK context until destroy.
+    }
+    return FFX_OK;
+}
+
+static FfxErrorCode fsr3upscalerRelease(''')
     s=once(s,"    ffxSafeReleasePipeline(&context->contextDescription.backendInterface, &context->deckbildIdentityPipeline, context->effectContextId);",
-        "    for(auto& pipe:context->deckbildModelPipelines)ffxSafeReleasePipeline(&context->contextDescription.backendInterface,&pipe,context->effectContextId);")
-    s=once(s,"context->deckbildIdentityPipeline.pipeline && context->deckbildIdentityPipeline.rootSignature && ","context->deckbildModelPipelines[0].pipeline && ")
+        '''    deckbild::provider314::DestroyModelPipelines(context->deckbildModelPipelines,[&](FfxPipelineState& pipe){
+        ffxSafeReleasePipeline(&context->contextDescription.backendInterface,&pipe,context->effectContextId);
+    });''')
+    s=once(s,"context->deckbildIdentityPipeline.pipeline && context->deckbildIdentityPipeline.rootSignature && ","context->deckbildModelPipelines && context->deckbildModelPipelines[0].pipeline && context->deckbildModelPipelines[0].rootSignature && context->deckbildModelPipelines[1].pipeline && context->deckbildModelPipelines[1].rootSignature && context->deckbildModelPipelines[2].pipeline && context->deckbildModelPipelines[2].rootSignature && ")
     start=s.index("    if(dbEligible){")
     end=s.index("    scheduleDispatch(context, params, &context->pipelinePrepareInputs",start)
     s=s[:start]+'''    using namespace deckbild::provider314;
@@ -189,6 +207,7 @@ def main(root,weights,receipt):
                patched_backend_sha256=sha(b.read_bytes()),patched_private_header_sha256=sha(priv.read_bytes()),
                source_sha256=[sha(x.encode()) for x in source],batch_sha256=sha(batch.read_bytes()),
                packed_weights_sha256=sha((weights/"weights.f32").read_bytes()),model_reset_every_frame=True,
+               pipeline_storage_sha256=sha(storage.read_bytes()),pipeline_storage="context-owned-pointer-v1",
                runtime_approved=False)
     receipt.write_text(json.dumps(rec,sort_keys=True,indent=2)+"\n")
 if __name__=="__main__":main(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]))
