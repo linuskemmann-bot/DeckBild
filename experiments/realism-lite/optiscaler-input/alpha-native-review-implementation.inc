@@ -10,6 +10,7 @@ struct ReviewSession {
  ComPtr<ID3D12Device> device;
  ffxContext context;
  DWORD thread;
+ bool started=false,combinedRead=false;
  ReviewSession(ID3D12Device* d,ffxContext c):alpha(d,c),device(d),context(c),thread(GetCurrentThreadId()){}
 };
 // One controlled process, one session, one recording thread; never accept an
@@ -33,10 +34,17 @@ extern "C" __declspec(dllexport) UINT WINAPI DeckBildAlphaReviewV1(alpha_review:
        if(a.Busy())return 0;
        delete s;reviewSession=nullptr;p->session=nullptr;return 1;
     }
+    // Only the independent renderer can request this additional fixture contract.
+    // Existing caller ABI is unchanged. No game call site uses this export.
+    if(p->op==FixtureCombinedRead){
+       if(s->started||s->combinedRead||a.Busy()||!p->context||*p->context!=s->context)return 0;
+       s->combinedRead=true;return 1;
+    }
     if(p->op==Dispatch){
        if(!p->context||*p->context!=s->context||!p->frame||!p->list||
           p->frame->commandList!=p->list||p->frame->output.resource!=p->srv||
           p->width!=1280||p->height!=800||!p->uav||!p->srv||!p->heap)return 0;
+       s->started=true;
        HostRestore restore;
        const HostRestore::Param layout[]={{HostRestore::Kind::Table,0,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,1},
           {HostRestore::Kind::Table,0,D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,1},{HostRestore::Kind::Constants,2}};
@@ -58,6 +66,7 @@ extern "C" __declspec(dllexport) UINT WINAPI DeckBildAlphaReviewV1(alpha_review:
        permit.evidence={true,true,true,true,true,true,true,true,false,true};
        permit.generation=p->generation;permit.frame=p->nativeFrame;permit.flags=41;
        permit.exactPlaneStates=permit.serializedOwner=permit.providerVerified=permit.profileVerified=true;
+       permit.ownerCombinedRead=s->combinedRead;
        permit.explicitProbe=p->probe==1;permit.loadTrusted=p->loadKnown==1;
        permit.gpuPercent=p->gpuPercent;permit.loadFrame=p->loadFrame;
        AlphaDecision decision{};
