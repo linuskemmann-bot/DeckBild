@@ -1,0 +1,45 @@
+name: V2 SDK provider-owned queue transaction
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['experiments/realism-lite/provider-internal/**','.github/workflows/provider-internal-v2.yml']
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: sdk
+          persist-credentials: false
+          sparse-checkout: |
+            Kits/FidelityFX/api
+            Kits/FidelityFX/backend/dx12
+            Kits/FidelityFX/upscalers/fsr3
+      - name: Verify the exact upstream registration, scheduling and execution boundary
+        run: python experiments/realism-lite/provider-internal/audit-source.py sdk provider-source-receipt.json
+      - name: Compile and execute queue contract against real SDK internal types
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /I sdk\Kits\FidelityFX\api\internal /I sdk\Kits\FidelityFX\upscalers\fsr3\include\gpu\fsr3upscaler experiments\realism-lite\provider-internal\test-provider-job-splice.cpp /Fe:provider-contract.exe
+          if errorlevel 1 exit /b 1
+          provider-contract.exe > provider-contract.log
+          type provider-contract.log
+          findstr /C:"V2_PROVIDER_JOB_SPLICE_CONTRACT_PASS 23 fixture_only=1 runtime_approved=0" provider-contract.log
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-provider-source-and-queue-contract
+          path: |
+            provider-source-receipt.json
+            provider-contract.log
+          if-no-files-found: error
