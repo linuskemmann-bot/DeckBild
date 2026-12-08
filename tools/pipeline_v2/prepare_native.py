@@ -5,7 +5,7 @@ Transforms run in isolated copies, never mutate the original source checkout.
 Historical replay compares the actual archived generated sources, NOT a new
 native binary, physical measurement or runtime permission.
 """
-import argparse,hashlib,json,re,shutil,subprocess,sys,zipfile
+import argparse,difflib,hashlib,json,re,shutil,subprocess,sys,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 SRC=ROOT/"experiments/realism-lite/d3d12"
@@ -48,7 +48,11 @@ def replay(model,compiler,archive_dir,work,plan):
             # Text-only comparison across Linux and the original Windows build.
             normalized=lambda b:b.replace(b"\r\n",b"\n")
             for n in FILES:
-                require(normalized((root/n).read_bytes())==normalized(z.read(n)),"source mismatch: "+v["id"]+"/"+n)
+                actual,expected=normalized((root/n).read_bytes()),normalized(z.read(n))
+                if actual!=expected:
+                    print("V2_SOURCE_DIFF",v["id"],n,flush=True)
+                    print("\n".join(list(difflib.unified_diff(expected.decode("utf-8-sig").splitlines(),actual.decode("utf-8-sig").splitlines(),fromfile="archived",tofile="generated",n=2))[:50]),flush=True)
+                    raise ValueError("source mismatch: "+v["id"]+"/"+n)
             require(normalized(cc.read_bytes())==normalized(z.read("fused-compile.cpp")),"compiler source mismatch")
             require(json.loads((w/"model.json").read_bytes())==json.loads(z.read("model.json").decode("utf-8-sig")),"model receipt mismatch")
         rows.append(dict(variant=v["id"],normalized_text_files_equal=len(FILES)+1,model_receipt_equal=True,artifact=v["artifact"]))
