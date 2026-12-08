@@ -8,11 +8,18 @@ import prepare_warm_fixture as warm
 from native_build import require,sha
 ROOT=Path(__file__).resolve().parent
 def change(path,edits):
-    s=path.read_text(encoding="utf-8-sig")
+    # Archived generated headers can contain legacy Windows comment bytes.
+    # Work on bytes, retaining BOM/non-ASCII and the original newline convention.
+    s=path.read_bytes()
+    crlf=b"\r\n" in s
+    if crlf:
+        require(b"\n" not in s.replace(b"\r\n",b""),"mixed line endings "+path.name)
     for a,b in edits:
-        require(s.count(a)==1,"padded overlay anchor "+path.name+" "+a[:80])
-        s=s.replace(a,b)
-    path.write_text(s,encoding="utf-8")
+        aa=a.encode("ascii");bb=b.encode("ascii")
+        if crlf:aa=aa.replace(b"\n",b"\r\n");bb=bb.replace(b"\n",b"\r\n")
+        require(s.count(aa)==1,"padded overlay anchor "+path.name+" "+a[:80])
+        s=s.replace(aa,bb)
+    path.write_bytes(s)
 def main():
     warm.PLAN=ROOT/"padded-build-plan.json";warm.main()
     d=Path("warm-build/candidate")
