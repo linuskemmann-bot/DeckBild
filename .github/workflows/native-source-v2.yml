@@ -1,0 +1,55 @@
+name: Native V2 shared source recipe (shadow replay)
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['tools/pipeline_v2/**','.github/workflows/native-source-v2.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: e747601ccb412636145d52094c07d41384dd84c8
+          sparse-checkout: fsr_compile_shaders.cpp
+          sparse-checkout-cone-mode: false
+          path: lab-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - name: Fetch exact model and three successful native build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir archived
+          python - <<'PY'
+          import json,subprocess,hashlib
+          from pathlib import Path
+          m=json.loads(Path("tools/pipeline_v2/native-source-plan.json").read_bytes())
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api","repos/linuskemmann-bot/DeckBild/"+path],timeout=45))
+          for v in m["variants"]+[dict(m["model"],id="model")]:
+              a=api("actions/artifacts/"+str(v["artifact"]))
+              r=api("actions/runs/"+str(v["run"]))
+              assert a["expired"] is False and a["digest"]=="sha256:"+v["sha256"] and a["workflow_run"]["id"]==v["run"] and r["conclusion"]=="success"
+              if "revision" in v:assert r["head_sha"]==v["revision"]
+              with (Path("archived")/(v["id"]+".zip")).open("xb") as f:
+                  subprocess.run(["gh","api","repos/linuskemmann-bot/DeckBild/actions/artifacts/"+str(v["artifact"])+"/zip"],stdout=f,check=True,timeout=100)
+          PY
+      - name: Reproduce generated shader and recorder sources without compiling another DLL
+        run: python tools/pipeline_v2/prepare_native.py tools/pipeline_v2/native-source-plan.json archived/model.zip lab-source/fsr_compile_shaders.cpp archived work replay.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-native-source-replay
+          path: replay.json
+          if-no-files-found: error
