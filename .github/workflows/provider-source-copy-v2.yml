@@ -1,0 +1,81 @@
+name: V2 source-built FSR internal identity copy (research only)
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['experiments/realism-lite/provider-source-copy/**','.github/workflows/provider-source-copy-v2.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  identity:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: c6efa6bf7f2027b3ec94f28578bb5965eabb9e55
+          path: sdk-source
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: v2-source-provider-baseline-RESEARCH-DO-NOT-INSTALL
+          run-id: 48124390012
+          github-token: ${{ github.token }}
+          path: reference
+      - name: Pin baseline and patch only exact source checkout
+        shell: pwsh
+        run: |
+          $pin='6da7183bda62273e4396c0f041cb1a444700db5dd15f42209593813693000170'
+          if ((Get-FileHash reference/RESEARCH-ONLY-amd_fidelityfx_dx12.dll -Algorithm SHA256).Hash.ToLowerInvariant() -ne $pin) { throw 'reference pin' }
+          New-Item -ItemType Directory -Path evidence
+          python experiments/realism-lite/provider-source-copy/patch-source.py sdk-source evidence/patch.json
+          if ($LASTEXITCODE -ne 0) { throw 'source patch' }
+      - name: Build patched research-only API from official source recipe
+        shell: pwsh
+        run: |
+          cmake -S sdk-source/ffx-api -B provider-build -G 'Visual Studio 17 2022' -A x64 -DFFX_API_BACKEND=DX12_X64 -DFFX_AUTO_COMPILE_SHADERS=ON
+          if ($LASTEXITCODE -ne 0) { throw 'configure' }
+          cmake --build provider-build --config Release --target amd_fidelityfx_dx12 --parallel 4 -- /p:CL_MPcount=4
+          if ($LASTEXITCODE -ne 0) { throw 'build' }
+          $dll='sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll'
+          if (!(Test-Path $dll)) { throw 'candidate missing' }
+          if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant() -eq '6da7183bda62273e4396c0f041cb1a444700db5dd15f42209593813693000170') { throw 'candidate identical' }
+          $headers=@(Get-ChildItem sdk-source,provider-build -Recurse -Filter ffx_fsr3upscaler_prepare_inputs_pass_permutations.h -File)
+          if ($headers.Count -lt 1 -or @($headers | Where-Object {(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne '0053e9d6ae3569aece0b4dddb673293eefbe8e01bc5d5d588a5bf5848402996c'}).Count -ne 0) { throw 'shader generation drift' }
+          @{baseline_sha256='6da7183bda62273e4396c0f041cb1a444700db5dd15f42209593813693000170';candidate_sha256=(Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant();fixture_only=$true;runtime_approved=$false} | ConvertTo-Json | Set-Content evidence/build.json
+      - name: Compile WARP-only source provider fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /I sdk-source\ffx-api\include experiments\realism-lite\provider-source-copy\source-fixture.cpp /Fe:source-fixture.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Run exact reference and candidate, active and bypass, with GPU fences and debug layer
+        shell: pwsh
+        run: |
+          $ref=(Resolve-Path reference/RESEARCH-ONLY-amd_fidelityfx_dx12.dll).Path
+          $cand=(Resolve-Path sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll).Path
+          foreach ($w in @(64,80)) {
+            foreach ($v in @('reference','copy')) {
+              $dll=if ($v -eq 'reference') {$ref} else {$cand}
+              $prefix="evidence/$v-$w"
+              cmd /c "source-fixture.exe `"$dll`" $prefix $w > $prefix.log 2>&1"
+              $rc=$LASTEXITCODE
+              Get-Content "$prefix.log"
+              if ($rc -ne 0) { throw "fixture failed $v $w" }
+            }
+          }
+          python experiments/realism-lite/provider-source-copy/verify-parity.py evidence
+          if ($LASTEXITCODE -ne 0) { throw 'parity' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v2-source-copy-evidence
+          path: |
+            evidence/*.json
+            evidence/*.log
+          if-no-files-found: warn
