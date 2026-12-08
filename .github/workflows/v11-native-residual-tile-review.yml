@@ -1,0 +1,278 @@
+name: REVIEW ONLY native V11 residual tile hardware candidate
+on:
+  push:
+    branches: [experimental/v11-residual-tile-2026-12-08]
+    paths: ['.github/workflows/v11-native-residual-tile-review.yml']
+  workflow_dispatch:
+concurrency:
+  group: v11-native-residual-tile-review
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  upstream-build:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: optiscaler/OptiScaler
+          ref: 90d9568d576d93ebb2d6c1c207596d21e9900651
+          path: upstream
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: e747601ccb412636145d52094c07d41384dd84c8
+          path: lab-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-headers
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - name: Fetch exact qualified V11 weights
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47446979368 | jq -e '.conclusion=="success" and .head_sha=="7d0103e8d1610cd632743c4f9e127dd149f9403b"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15901545881 | jq -e '.expired==false and .digest=="sha256:29fe78a709c20e68ca16eb7ab0ecabb1801062a903f90c9056743e1fe3050309" and .workflow_run.id==47446979368'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15901545881/zip > v11.zip
+          echo '29fe78a709c20e68ca16eb7ab0ecabb1801062a903f90c9056743e1fe3050309  v11.zip' | sha256sum -c
+          mkdir build
+          python experiments/realism-lite/d3d12/prepare-alpha-v11.py v11.zip experiments/realism-lite/d3d12/deckbild-qualified-weights.h build/model.json
+      - name: Compile real recorder and shader bytecode
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          copy /Y lab-source\fsr_compile_shaders.cpp build\fused-compile.cpp
+          if errorlevel 1 exit /b 1
+          python experiments\realism-lite\d3d12\prepare-fused-block-review.py experiments\realism-lite\d3d12 build\fused-compile.cpp
+          if errorlevel 1 exit /b 1
+          python experiments\realism-lite\d3d12\prepare-v11-specialization-review.py experiments\realism-lite\d3d12 parallel-pack
+          if errorlevel 1 exit /b 1
+          python experiments\realism-lite\d3d12\prepare-v11-specialization-review.py experiments\realism-lite\d3d12 fixed-cnn
+          if errorlevel 1 exit /b 1
+          python experiments\realism-lite\d3d12\prepare-v11-residual-tile-review.py experiments\realism-lite\d3d12
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT build\fused-compile.cpp /Fe:build\compile-shaders.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd experiments\realism-lite\d3d12
+          "%GITHUB_WORKSPACE%\build\compile-shaders.exe"
+          if errorlevel 1 exit /b 1
+          popd
+      - run: python experiments/realism-lite/optiscaler-input/instrument-submit-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-binding-observe.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-session-details.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-direct-inputs.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-live-readback.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-provider-identity.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-provider-binding.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-alpha-provider.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/instrument-alpha-review.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/prepare-rejection-diagnostic.py upstream
+      - run: python experiments/realism-lite/optiscaler-input/align-release-pe.py patch upstream
+      - uses: microsoft/setup-msbuild@v2
+      - name: Compile exact upstream with native owner-bound V11 bridge
+        working-directory: upstream
+        run: msbuild OptiScaler.sln /m /p:Configuration=Release /p:Platform=x64 /verbosity:minimal
+      - name: Test actual FFX input ABI and capture output
+        shell: pwsh
+        run: |
+          $ffx = @(Get-ChildItem upstream -Recurse -Filter ffx_upscale.h -File | Where-Object { $_.FullName -notmatch 'fsr2' })
+          if ($ffx.Count -eq 0) { throw 'SDK header not found' }
+          $dir = $ffx[0].Directory.FullName
+          $vs = "${env:ProgramFiles}\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmd /c "call `"$vs`" && cl /nologo /std:c++17 /EHsc /O2 /MT /I`"$dir`" /Iupstream\OptiScaler\inputs experiments\realism-lite\optiscaler-input\direct-input-test.cpp /Fe:direct-input-test.exe && direct-input-test.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Input ABI test failed' }
+      - name: Actual D3D12 passive binding completeness and denial test
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /Iupstream\OptiScaler\inputs experiments\realism-lite\optiscaler-input\alpha-binding-observe-test.cpp /Fe:alpha-binding-observe-test.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          alpha-binding-observe-test.exe
+          if errorlevel 1 exit /b 1
+      - name: Prepare review evidence only (no game installation or release)
+        shell: pwsh
+        run: |
+          $dlls = @(Get-ChildItem upstream/x64/Release -Recurse -Filter OptiScaler.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected one OptiScaler.dll' }
+          New-Item -ItemType Directory -Path review
+          Copy-Item $dlls[0].FullName review/OptiScaler.dll
+          python experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+          if ($LASTEXITCODE -ne 0) { throw 'Aligned PE verification failed' }
+          python -c "import os,pathlib; b=pathlib.Path('review/OptiScaler.dll').read_bytes(); expected=b'stage=live_readback_identity run=%s build='+os.environ['GITHUB_SHA'].encode(); print('marker=',b'stage=live_readback_identity' in b,'sha=',os.environ['GITHUB_SHA'].encode() in b); assert expected in b; print('PASS embedded exact checkout revision and identity format literal')"
+          if ($LASTEXITCODE -ne 0) { throw 'Identity witness missing from binary' }
+          (Get-FileHash review/OptiScaler.dll -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii review/OptiScaler.sha256
+          git -C upstream diff --binary | Set-Content -Encoding utf8 review/upstream.patch
+          Copy-Item upstream/OptiScaler/inputs/RealismSubmitObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismListLifecycle.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismBindingObserve.h review/
+          Copy-Item upstream/OptiScaler/inputs/RealismSessionDetails.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildGameInput.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildLiveReadback.h review/
+          Copy-Item upstream/OptiScaler/inputs/runway-*.h review/
+          Copy-Item upstream/OptiScaler/inputs/DeckBildAlphaProvider.h review/
+          Copy-Item upstream/OptiScaler/inputs/deckbild-*.h review/
+          Copy-Item build/model.json review/model.json
+          Copy-Item experiments/realism-lite/d3d12/runway-fused-compose-review.hlsl review/
+          Copy-Item build/fused-compile.cpp review/
+          Copy-Item experiments/realism-lite/d3d12/runway-cnn.hlsl review/
+          Copy-Item experiments/realism-lite/d3d12/runway-scene-pool.hlsl review/
+          Copy-Item experiments/realism-lite/d3d12/runway-fused-block-*.hlsli review/
+          Copy-Item upstream/OptiScaler/inputs/alpha-native-review-* review/
+          @{"purpose"="nonshippable_active_owned_renderer_review";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"actual_game_route"=$false;"runtime_approved"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alpha-native-RESIDUAL-TILE-REVIEW-DO-NOT-INSTALL
+          path: review/
+          if-no-files-found: error
+          retention-days: 30
+
+  wine:
+    needs: upstream-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: alpha-native-RESIDUAL-TILE-REVIEW-DO-NOT-INSTALL
+          path: review
+      - name: Retrieve exact physically measured specialized reference and independent caller
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48085658750 | jq -e '.conclusion=="success" and .head_sha=="76816b2e423ee11f7e35bdf5b89b6e91dafbe76e"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48076347497 | jq -e '.conclusion=="success" and .head_sha=="24c2e15b70f8c3202f4f8461e5f52cd9a32e483d"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/16174293077 | jq -e '.expired==false and .digest=="sha256:a11034af20e76ba019659d1c0f688e4a81c5876a22bd451f5c93f987d4ab55b3" and .workflow_run.id==48076347497'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/16174293077/zip > reference.zip
+          echo 'a11034af20e76ba019659d1c0f688e4a81c5876a22bd451f5c93f987d4ab55b3  reference.zip' | sha256sum -c
+          unzip -q reference.zip -d reference
+          (cd reference && echo '97b61f28b58f5c3b7d2c86393c60c722cf2495c61900ec383d1066f427a74f94  OptiScaler.dll' | sha256sum -c)
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/47628252350 | jq -e '.conclusion=="success" and .head_sha=="45e74daae5b7a180d4e37f103e6a0e511e7b2c24"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15978128370 | jq -e '.expired==false and .digest=="sha256:e2a97f3f382048f7db4e09697fd35812f5f817cc72a93dafdb99ca1aa587cf83" and .workflow_run.id==47628252350'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15978128370/zip > caller.zip
+          echo 'e2a97f3f382048f7db4e09697fd35812f5f817cc72a93dafdb99ca1aa587cf83  caller.zip' | sha256sum -c
+          unzip -q caller.zip -d caller
+          (cd caller && echo 'da35d91f376b75b824b23f5c72cd09f5c7dec8d5f7b38a2dff224929aba1b943  alpha-native-owner.exe' | sha256sum -c)
+          test "$(tr -d '\r\n' < caller/Caller.revision)" = 45e74daae5b7a180d4e37f103e6a0e511e7b2c24
+          cp caller/alpha-native-owner.exe reference/
+          (cd review && echo "$(tr -d '\r\n' < OptiScaler.sha256)  OptiScaler.dll" | sha256sum -c)
+          cmp reference/alpha-native-review-abi.h review/alpha-native-review-abi.h
+          cmp reference/deckbild-qualified-weights.h review/deckbild-qualified-weights.h
+          python3 - <<'PY'
+          import json,re,pathlib,os
+          a,b=[pathlib.Path(x) for x in ("reference","review")]
+          raw=lambda p,n:(p/n).read_bytes()
+          for p in (a,b):
+              m=json.loads(raw(p,"evidence.json"))
+              assert m["runtime_approved"] is False and m["actual_game_route"] is False
+          assert json.loads(raw(a,"evidence.json"))["host_commit"]=="24c2e15b70f8c3202f4f8461e5f52cd9a32e483d"
+          assert json.loads(raw(b,"evidence.json"))["host_commit"]==os.environ["GITHUB_SHA"]
+          def shader(p,n):
+              return re.search(rb'static const unsigned char deckbild_'+n.encode()+rb'\[\]=\{[^}]+\};',raw(p,"deckbild-precompiled.h")).group(0)
+          for n in ("compose50","compose51","read50","read51","pack50","pack51"):
+              assert shader(a,n)==shader(b,n),"unrelated shader changed"
+          for n in ("cnn50","cnn51"):
+              assert shader(a,n)!=shader(b,n),"candidate shader unchanged"
+          recorder=raw(b,"runway-host-recorder.h")
+          assert b"l->Dispatch((W+15)/16,(H+7)/8,1);" in recorder and b"l->Dispatch(gx,gy,1);" in recorder
+          assert b"dispatch(4," not in recorder and b"dispatch(5,0,1,dep,off,size)" in recorder and b"dispatch(5,dep,4,0,off,size)" in recorder
+          assert json.loads(raw(a,"model.json"))==json.loads(raw(b,"model.json"))
+          print("EXACT_DEVICE_REFERENCE_CALLER_WEIGHTS_AND_SPECIALIZED_SHADER_PASS")
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: 45e74daae5b7a180d4e37f103e6a0e511e7b2c24
+          path: reference-verifier
+          sparse-checkout: experiments/realism-lite/optiscaler-input
+          persist-credentials: false
+      - run: python3 experiments/realism-lite/optiscaler-input/align-release-pe.py verify review/OptiScaler.dll
+      - name: Install pinned Wine VKD3D DXVK and software Vulkan
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine64 mesa-vulkan-drivers vulkan-tools xvfb xauth zstd
+          test -x /usr/lib/wine/wine64
+          /usr/lib/wine/wine64 --version
+          curl -fL --retry 4 -o vkd3d.tar.zst https://github.com/HansKristian-Work/vkd3d-proton/releases/download/v3.0.1/vkd3d-proton-3.0.1.tar.zst
+          echo '3cf2315522af5e43605ef6d3c41dad91387040bf97199934f3f7ab76caaa2f0c  vkd3d.tar.zst' | sha256sum -c
+          tar --zstd -xf vkd3d.tar.zst
+          curl -fL --retry 4 -o dxvk.tar.gz https://github.com/doitsujin/dxvk/releases/download/v2.7.1/dxvk-2.7.1.tar.gz
+          echo 'd85ce7c79f57ecd765aaa1b9e7007cb875e6fde9f6d331df799bce73d513ce87  dxvk.tar.gz' | sha256sum -c
+          tar -xf dxvk.tar.gz
+          mkdir -p baseline/{bypass,limit,probe} fused/{bypass,limit,probe}
+          for d in baseline/{bypass,limit,probe} fused/{bypass,limit,probe}; do
+            cp reference/alpha-native-owner.exe "$d/"
+            if [[ "$d" == baseline/* ]]; then lib=reference; else lib=review; fi
+            ln -s "$PWD/$lib/OptiScaler.dll" "$d/dxgi.dll"
+            cp "$(find dxvk-2.7.1 -path '*/x64/dxgi.dll' -print -quit)" "$d/dxgi-original.dll"
+            cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12.dll' -print -quit)" "$d/"
+            cp "$(find vkd3d-proton-3.0.1 -path '*/x64/d3d12core.dll' -print -quit)" "$d/"
+            find ffx-sdk/Kits/FidelityFX/signedbin -maxdepth 1 -name '*.dll' -exec cp '{}' "$d/" \;
+            test -f "$d/amd_fidelityfx_loader_dx12.dll"
+            objdump -p "$d/amd_fidelityfx_loader_dx12.dll" > "$d/loader-exports.txt"
+            for name in ffxCreateContext ffxDestroyContext ffxQuery ffxDispatch; do
+              grep -Eq "[[:space:]]$name$" "$d/loader-exports.txt"
+            done
+            printf '[Inputs]\nEnableFfxInputs=true\nUseFfxInputs=false\nEnableHotSwapping=true\n[FrameGen]\nEnabled=false\n[Hotfix]\nCheckForUpdate=false\n[Log]\nLogToFile=true\nLogLevel=2\nSingleFile=true\nLogFileName=DeckBildFSRObservation.log\n' > "$d/OptiScaler.ini"
+          done
+      - name: Actual V11 execution inside the native review DLL
+        run: |
+          set -euo pipefail
+          export WINEARCH=win64 DXVK_FILTER_DEVICE_NAME=llvmpipe VKD3D_DEBUG=info
+          export VK_ICD_FILENAMES="$(find /usr/share/vulkan/icd.d -iname '*lvp*.json' -print -quit)"
+          export WINEDLLOVERRIDES='dxgi,d3d12,d3d12core=n,b'
+          export DECKBILD_REALISM_SUBMIT_OBSERVE=0 DECKBILD_REALISM_LIVE_READBACK=0
+          test -f "$VK_ICD_FILENAMES"
+          for variant in baseline fused; do
+            for mode in bypass limit probe; do
+              (cd "$variant/$mode"; export WINEPREFIX="$RUNNER_TEMP/native-fusion-$variant-$mode"; xvfb-run -a /usr/lib/wine/wine64 ./alpha-native-owner.exe "Z:$PWD/amd_fidelityfx_loader_dx12.dll" out 853 533 1280 800 "$mode" > stdout.log 2>&1) || { cat "$variant/$mode/stdout.log"; exit 1; }
+              cat "$variant/$mode/stdout.log"
+            done
+          done
+          python3 -m venv verify-env
+          verify-env/bin/pip install numpy==1.26.4
+          verify-env/bin/python experiments/realism-lite/optiscaler-input/verify-native-fusion-comparison.py . reference-verifier/experiments/realism-lite/optiscaler-input/verify-alpha-native-review.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-v11-residual-tile-comparison-evidence
+          path: |
+            baseline/*/stdout.log
+            fused/*/stdout.log
+            baseline/report.json
+            fused/report.json
+            fusion-comparison.json
+          if-no-files-found: warn
