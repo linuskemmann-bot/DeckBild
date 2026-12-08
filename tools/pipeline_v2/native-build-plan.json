@@ -1,0 +1,64 @@
+{
+  "schema": "deckbild-native-build-plan-v2",
+  "contract": "v11-fp32-11x16-dilation-1-4",
+  "mode": "review-only",
+  "model": {
+    "run": 47446979368,
+    "revision": "7d0103e8d1610cd632743c4f9e127dd149f9403b",
+    "artifact": 15901545881,
+    "sha256": "29fe78a709c20e68ca16eb7ab0ecabb1801062a903f90c9056743e1fe3050309"
+  },
+  "compiler_revision": "e747601ccb412636145d52094c07d41384dd84c8",
+  "upstream_revision": "90d9568d576d93ebb2d6c1c207596d21e9900651",
+  "sdk_revision": "7539ae8b6568ad29ed78a753404351daf3b5cca7",
+  "reference": {
+    "run": 48076347497,
+    "revision": "24c2e15b70f8c3202f4f8461e5f52cd9a32e483d",
+    "artifact": 16174293077,
+    "sha256": "a11034af20e76ba019659d1c0f688e4a81c5876a22bd451f5c93f987d4ab55b3",
+    "dll_sha256": "97b61f28b58f5c3b7d2c86393c60c722cf2495c61900ec383d1066f427a74f94"
+  },
+  "caller": {
+    "run": 47628252350,
+    "revision": "45e74daae5b7a180d4e37f103e6a0e511e7b2c24",
+    "artifact": 15978128370,
+    "sha256": "e2a97f3f382048f7db4e09697fd35812f5f817cc72a93dafdb99ca1aa587cf83",
+    "exe_sha256": "da35d91f376b75b824b23f5c72cd09f5c7dec8d5f7b38a2dff224929aba1b943"
+  },
+  "variants": [
+    {
+      "id": "pack-stem",
+      "transform": "pack-stem",
+      "changed_shaders": [
+        "pack50",
+        "pack51"
+      ],
+      "software_run": 48086788790,
+      "software_revision": "228fc96464fa11f09bffce58ad4876f089b0e9f5",
+      "historical_build": {
+        "run": 48087507401,
+        "revision": "e340e021e7b1cfbd2f8eeeda688e3164fede4ab0",
+        "artifact": 16178664447,
+        "sha256": "990f742a577ac471ba63ffa6e1fe4d90525d0434d8c3184381bafd187849ba2a"
+      }
+    },
+    {
+      "id": "tile",
+      "transform": "residual-tile",
+      "changed_shaders": [
+        "cnn50",
+        "cnn51"
+      ],
+      "software_run": 48085658750,
+      "software_revision": "76816b2e423ee11f7e35bdf5b89b6e91dafbe76e",
+      "historical_build": {
+        "run": 48086418971,
+        "revision": "fa45d09601864566c34121f463a309f0f8e046fa",
+        "artifact": 16180620924,
+        "sha256": "30dfe13bba32fb346306484ad68e29b5c7d1484c217b57553f6a6204d88c88d4"
+      }
+    }
+  ],
+  "runtime_approved": false,
+  "physical_game_approved": false
+}
