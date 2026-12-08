@@ -1,6 +1,10 @@
 name: V2 source-built FSR full V11 reset-only model (research only)
-# Historical research retained. Reopen only through an explicit research run.
+# Scoped research rebuild for the specific context-storage correction.
+# No product publication, device activation or broader native matrix trigger.
 on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['.github/workflows/provider-model-integration-v2.yml','experiments/realism-lite/provider-model-integration/patch-model.py','experiments/realism-lite/provider-model-integration/provider-pipeline-storage.h']
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +35,15 @@ jobs:
           run-id: 47446979368
           github-token: ${{ github.token }}
           path: original-model
+      - name: Check provider pipeline storage on Windows before SDK compilation
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\provider-model-integration\test-provider-pipeline-storage.cpp /Fe:storage-test.exe
+          if errorlevel 1 exit /b 1
+          storage-test.exe
+          if errorlevel 1 exit /b 1
       - name: Pin and pack exactly the qualified V11 weights
         shell: pwsh
         run: |
