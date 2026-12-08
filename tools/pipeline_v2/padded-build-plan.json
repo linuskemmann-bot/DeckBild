@@ -1,0 +1,21 @@
+{
+  "schema": "deckbild-warm-build-plan-v1",
+  "profile": "800p",
+  "contract": "v11-fp32-11x16-dilation-1-4",
+  "sdk_revision": "7539ae8b6568ad29ed78a753404351daf3b5cca7",
+  "reference": {
+    "run": 48076347497,
+    "revision": "24c2e15b70f8c3202f4f8461e5f52cd9a32e483d",
+    "artifact": 16174293077,
+    "sha256": "a11034af20e76ba019659d1c0f688e4a81c5876a22bd451f5c93f987d4ab55b3"
+  },
+  "candidate": {
+    "run": 48151504121,
+    "revision": "649a41014225f3e67031e6f429482ab5bad19131",
+    "artifact": 16211062533,
+    "sha256": "b2a278505ec8cbb74bbd8d837281f7afed26a89851bfef5ca57361c4e0250c6c"
+  },
+  "candidate_id": "pack-stem-tile",
+  "runtime_approved": false,
+  "physical_game_approved": false
+}
