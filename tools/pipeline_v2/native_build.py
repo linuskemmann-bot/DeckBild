@@ -7,6 +7,16 @@ import argparse,hashlib,json,os,re,shutil,subprocess,sys,zipfile
 from pathlib import Path
 from prepare_native import apply,require,sha,ROOT,SRC,FILES
 PLAN=Path(__file__).with_name("native-build-plan.json")
+def plan_digest():
+    """Hash the committed plan bytes; allow only checkout line-ending conversion."""
+    revision=subprocess.check_output(["git","-C",str(ROOT),"rev-parse","HEAD"],text=True,timeout=10).strip()
+    require(revision==os.environ.get("GITHUB_SHA",revision),"plan checkout revision")
+    path=PLAN.relative_to(ROOT).as_posix()
+    committed=subprocess.check_output(["git","-C",str(ROOT),"show",revision+":"+path],timeout=10)
+    checkout=PLAN.read_bytes()
+    require(checkout.replace(b"\r\n",b"\n")==committed.replace(b"\r\n",b"\n"),"plan worktree drift")
+    return hashlib.sha256(committed).hexdigest()
+
 SHADERS=("compose50","compose51","read50","read51","cnn50","cnn51","pack50","pack51")
 VARIANTS={"pack-stem":("pack-stem",("pack50","pack51")),"tile":("residual-tile",("cnn50","cnn51")),
           "pack-stem-tile":(["pack-stem","residual-tile"],("pack50","pack51","cnn50","cnn51"))}
@@ -103,7 +113,7 @@ def verify_inputs(m,v):
 def fixture_receipt(m,key):
     """Bind the compiled WARP fixture to the same header used by native build."""
     p=Path("build")
-    r=dict(schema="deckbild-v2-fixture-build-v1",variant=key,run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=sha(PLAN),exe_sha256=sha(p/"alpha-fixture.exe"),header_sha256=sha(SRC/"deckbild-precompiled.h"),model_sha256=sha(SRC/"deckbild-qualified-weights.h"),recorder_sha256=sha(SRC/"runway-host-recorder.h"),runtime_approved=False)
+    r=dict(schema="deckbild-v2-fixture-build-v1",variant=key,run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=plan_digest(),exe_sha256=sha(p/"alpha-fixture.exe"),header_sha256=sha(SRC/"deckbild-precompiled.h"),model_sha256=sha(SRC/"deckbild-qualified-weights.h"),recorder_sha256=sha(SRC/"runway-host-recorder.h"),runtime_approved=False)
     if key=="reference":
         fetch(m["reference"],Path("reference.zip"))
         with zipfile.ZipFile("reference.zip") as z:
@@ -116,7 +126,7 @@ def fixture_receipt(m,key):
     print("V2_FIXTURE_BUILD_BOUND",key,flush=True)
 def read_fixture(path,key):
     r=json.loads((path/"fixture-receipt.json").read_bytes())
-    require(set(r)=={"schema","variant","run_id","revision","plan_sha256","exe_sha256","header_sha256","model_sha256","recorder_sha256","runtime_approved","native_dll_sha256"} and r["schema"]=="deckbild-v2-fixture-build-v1" and r["variant"]==key and r["run_id"]==os.environ["GITHUB_RUN_ID"] and r["revision"]==os.environ["GITHUB_SHA"] and r["plan_sha256"]==sha(PLAN) and r["runtime_approved"] is False,"fixture receipt")
+    require(set(r)=={"schema","variant","run_id","revision","plan_sha256","exe_sha256","header_sha256","model_sha256","recorder_sha256","runtime_approved","native_dll_sha256"} and r["schema"]=="deckbild-v2-fixture-build-v1" and r["variant"]==key and r["run_id"]==os.environ["GITHUB_RUN_ID"] and r["revision"]==os.environ["GITHUB_SHA"] and r["plan_sha256"]==plan_digest() and r["runtime_approved"] is False,"fixture receipt")
     require(sha(path/"alpha-fixture.exe")==r["exe_sha256"],"fixture executable")
     for k in ("exe_sha256","header_sha256","model_sha256","recorder_sha256","native_dll_sha256"):require(re.fullmatch("[a-f0-9]{64}",r[k]),"fixture digest")
     return r
@@ -127,14 +137,14 @@ def warp_finish(m,v,profile):
     r=json.loads(Path("evidence/report.json").read_bytes());dim=PROFILES[profile]
     require(r["schema"]=="v2-fp32-candidate-v1" and r["candidate"]==v["id"] and r["status"]=="passed" and r["fixture_only"] is True and r["runtime_approved"] is False and r["physical_game_approved"] is False and r["render"]==list(dim[:2]) and r["output"]==list(dim[2:]),"WARP result identity")
     require(len(r["runs"])==6 and all(len(x)==3 for x in r["runs"].values()) and len(r["comparisons"])==3 and all(x["active_bit_exact"] is True and x["control_bit_exact"] is True for x in r["comparisons"]),"WARP parity")
-    out=dict(schema="deckbild-v2-warp-receipt-v1",variant=v["id"],profile=profile,run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=sha(PLAN),dll_sha256=cand["native_dll_sha256"],fixture_sha256=cand["exe_sha256"],reference_fixture_sha256=ref["exe_sha256"],frames=18,exact_active_pairs=3,runtime_approved=False)
+    out=dict(schema="deckbild-v2-warp-receipt-v1",variant=v["id"],profile=profile,run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=plan_digest(),dll_sha256=cand["native_dll_sha256"],fixture_sha256=cand["exe_sha256"],reference_fixture_sha256=ref["exe_sha256"],frames=18,exact_active_pairs=3,runtime_approved=False)
     Path("evidence/warp-receipt.json").write_text(json.dumps(out,sort_keys=True,indent=2)+"\n")
     print("V2_FRESH_WARP_QUALIFIED",v["id"],profile,flush=True)
 def aggregate(m):
     rows=[]
     for v in m["variants"]:
         root=Path("receipts");key=v["id"];n=json.loads((root/("native-v2-"+key+"-comparison-evidence")/"native-receipt.json").read_bytes())
-        identity=dict(run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=sha(PLAN),variant=key)
+        identity=dict(run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=plan_digest(),variant=key)
         require(n["schema"]=="deckbild-native-build-receipt-v2" and all(n[k]==val for k,val in identity.items()) and n["frames"]==18 and n["exact_pairs"]==9 and n["runtime_approved"] is False and n["physical_game_approved"] is False,"native receipt")
         require(n["historical_shader_identity"]==(m["mode"]=="review-only"),"qualification mode")
         w=[]
@@ -150,7 +160,7 @@ def aggregate(m):
 def finish(m,v):
     r=json.loads(Path("fusion-comparison.json").read_bytes())
     require(r["status"]=="passed" and len(r["comparisons"])==9 and all(c["bit_exact"] is True for c in r["comparisons"]) and r["runtime_approved"] is False and r["physical_game_approved"] is False and r["physical_hardware_attested"] is False,"native result")
-    out=dict(schema="deckbild-native-build-receipt-v2",variant=v["id"],run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=sha(PLAN),dll_sha256=sha(Path("review/OptiScaler.dll")),historical_shader_identity=m["mode"]=="review-only",frames=18,exact_pairs=9,fixture_only=True,runtime_approved=False,physical_game_approved=False)
+    out=dict(schema="deckbild-native-build-receipt-v2",variant=v["id"],run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=plan_digest(),dll_sha256=sha(Path("review/OptiScaler.dll")),historical_shader_identity=m["mode"]=="review-only",frames=18,exact_pairs=9,fixture_only=True,runtime_approved=False,physical_game_approved=False)
     Path("native-receipt.json").write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
     print("V2_NATIVE_BUILD_QUALIFIED",v["id"],flush=True)
 if __name__=="__main__":

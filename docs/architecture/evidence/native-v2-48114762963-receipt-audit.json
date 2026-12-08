@@ -1,0 +1,59 @@
+{
+  "schema": "deckbild-v2-receipt-audit-v1",
+  "run": 48114762963,
+  "revision": "e9391b9dd935a2a74bbe2705a2e992f647a95a79",
+  "variant": "pack-stem-tile",
+  "original_workflow_conclusion": "failure",
+  "original_failed_job": 147658011051,
+  "reason": "plan digest computed from platform-dependent LF/CRLF checkout bytes; both reproduce exact committed plan content modulo line endings",
+  "plan_sha256_lf": "bd3d007a7ce533c8dd527605eb7160ae3b2ec1f84539e1572ef0e1b4e797a410",
+  "plan_sha256_crlf": "ff413a1041d6fde4b56deb68a320599e09f77867c3711f1385247032b7eef2c1",
+  "candidate_dll_sha256": "53284f7e1a943b980cdb990aa6a3f6a3abdcfdb66a84a655bce24c92304a30dc",
+  "reference_fixture_sha256": "3134a5a3056abb2af7673b2e377bd9ef31bab7bafa131024e4b069810a6f6150",
+  "candidate_fixture_sha256": "58b9067ca77cde9145da2d0aba005cd69632b0b9592a6c4975d20f53645130ec",
+  "checked_artifacts": [
+    {
+      "id": 16194240452,
+      "sha256": "0bc1ed9179c2b334c0388406e5549e3f281c4aca8f87cf6164d8c394a488ae71"
+    },
+    {
+      "id": 16193121872,
+      "sha256": "3bfd4c11ce45c7b9fba1e211deb13b1df439b2017a86b621d2ae46de3730c484"
+    },
+    {
+      "id": 16192592778,
+      "sha256": "5a6c7467a04ac5cfbf7829555b5080d624ebf107de0331ee97c5b1ecc13dd8f2"
+    },
+    {
+      "id": 16192263545,
+      "sha256": "8b19489a010cb1e7a35b034880e9c30e0f33a3281ab1236ee0ad570b5e78274f"
+    },
+    {
+      "id": 16193126354,
+      "sha256": "adaa561ac4646bf2914dc72c6f7b86f4a41a9aa31cfe6c82e092539f5cbbd8f4"
+    },
+    {
+      "id": 16192981741,
+      "sha256": "e1209c8fd98a2dce92bcb34e4fda7739d2bb7481d5ab42f044f4a366ee4496f3"
+    }
+  ],
+  "manual_audit": {
+    "status": "passed",
+    "warp_profiles": [
+      "800p",
+      "glasses",
+      "900p"
+    ],
+    "warp_frames": 54,
+    "warp_exact_active_pairs": 9,
+    "wine_frames": 18,
+    "wine_exact_pairs": 9,
+    "fixture_binary_hashes_verified": 2,
+    "receipt_revision_run_variant_profile_dll_hashes_verified": true,
+    "matching_model_header_hashes": true
+  },
+  "automatic_gate_approved": false,
+  "runtime_approved": false,
+  "physical_game_approved": false,
+  "physical_hardware_attested": false
+}
