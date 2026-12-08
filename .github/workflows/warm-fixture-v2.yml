@@ -1,14 +1,17 @@
-name: V2 repeated fixture benchmark contract
+name: V2 repeated fixture benchmark contract and software qualification
 on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
     paths:
       - 'tools/pipeline_v2/warm_fixture.py'
       - 'tools/pipeline_v2/test_warm_fixture.py'
+      - 'tools/pipeline_v2/prepare_warm_fixture.py'
+      - 'tools/pipeline_v2/warm-build-plan.json'
       - '.github/workflows/warm-fixture-v2.yml'
       - 'experiments/realism-lite/d3d12/alpha-device-format-fixture.cpp'
 permissions:
   contents: read
+  actions: read
 jobs:
   contract:
     runs-on: ubuntu-24.04
@@ -19,3 +22,65 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s tools/pipeline_v2 -p test_warm_fixture.py -v
       - run: python3 tools/pipeline_v2/warm_fixture.py --help
+  software:
+    needs: contract
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+            Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - name: Verify native review archive identities and reuse actual compiled shaders
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/pipeline_v2/prepare_warm_fixture.py
+      - name: Compile only the repeated fixture callers (no new native review DLL)
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include warm-build\reference\alpha-device-format-fixture.cpp /Fo:warm-build\reference\alpha-fixture.obj /Fe:warm-build\reference\alpha-fixture.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I ffx-sdk\Kits\FidelityFX\api\include /I ffx-sdk\Kits\FidelityFX\upscalers\include warm-build\candidate\alpha-device-format-fixture.cpp /Fo:warm-build\candidate\alpha-fixture.obj /Fe:warm-build\candidate\alpha-fixture.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Verify official FSR SDK signatures and hashes
+        shell: pwsh
+        run: |
+          $dir='ffx-sdk/Kits/FidelityFX/signedbin'
+          foreach ($n in @('amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll')) {
+            if ((Get-AuthenticodeSignature "$dir/$n").Status -ne 'Valid') { throw 'SDK signature' }
+          }
+          if ((Get-FileHash "$dir/amd_fidelityfx_loader_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb') { throw 'backend pin' }
+          if ((Get-FileHash "$dir/amd_fidelityfx_upscaler_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace') { throw 'upscaler pin' }
+      - name: Execute 96 synthetic frames in four counterbalanced WARP processes
+        shell: pwsh
+        working-directory: experiments/realism-lite/d3d12
+        run: |
+          $ref="../../../warm-build/reference/alpha-fixture.exe"
+          $cand="../../../warm-build/candidate/alpha-fixture.exe"
+          $loader="../../../ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll"
+          $plan=Get-Content ../../../tools/pipeline_v2/warm-build-plan.json -Raw | ConvertFrom-Json
+          python ../../../tools/pipeline_v2/warm_fixture.py --reference $ref --candidate $cand --loader $loader --reference-sha256 (Get-FileHash $ref -Algorithm SHA256).Hash.ToLowerInvariant() --candidate-sha256 (Get-FileHash $cand -Algorithm SHA256).Hash.ToLowerInvariant() --loader-sha256 (Get-FileHash $loader -Algorithm SHA256).Hash.ToLowerInvariant() --profile $plan.profile --output ../../../warm-evidence
+          if ($LASTEXITCODE -ne 0) { throw 'Repeated software fixture failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v2-warm-software-evidence
+          path: |
+            warm-build/input-evidence.json
+            warm-evidence/
+          if-no-files-found: warn
