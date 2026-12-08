@@ -21,9 +21,19 @@ struct Parameters {
  float previousNearM=0,previousFarM=0,pad0=0,pad1=0;
 };
 static_assert(sizeof(Parameters)==80);
-inline bool Texture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,DXGI_FORMAT f){
+// Only an explicit renderer owner may opt into the additional read-state contract.
+inline bool ModelReadState(uint32_t state,bool combined) noexcept{
+ return state==FFX_API_RESOURCE_STATE_COMPUTE_READ||
+        (combined&&state==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+}
+inline D3D12_RESOURCE_STATES NativeModelReadState(uint32_t state) noexcept{
+ return state==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ?
+   D3D12_RESOURCE_STATES(D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE):
+   D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+}
+inline bool Texture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,DXGI_FORMAT f,bool combined=false){
  auto* t=static_cast<ID3D12Resource*>(r.resource);
- if(!Device(d,t)||r.state!=FFX_API_RESOURCE_STATE_COMPUTE_READ)return false;
+ if(!Device(d,t)||!ModelReadState(r.state,combined))return false;
  auto a=t->GetDesc();auto b=ffxApiGetResourceDX12(t,FFX_API_RESOURCE_STATE_COMPUTE_READ).description;
  return a.Dimension==D3D12_RESOURCE_DIMENSION_TEXTURE2D&&a.Width==w&&a.Height==h&&a.Format==f&&
  a.MipLevels==1&&a.DepthOrArraySize==1&&a.SampleDesc.Count==1&&!(a.Flags&D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE)&&
@@ -32,19 +42,19 @@ inline bool Texture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,DXGI_F
 }
 // Opt-in planar depth path for the exact observed D32S8 resource family.
 // Only plane zero is sampled. Resource/state/owner evidence is still mandatory.
-inline bool DepthTexture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,bool planar){
- if(!planar)return Texture(d,r,w,h,DXGI_FORMAT_R32_FLOAT);
+inline bool DepthTexture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,bool planar,bool combined=false){
+ if(!planar)return Texture(d,r,w,h,DXGI_FORMAT_R32_FLOAT,combined);
  auto* t=static_cast<ID3D12Resource*>(r.resource);
- if(!Device(d,t)||r.state!=FFX_API_RESOURCE_STATE_COMPUTE_READ)return false;
+ if(!Device(d,t)||!ModelReadState(r.state,combined))return false;
  const auto a=t->GetDesc();
  D3D12_FEATURE_DATA_FORMAT_INFO info{a.Format,0};
  if(a.Flags!=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL||a.Layout!=D3D12_TEXTURE_LAYOUT_UNKNOWN||
     FAILED(d->CheckFeatureSupport(D3D12_FEATURE_FORMAT_INFO,&info,sizeof(info)))||info.PlaneCount!=2)return false;
- return Texture(d,r,w,h,DXGI_FORMAT_R32G8X24_TYPELESS)&&
+ return Texture(d,r,w,h,DXGI_FORMAT_R32G8X24_TYPELESS,combined)&&
    r.description.format==FFX_API_SURFACE_FORMAT_R32_FLOAT&&r.description.flags==FFX_API_RESOURCE_FLAGS_NONE&&r.description.mipCount==1;
 }
-inline bool ColorTexture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,bool typedHalf){
- return Texture(d,r,w,h,typedHalf?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R32G32B32A32_FLOAT);
+inline bool ColorTexture(ID3D12Device* d,const FfxApiResource& r,UINT w,UINT h,bool typedHalf,bool combined=false){
+ return Texture(d,r,w,h,typedHalf?DXGI_FORMAT_R16G16B16A16_FLOAT:DXGI_FORMAT_R32G32B32A32_FLOAT,combined);
 }
 inline bool Frustum(float n,float f,bool reverse,bool infinite,float& a,float& b){
  if(!std::isfinite(n)||n<=0||(!infinite&&(!std::isfinite(f)||f<=n)))return false;
@@ -76,7 +86,7 @@ inline bool Fsr316RawHistoryMotion(const ffxDispatchDescUpscale& current,
 }
 inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,const ffxDispatchDescUpscale& previous,
  ID3D12GraphicsCommandList* owned,const Evidence& e,UINT flags,UINT previousFlags,bool linear,
- float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false,bool typedHalfMotion=false,bool planarDepth=false){
+ float signedX,float signedY,float jitterX,float jitterY,Parameters& out,bool typedHalfColor=false,bool sameHostList=false,bool extendedRender=false,bool typedHalfMotion=false,bool planarDepth=false,bool combined=false){
  if(!device||!owned||!Device(device,owned)||owned->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT||
  !e.preUI||!e.native||!e.encoding||!e.projection||!e.motion||!e.states||!e.ownership||(!sameHostList&&!e.dedicatedList)||!e.externalFGOff||
  (!current.reset&&!e.history)||current.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||previous.header.type!=FFX_API_DISPATCH_DESC_TYPE_UPSCALE||
@@ -86,9 +96,9 @@ inline bool Prepare(ID3D12Device* device,const ffxDispatchDescUpscale& current,c
  const UINT w=current.renderSize.width,h=current.renderSize.height;
  RenderPlan plan{};
  if((extendedRender?!PlanRender(w,h,plan):(w<4||h<4||w>1280||h>800))||previous.renderSize.width!=w||previous.renderSize.height!=h)return false;
- if(!ColorTexture(device,current.color,w,h,typedHalfColor)||
- !DepthTexture(device,current.depth,w,h,planarDepth)||
- !Texture(device,current.motionVectors,w,h,typedHalfMotion?DXGI_FORMAT_R16G16_FLOAT:DXGI_FORMAT_R32G32_FLOAT)||
+ if(!ColorTexture(device,current.color,w,h,typedHalfColor,combined)||
+ !DepthTexture(device,current.depth,w,h,planarDepth,combined)||
+ !Texture(device,current.motionVectors,w,h,typedHalfMotion?DXGI_FORMAT_R16G16_FLOAT:DXGI_FORMAT_R32G32_FLOAT,combined)||
  !ColorTexture(device,previous.color,w,h,typedHalfColor)||
  !DepthTexture(device,previous.depth,w,h,planarDepth))return false;
  std::array<void*,5> resources={current.color.resource,current.depth.resource,current.motionVectors.resource,previous.color.resource,previous.depth.resource};
