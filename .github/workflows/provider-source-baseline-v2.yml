@@ -1,0 +1,55 @@
+name: V2 isolated source-build feasibility (FSR 3.1.4 research only)
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['.github/workflows/provider-source-baseline-v2.yml']
+permissions:
+  contents: read
+jobs:
+  source-build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: c6efa6bf7f2027b3ec94f28578bb5965eabb9e55
+          path: sdk-source
+          persist-credentials: false
+      - name: Confirm exact older open-source SDK, not the current signed provider
+        shell: pwsh
+        run: |
+          $rev = (git -C sdk-source rev-parse HEAD).Trim()
+          if ($rev -ne 'c6efa6bf7f2027b3ec94f28578bb5965eabb9e55') { throw 'SDK source revision' }
+          $h=Get-Content sdk-source/sdk/include/FidelityFX/host/ffx_fsr3upscaler.h -Raw
+          if ($h -notmatch 'FFX_FSR3UPSCALER_VERSION_MAJOR\s+\(3\)' -or $h -notmatch 'FFX_FSR3UPSCALER_VERSION_MINOR\s+\(1\)' -or $h -notmatch 'FFX_FSR3UPSCALER_VERSION_PATCH\s+\(4\)') { throw 'FSR version' }
+          cmake --version
+      - name: Configure official API target and shader-generation recipe
+        shell: pwsh
+        run: |
+          cmake -S sdk-source/ffx-api -B provider-build -G 'Visual Studio 17 2022' -A x64 -DFFX_API_BACKEND=DX12_X64 -DFFX_AUTO_COMPILE_SHADERS=ON
+          if ($LASTEXITCODE -ne 0) { throw 'Official source configure failed' }
+      - name: Compile isolated Release API and dependencies (no install)
+        shell: pwsh
+        run: |
+          cmake --build provider-build --config Release --target amd_fidelityfx_dx12 --parallel 4 -- /p:CL_MPcount=4
+          if ($LASTEXITCODE -ne 0) { throw 'Official source build failed' }
+      - name: Verify produced DLL and generated shader provenance
+        shell: pwsh
+        run: |
+          $dlls=@(Get-ChildItem sdk-source/ffx-api/bin -Filter amd_fidelityfx_dx12.dll -File)
+          if ($dlls.Count -ne 1) { throw 'Expected a single API DLL' }
+          $header=@(Get-ChildItem sdk-source,provider-build -Recurse -Filter ffx_fsr3upscaler_prepare_inputs_pass_permutations.h -File)
+          if ($header.Count -lt 1) { throw 'Generated FSR3 shader permutations not located' }
+          New-Item -ItemType Directory -Path source-evidence
+          $dll=$dlls[0]
+          $receipt=@{schema='deckbild-source-provider-feasibility-v1';sdk_revision='c6efa6bf7f2027b3ec94f28578bb5965eabb9e55';sdk_tag='v1.1.4';fsr_version='3.1.4';dll_sha256=(Get-FileHash $dll.FullName -Algorithm SHA256).Hash.ToLowerInvariant();dll_bytes=$dll.Length;generated_headers=@($header | ForEach-Object { @{name=$_.Name;sha256=(Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} });signed_3_1_6_equivalent=$false;fixture_execution_verified=$false;runtime_approved=$false;physical_game_approved=$false}
+          $receipt | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 source-evidence/receipt.json
+          Copy-Item $dll.FullName source-evidence/RESEARCH-ONLY-amd_fidelityfx_dx12.dll
+          Write-Host "V2_SOURCE_PROVIDER_BASELINE_BUILD_PASS 3.1.4 research_only=1 runtime_approved=0"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-source-provider-baseline-RESEARCH-DO-NOT-INSTALL
+          path: source-evidence/
+          if-no-files-found: error
+          retention-days: 7
