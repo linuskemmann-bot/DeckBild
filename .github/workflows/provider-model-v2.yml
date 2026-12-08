@@ -1,0 +1,39 @@
+name: V2 V11 model job assembly for source FSR ABI
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths: ['experiments/realism-lite/provider-model/**','.github/workflows/provider-model-v2.yml']
+permissions:
+  contents: read
+jobs:
+  batch:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: c6efa6bf7f2027b3ec94f28578bb5965eabb9e55
+          path: sdk-314
+          persist-credentials: false
+          sparse-checkout: sdk/include
+      - name: Compile actual FFX job descriptions and verify all V11 stages
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DFFX_CPU /I sdk-314\sdk\include experiments\realism-lite\provider-model\test-provider-v11-batch.cpp /Fe:provider-model.exe
+          if errorlevel 1 exit /b 1
+          provider-model.exe > provider-model.log
+          if errorlevel 1 exit /b 1
+          type provider-model.log
+          findstr /C:"V2_PROVIDER_V11_BATCH_PASS 15 cases 9 jobs fixture_only=1 runtime_approved=0" provider-model.log
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-provider-v11-batch-contract
+          path: provider-model.log
+          if-no-files-found: error
