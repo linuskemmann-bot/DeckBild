@@ -1,0 +1,47 @@
+name: REVIEW ONLY minimal fused native hardware overlay
+on:
+  push:
+    branches: [experimental/v11-fused-residual-blocks-2026-12-08]
+    paths: ['.github/workflows/native-fused-hardware-overlay.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact successful native comparison and reference archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() { gh api "repos/linuskemmann-bot/DeckBild/actions/artifacts/$1/zip" > "$2"; echo "$3  $2" | sha256sum -c; }
+          gh api repos/linuskemmann-bot/DeckBild/actions/runs/48020179474 | jq -e '.conclusion=="success" and .head_sha=="1ae00d8fd521d40f6bdb127eb2f70918fbfda997"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/jobs/147319061938 | jq -e '.run_id==48020179474 and .conclusion=="success" and .name=="upstream-build"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/jobs/147321515764 | jq -e '.run_id==48020179474 and .conclusion=="success" and .name=="wine"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/16149503699 | jq -e '.expired==false and .workflow_run.id==48020179474 and .digest=="sha256:697ed7ed34c48763b75c2ac95f31e7a2a70b5f9237fb00d549e96dea3f757584"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/16150285700 | jq -e '.expired==false and .workflow_run.id==48020179474 and .digest=="sha256:82a29c1f73ae0498440fa8961c52c4a2a26238c0b2448e839f4c118b78b4bdf6"'
+          gh api repos/linuskemmann-bot/DeckBild/actions/artifacts/15979056424 | jq -e '.expired==false and .workflow_run.id==47628728187 and .digest=="sha256:a374776f5b432527f3d05b7c727decf5c7e099c370ea94da3a45eeb7edebc4e9"'
+          fetch 16149503699 fused.zip 697ed7ed34c48763b75c2ac95f31e7a2a70b5f9237fb00d549e96dea3f757584
+          fetch 16150285700 proof.zip 82a29c1f73ae0498440fa8961c52c4a2a26238c0b2448e839f4c118b78b4bdf6
+          fetch 15979056424 hardware-review.zip a374776f5b432527f3d05b7c727decf5c7e099c370ea94da3a45eeb7edebc4e9
+          unzip -q fused.zip -d fused
+          unzip -q proof.zip -d proof
+          python3 experiments/realism-lite/optiscaler-input/align-release-pe.py verify fused/OptiScaler.dll
+      - name: Build exact minimal overlay; no additional FSR binaries
+        run: |
+          set -euo pipefail
+          python3 experiments/realism-lite/optiscaler-input/build-fused-hardware-overlay.py hardware-review.zip fused proof/fusion-comparison.json output/fused-overlay.zip
+          (cd output && sha256sum fused-overlay.zip > SHA256SUMS)
+          printf '%s\n' 'REVIEW ONLY: not a plugin or game install, not published. Requires exact existing hardware-review.zip and qualified caller. No physical GPU approval.' > output/README.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fused-native-hardware-overlay-REVIEW-ONLY
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
