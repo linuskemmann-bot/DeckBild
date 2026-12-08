@@ -37,7 +37,8 @@
         "pack51",
         "cnn50",
         "cnn51"
-      ]
+      ],
+      "adapter": "padded-800p-v1"
     }
   ],
   "runtime_approved": false,

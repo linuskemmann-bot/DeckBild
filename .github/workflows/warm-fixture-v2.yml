@@ -3,6 +3,7 @@ on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
     paths:
+      - 'tools/pipeline_v2/padded_adapter.py'
       - 'tools/pipeline_v2/prepare_padded_fixture.py'
       - 'tools/pipeline_v2/padded-build-plan.json'
       - 'tools/pipeline_v2/verify_padded_fixture.py'
@@ -44,7 +45,7 @@ jobs:
           if [ -n "$REQUEST" ]; then mode="$REQUEST"
           elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
             files=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
-            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^tools/pipeline_v2/(prepare_padded_fixture\.py|padded-build-plan\.json|verify_padded_fixture\.py)$|^\.github/workflows/warm-fixture-v2\.yml$'; then mode=padded; else mode=warm; fi
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^tools/pipeline_v2/(padded_adapter\.py|prepare_padded_fixture\.py|padded-build-plan\.json|verify_padded_fixture\.py)$|^\.github/workflows/warm-fixture-v2\.yml$'; then mode=padded; else mode=warm; fi
           else mode=warm; fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - run: python3 -m unittest discover -s tools/pipeline_v2 -p test_warm_fixture.py -v

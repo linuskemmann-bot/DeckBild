@@ -2,7 +2,7 @@ name: Native V2 reusable fresh and historical FP32 review matrix
 on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
-    paths: ['tools/pipeline_v2/native_build.py','tools/pipeline_v2/native-build-plan.json','.github/workflows/native-build-v2.yml','tools/pipeline_v2/setup_software_ci.sh','tools/pipeline_v2/prepare_native.py','experiments/realism-lite/d3d12/**','experiments/realism-lite/optiscaler-input/**']
+    paths: ['tools/pipeline_v2/native_build.py','tools/pipeline_v2/padded_adapter.py','tools/pipeline_v2/verify_padded_fixture.py','tools/pipeline_v2/native-build-plan.json','.github/workflows/native-build-v2.yml','tools/pipeline_v2/setup_software_ci.sh','tools/pipeline_v2/prepare_native.py','experiments/realism-lite/d3d12/**','experiments/realism-lite/optiscaler-input/**']
   workflow_dispatch:
 concurrency:
   group: native-v2-review-${{ github.ref }}
@@ -147,6 +147,10 @@ jobs:
           Copy-Item upstream/OptiScaler/inputs/DeckBildAlphaProvider.h review/
           Copy-Item upstream/OptiScaler/inputs/deckbild-*.h review/
           Copy-Item build/model.json review/model.json
+          if (Test-Path build/padded-adapter.json) {
+            Copy-Item build/padded-adapter.json review/
+            Copy-Item experiments/realism-lite/d3d12/alpha-device-format-fixture.cpp review/
+          }
           Copy-Item experiments/realism-lite/d3d12/runway-fused-compose-review.hlsl review/
           Copy-Item build/fused-compile.cpp review/
           Copy-Item experiments/realism-lite/d3d12/runway-cnn.hlsl review/
@@ -377,6 +381,17 @@ jobs:
         run: |
           python verify-v2-fp32-candidate.py "../../../reference-fixture/alpha-fixture.exe" "../../../candidate-fixture/alpha-fixture.exe" "../../../ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll" "../../../evidence" ${{ matrix.size }} ${{ matrix.id }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Padded owner fixture on the compiled native candidate
+        if: matrix.profile == '800p'
+        working-directory: experiments/realism-lite/d3d12
+        shell: pwsh
+        run: |
+          $plan=Get-Content ../../../tools/pipeline_v2/native-build-plan.json -Raw | ConvertFrom-Json
+          $variant=$plan.variants | Where-Object { $_.id -eq '${{ matrix.id }}' }
+          if ($variant.adapter -eq 'padded-800p-v1') {
+            python ../../../tools/pipeline_v2/verify_padded_fixture.py ../../../candidate-fixture/alpha-fixture.exe ../../../ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll ../../../padded-evidence
+            if ($LASTEXITCODE -ne 0) { throw 'Padded owner fixture failed' }
+          }
       - name: Bind software result to the same native DLL
         shell: bash
         env:

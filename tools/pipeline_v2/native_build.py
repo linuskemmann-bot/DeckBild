@@ -35,6 +35,9 @@ def plan():
     for v in m["variants"]:
         expected={"id","transform","changed_shaders"}
         if m["mode"]=="review-only":expected|={"software_run","software_revision","historical_build"}
+        elif "adapter" in v:
+            require(v["id"]=="pack-stem-tile" and v["adapter"]=="padded-800p-v1","explicit bounded adapter")
+            expected.add("adapter")
         require(set(v)==expected and v["id"] in VARIANTS and v["id"] not in seen,"variant")
         t,s=VARIANTS[v["id"]];require(v["transform"]==t and tuple(v["changed_shaders"])==s,"variant recipe")
         if m["mode"]=="review-only":
@@ -68,7 +71,13 @@ def assemble(m,v,compiler,reference=False):
     work=Path("assembled").resolve()
     root,cc=apply(model,compiler.resolve(),work,{"extra":None if reference else v["transform"]})
     build=Path("build");build.mkdir()
-    for n in FILES:shutil.copyfile(root/n,SRC/n)
+    extra_files=()
+    if not reference and v.get("adapter")=="padded-800p-v1":
+        from padded_adapter import apply_padded
+        adapter=apply_padded(root)
+        (build/"padded-adapter.json").write_text(json.dumps(adapter,sort_keys=True,indent=2)+"\n")
+        extra_files=("runway-ffx-input.h","runway-alpha-session.h","alpha-device-format-fixture.cpp")
+    for n in FILES+extra_files:shutil.copyfile(root/n,SRC/n)
     shutil.copyfile(cc,build/"fused-compile.cpp")
     shutil.copyfile(work/"model.json",build/"model.json")
     print("V2_BUILD_ASSEMBLED",v["id"],flush=True)
@@ -109,6 +118,12 @@ def verify_inputs(m,v):
     rec=(b/"runway-host-recorder.h").read_bytes()
     if historical:require(rec.replace(b"\r\n",b"\n")== (h/"runway-host-recorder.h").read_bytes().replace(b"\r\n",b"\n"),"recorder differs")
     require(b"dispatch(4," not in rec and b"dispatch(5,0,1,dep,off,size)" in rec and b"dispatch(5,dep,4,0,off,size)" in rec,"recorder route")
+    if v.get("adapter")=="padded-800p-v1":
+        adapter=json.loads((b/"padded-adapter.json").read_bytes())
+        require(adapter["schema"]=="deckbild-padded-fixture-input-v1" and adapter["logical"]==[853,533] and adapter["allocation"]==[936,584] and adapter["runtime_approved"] is False and adapter["physical_game_approved"] is False,"adapter identity")
+        for n in ("runway-ffx-input.h","runway-host-recorder.h","runway-alpha-session.h"):
+            require(sha(b/n)==adapter["after"][n],"compiled adapter source "+n)
+        require(sha(b/"alpha-device-format-fixture.cpp")==adapter["after"]["alpha-device-format-fixture.cpp"],"compiled fixture source")
     print("V2_NATIVE_INPUTS_AND_SHADER_SCOPE_PASS",v["id"],"historical="+str(int(historical)),flush=True)
 def fixture_receipt(m,key):
     """Bind the compiled WARP fixture to the same header used by native build."""
@@ -121,12 +136,19 @@ def fixture_receipt(m,key):
             for n in ("deckbild-precompiled.h","deckbild-qualified-weights.h","runway-host-recorder.h"):
                 require((SRC/n).read_bytes().replace(b"\r\n",b"\n")==z.read(n).replace(b"\r\n",b"\n"),"reference fixture source mismatch "+n)
         r["native_dll_sha256"]=m["reference"]["dll_sha256"]
-    else:r["native_dll_sha256"]=sha(Path("review/OptiScaler.dll"))
+    else:
+        r["native_dll_sha256"]=sha(Path("review/OptiScaler.dll"))
+        if selected(m,key).get("adapter")=="padded-800p-v1":
+            r["padded_adapter_sha256"]=sha(p/"padded-adapter.json")
     (p/"fixture-receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
     print("V2_FIXTURE_BUILD_BOUND",key,flush=True)
 def read_fixture(path,key):
     r=json.loads((path/"fixture-receipt.json").read_bytes())
-    require(set(r)=={"schema","variant","run_id","revision","plan_sha256","exe_sha256","header_sha256","model_sha256","recorder_sha256","runtime_approved","native_dll_sha256"} and r["schema"]=="deckbild-v2-fixture-build-v1" and r["variant"]==key and r["run_id"]==os.environ["GITHUB_RUN_ID"] and r["revision"]==os.environ["GITHUB_SHA"] and r["plan_sha256"]==plan_digest() and r["runtime_approved"] is False,"fixture receipt")
+    fields={"schema","variant","run_id","revision","plan_sha256","exe_sha256","header_sha256","model_sha256","recorder_sha256","runtime_approved","native_dll_sha256"}
+    if key!="reference" and selected(plan(),key).get("adapter")=="padded-800p-v1":
+        fields.add("padded_adapter_sha256")
+        require(re.fullmatch("[a-f0-9]{64}",r.get("padded_adapter_sha256","")),"adapter digest")
+    require(set(r)==fields and r["schema"]=="deckbild-v2-fixture-build-v1" and r["variant"]==key and r["run_id"]==os.environ["GITHUB_RUN_ID"] and r["revision"]==os.environ["GITHUB_SHA"] and r["plan_sha256"]==plan_digest() and r["runtime_approved"] is False,"fixture receipt")
     require(sha(path/"alpha-fixture.exe")==r["exe_sha256"],"fixture executable")
     for k in ("exe_sha256","header_sha256","model_sha256","recorder_sha256","native_dll_sha256"):require(re.fullmatch("[a-f0-9]{64}",r[k]),"fixture digest")
     return r
@@ -138,6 +160,12 @@ def warp_finish(m,v,profile):
     require(r["schema"]=="v2-fp32-candidate-v1" and r["candidate"]==v["id"] and r["status"]=="passed" and r["fixture_only"] is True and r["runtime_approved"] is False and r["physical_game_approved"] is False and r["render"]==list(dim[:2]) and r["output"]==list(dim[2:]),"WARP result identity")
     require(len(r["runs"])==6 and all(len(x)==3 for x in r["runs"].values()) and len(r["comparisons"])==3 and all(x["active_bit_exact"] is True and x["control_bit_exact"] is True for x in r["comparisons"]),"WARP parity")
     out=dict(schema="deckbild-v2-warp-receipt-v1",variant=v["id"],profile=profile,run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=plan_digest(),dll_sha256=cand["native_dll_sha256"],fixture_sha256=cand["exe_sha256"],reference_fixture_sha256=ref["exe_sha256"],frames=18,exact_active_pairs=3,runtime_approved=False)
+    if v.get("adapter")=="padded-800p-v1" and profile=="800p":
+        path=Path("padded-evidence/report.json");q=json.loads(path.read_bytes())
+        require(q["schema"]=="deckbild-padded-owner-fixture-v1" and q["status"]=="passed" and q["fixture_only"] is True and q["runtime_approved"] is False and q["physical_game_approved"] is False and q["logical"]==[853,533] and q["allocation"]==[936,584] and q["output"]==[1280,800] and q["fixture_sha256"]==cand["exe_sha256"],"padded report identity")
+        require(set(q["runs"])=={"bypass","off","on"} and all(len(x)==3 for x in q["runs"].values()) and len(q["comparisons"])==3 and all(x["control_bit_exact"] is True and x["active_changed"] is True for x in q["comparisons"]) and q["padding_checks"]=={"bypass":[],"off":[91975]*3,"on":[91975]*3},"padded acceptance")
+        out["padded_adapter"]=dict(schema="deckbild-padded-adapter-review-v1",frames=9,control_pairs=3,padding_checks=6,pixels_per_check=91975,report_sha256=sha(path),adapter_sha256=cand["padded_adapter_sha256"],fixture_only=True,runtime_approved=False)
+        shutil.copyfile(path,Path("evidence/padded-report.json"))
     Path("evidence/warp-receipt.json").write_text(json.dumps(out,sort_keys=True,indent=2)+"\n")
     print("V2_FRESH_WARP_QUALIFIED",v["id"],profile,flush=True)
 def aggregate(m):
@@ -151,6 +179,10 @@ def aggregate(m):
         for profile in PROFILES:
             p=json.loads((root/("v2-warp-"+key+"-"+profile)/"warp-receipt.json").read_bytes())
             require(p["schema"]=="deckbild-v2-warp-receipt-v1" and all(p[k]==val for k,val in identity.items()) and p["profile"]==profile and p["dll_sha256"]==n["dll_sha256"] and p["frames"]==18 and p["exact_active_pairs"]==3 and p["runtime_approved"] is False,"WARP receipt")
+            if v.get("adapter")=="padded-800p-v1" and profile=="800p":
+                pad=p["padded_adapter"];raw=root/("v2-warp-"+key+"-"+profile)/"padded-report.json"
+                require(pad["schema"]=="deckbild-padded-adapter-review-v1" and pad["frames"]==9 and pad["control_pairs"]==3 and pad["padding_checks"]==6 and pad["pixels_per_check"]==91975 and pad["runtime_approved"] is False and pad["fixture_only"] is True and pad["report_sha256"]==sha(raw),"padded aggregate")
+            else:require("padded_adapter" not in p,"unexpected padded result")
             w.append(p)
         require(len({x["fixture_sha256"] for x in w})==1 and len({x["reference_fixture_sha256"] for x in w})==1,"fixture identity across profiles")
         rows.append(dict(native=n,warp=w))

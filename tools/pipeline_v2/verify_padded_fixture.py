@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 exe,loader,out=map(lambda x:Path(x).resolve(),sys.argv[1:])
 out.mkdir(exist_ok=False)
-r={"schema":"deckbild-padded-owner-fixture-v1","fixture_only":True,"runtime_approved":False,"physical_game_approved":False,"logical":[853,533],"allocation":[936,584],"output":[1280,800],"status":"pending","runs":{},"comparisons":[]}
+r={"schema":"deckbild-padded-owner-fixture-v1","fixture_only":True,"runtime_approved":False,"physical_game_approved":False,"logical":[853,533],"allocation":[936,584],"output":[1280,800],"status":"pending","runs":{},"comparisons":[],"fixture_sha256":hashlib.sha256(exe.read_bytes()).hexdigest(),"padding_checks":{}}
 def save():(out/"report.json").write_text(json.dumps(r,sort_keys=True,indent=2,allow_nan=False)+"\n")
 save()
 try:
@@ -17,7 +17,7 @@ try:
         assert len(rows)==3 and all(x["provider_calls"]==x["retired"]=="1" and x["model_recorded"]==x["alpha_restored"]==str(int(mode!="bypass")) for x in rows)
         pads=re.findall(r"^PADDED_REGION_PASS frame=(\d+) pixels=(\d+)$",p.stdout,re.M)
         assert pads==([] if mode=="bypass" else [(str(i),str(936*584-853*533)) for i in range(3)])
-        r["runs"][mode]=rows;save()
+        r["runs"][mode]=rows;r["padding_checks"][mode]=[int(n) for _,n in pads];save()
     for i in range(3):
         frames={}
         for k in r["runs"]:
