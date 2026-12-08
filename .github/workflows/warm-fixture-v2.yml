@@ -1,0 +1,21 @@
+name: V2 repeated fixture benchmark contract
+on:
+  push:
+    branches: [experimental/pipeline-v2-2026-12-08]
+    paths:
+      - 'tools/pipeline_v2/warm_fixture.py'
+      - 'tools/pipeline_v2/test_warm_fixture.py'
+      - '.github/workflows/warm-fixture-v2.yml'
+      - 'experiments/realism-lite/d3d12/alpha-device-format-fixture.cpp'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools/pipeline_v2 -p test_warm_fixture.py -v
+      - run: python3 tools/pipeline_v2/warm_fixture.py --help

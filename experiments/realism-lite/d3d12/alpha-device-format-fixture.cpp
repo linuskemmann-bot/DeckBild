@@ -45,9 +45,12 @@ static Res planarDepth(Fixture& t,UINT w,UINT h,UINT frame,ComPtr<ID3D12Descript
  return z;
 }
 template<unsigned Limit> int run(int argc,char** argv){try{
- req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard|limit|zero");
+ req(argc==8||argc==9,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard|limit|zero [24]");
  const auto dll=std::filesystem::u8path(argv[1]);req(dll.is_absolute(),"absolute pinned SDK loader");
  const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit"||mode=="zero","mode");
+ // Optional repeated fixture only; existing three-frame regression and production guard are unchanged.
+ const bool warm=argc==9;req(!warm||(mode=="on"&&std::string(argv[8])=="24"),"warm fixture requires on and exactly 24 frames");
+ const UINT frameCount=warm?24u:3u;
  const UINT W=std::stoul(argv[3]),H=std::stoul(argv[4]),OW=std::stoul(argv[5]),OH=std::stoul(argv[6]);
  RenderPlan plan{};req(PlanRender(W,H,plan)&&PlanOutput(plan,OW,OH),"device extent");
  req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"loader policy");
@@ -60,7 +63,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
  D3D12_QUERY_HEAP_DESC qd{};qd.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;qd.Count=3;
  ComPtr<ID3D12QueryHeap> queries;check(t.d->CreateQueryHeap(&qd,IID_PPV_ARGS(&queries)));
  auto timeRB=t.buffer(24,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
- for(UINT frame=0;frame<3;frame++){
+ for(UINT frame=0;frame<frameCount;frame++){
    const bool active=mode=="off"||mode=="on"||mode=="zero"||(mode=="limit"&&frame==0);
    const bool reset=frame==0||frame==2;const UINT64 gen=frame+1;
    std::vector<float> rgba(size_t(W)*H*4);
@@ -216,7 +219,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    t.keep.clear();
  }
  check(t.l->Close());req(provider.fn.DestroyContext(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy context");
- RemoveDllDirectory(cookie);std::cout<<"ALPHA_SEQUENCE_PASS mode="<<mode<<" frames=3 fixture_only=1 runtime_approved=0\n";return 0;
+ RemoveDllDirectory(cookie);std::cout<<"ALPHA_SEQUENCE_PASS mode="<<mode<<" frames="<<frameCount<<" fixture_only=1 runtime_approved=0\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
 
 int main(int argc,char** argv){
