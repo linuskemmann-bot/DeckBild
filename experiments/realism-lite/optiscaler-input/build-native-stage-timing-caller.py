@@ -32,7 +32,8 @@ once('   std::cout<<"NATIVE_ALPHA_FRAME mode="<<mode<<" frame="<<frame',r'''   i
       for(auto x:detail.stageTicks){req(x<=remaining,"stage tick bounds");remaining-=x;}
       req(!remaining,"exact stage sum");
       const double ms=1000.0*double(detail.totalTicks)/double(detail.frequency);
-      req(std::abs(ms-packet.costMs)<=std::max(.000001,ms*1e-10),"total timing matches budget receipt");
+      const double tolerance=ms*1e-10>.000001?ms*1e-10:.000001;
+      req(std::abs(ms-packet.costMs)<=tolerance,"total timing matches budget receipt");
       auto wrong=detail;wrong.generation++;
       req(timing(&wrong)==0&&!wrong.totalTicks&&!wrong.frequency,"wrong generation");
       wrong=detail;wrong.frame++;
