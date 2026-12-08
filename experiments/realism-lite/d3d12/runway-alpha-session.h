@@ -19,6 +19,9 @@ struct AlphaFrame {
  // providerVerified must identify the actual pinned FSR 3.1.6 context,
  // not just an API name or the proxy's reported version.
  bool exactPlaneStates=false,serializedOwner=false,providerVerified=false,profileVerified=false;
+ // Explicit owner declaration, not a permission derived from FFX metadata.
+ // Exact per-plane states and descriptor lifetimes remain mandatory.
+ bool ownerCombinedRead=false;
  // Probe and telemetry are supplied by the actual owner. No FPS estimate or
  // software-renderer result may be substituted for measured device cost.
  bool explicitProbe=false,loadTrusted=false;
@@ -61,6 +64,10 @@ template<unsigned ModelBudgetUs=2000> class BasicAlphaSession {
     auto* out=static_cast<ID3D12Resource*>(c.output.resource);
     auto* motion=static_cast<ID3D12Resource*>(c.motionVectors.resource);
     if(!Device(device_.Get(),out)||!Device(device_.Get(),motion))return false;
+    if(!ModelReadState(c.color.state,f.ownerCombinedRead)||!ModelReadState(c.depth.state,f.ownerCombinedRead)||
+       !ModelReadState(c.motionVectors.state,f.ownerCombinedRead)||
+       (c.output.state!=FFX_API_RESOURCE_STATE_UNORDERED_ACCESS&&
+        !(f.ownerCombinedRead&&c.output.state==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ)))return false;
     auto d=out->GetDesc(),m=motion->GetDesc();
     return d.Format==DXGI_FORMAT_R16G16B16A16_FLOAT&&UINT(m.Flags)==37;
  }
@@ -130,7 +137,7 @@ public:
     if(modelInput.viewSpaceToMetersFactor==0)modelInput.viewSpaceToMetersFactor=1.f;
     auto next=modelInput;
     if(!recorder_.TryRecordHistoryLateRestorable(modelInput,l,f->generation,f->frame,f->evidence,f->flags,
-       0,0,0,0,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true,true,true))
+       0,0,0,0,*f->restore,*f->dependencies,true,true,corrected,next,true,true,true,true,true,true,true,f->ownerCombinedRead))
        return bypass(AlphaRoute::BypassRecorder);
     // Preserve the actual game's FSR descriptor, including its original zero.
     next.viewSpaceToMetersFactor=c.viewSpaceToMetersFactor;
