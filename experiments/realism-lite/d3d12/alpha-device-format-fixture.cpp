@@ -5,6 +5,7 @@
 #undef main
 #include <filesystem>
 #include <limits>
+#include <cstdlib>
 #include "runway-fsr-provider.h"
 #include "runway-alpha-session.h"
 using namespace realism::runway;
@@ -48,6 +49,9 @@ template<unsigned Limit> int run(int argc,char** argv){try{
  req(argc==8,"usage: alpha loader prefix renderW renderH outputW outputH bypass|off|on|guard|limit|zero");
  const auto dll=std::filesystem::u8path(argv[1]);req(dll.is_absolute(),"absolute pinned SDK loader");
  const std::string prefix=argv[2],mode=argv[7];req(mode=="bypass"||mode=="off"||mode=="on"||mode=="guard"||mode=="limit"||mode=="zero","mode");
+ const char* ownerEnv=std::getenv("DECKBILD_FIXTURE_READ_STATES");
+ const std::string stateMode=ownerEnv?ownerEnv:"legacy";
+ req(stateMode=="legacy"||stateMode=="combined"||stateMode=="mixed","fixture read states");
  const UINT W=std::stoul(argv[3]),H=std::stoul(argv[4]),OW=std::stoul(argv[5]),OH=std::stoul(argv[6]);
  RenderPlan plan{};req(PlanRender(W,H,plan)&&PlanOutput(plan,OW,OH),"device extent");
  req(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)!=0,"loader policy");
@@ -75,14 +79,27 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    ComPtr<ID3D12DescriptorHeap> dsv;auto depth=planarDepth(t,W,H,frame,dsv),motion=motionTexture(t,W,H,reset);
    auto od=color->GetDesc();od.Width=OW;od.Height=OH;od.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
    auto output=t.resource(od,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+   // Actual owner records the state transitions before the FFX call.
+   // Legacy fixture leaves the original resource states unchanged.
+   const auto state=[&](UINT channel)->uint32_t{
+      return (stateMode=="combined"||(stateMode=="mixed"&&channel==frame))?
+        FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ:FFX_API_RESOURCE_STATE_COMPUTE_READ;
+   };
+   const auto cs=state(0),zs=state(1),ms=state(2);
+   const uint32_t os=stateMode=="combined"||(stateMode=="mixed"&&frame==1)?
+      FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ:FFX_API_RESOURCE_STATE_UNORDERED_ACCESS;
+   if(cs==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ)t.transition(color,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,NativeModelReadState(cs));
+   if(zs==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ)t.transition(depth,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,NativeModelReadState(zs));
+   if(ms==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ)t.transition(motion,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,NativeModelReadState(ms));
+   if(os==FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ)t.transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,NativeModelReadState(os));
    const UINT64 bytes=UINT64(OW)*OH*16;
    auto dst=t.buffer(bytes,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,true);
    auto rb=t.buffer(bytes,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
    t.srvTex(output,19);t.uav(dst,20);UINT dims[]={OW,OH};
    ffxDispatchDescUpscale current{};current.header.type=FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
-   current.commandList=t.l.Get();current.color=ffxApiGetResourceDX12(color.Get());
-   current.depth=ffxApiGetResourceDX12(depth.Get());current.motionVectors=ffxApiGetResourceDX12(motion.Get());
-   current.output=ffxApiGetResourceDX12(output.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+   current.commandList=t.l.Get();current.color=ffxApiGetResourceDX12(color.Get(),cs);
+   current.depth=ffxApiGetResourceDX12(depth.Get(),zs);current.motionVectors=ffxApiGetResourceDX12(motion.Get(),ms);
+   current.output=ffxApiGetResourceDX12(output.Get(),os);
    current.renderSize={W,H};current.upscaleSize={OW,OH};current.motionVectorScale={float(W),float(H)};
    // Include a genuinely changing raster jitter; all modes receive identical
    // inputs. The retired raw-history sampler must use previous minus current.
@@ -130,6 +147,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    permit.evidence={true,true,true,true,true,true,true,true,false,true};
    permit.generation=gen;permit.frame=frame;permit.flags=flags;
    permit.exactPlaneStates=permit.serializedOwner=permit.providerVerified=permit.profileVerified=true;
+   permit.ownerCombinedRead=stateMode!="legacy";
    // Load percentage is fixture-provided; model elapsed time is always
    // derived from actual retired GPU queries, never supplied by the caller.
    permit.explicitProbe=active&&frame==0;
@@ -147,6 +165,8 @@ template<unsigned Limit> int run(int argc,char** argv){try{
         req(calls==1&&originalPtr&&!d.recorded&&!d.restored&&!d.fault&&d.route==expected,"negative single-call bypass");
       };
       auto missing=permit;missing.evidence.states=false;reject(current,missing,AlphaRoute::BypassUnproven);
+      if(stateMode!="legacy"){missing=permit;missing.ownerCombinedRead=false;reject(current,missing,AlphaRoute::BypassUnsupported);}
+      auto unsupported=current;unsupported.color.state=FFX_API_RESOURCE_STATE_COPY_SRC;reject(unsupported,permit,AlphaRoute::BypassUnsupported);
       missing=permit;missing.restore=&unsealed;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.tableLifetimes=nullptr;reject(current,missing,AlphaRoute::BypassUnproven);
       missing=permit;missing.bufferLifetimes=nullptr;reject(current,missing,AlphaRoute::BypassUnproven);
@@ -173,6 +193,8 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    auto decision=session.Dispatch(&ctx,&current.header,&permit,[&](ffxContext* c,const ffxDispatchDescHeader* h){
      calls++;auto& x=*reinterpret_cast<const ffxDispatchDescUpscale*>(h);
      descriptorOK=active?(h!=&current.header&&x.color.resource!=current.color.resource&&x.color.description.format==current.color.description.format&&x.reset==current.reset&&x.depth.resource==current.depth.resource&&x.motionVectors.resource==current.motionVectors.resource&&x.output.resource==current.output.resource&&x.commandList==current.commandList):h==&current.header;
+     req(x.depth.state==current.depth.state&&x.motionVectors.state==current.motionVectors.state&&x.output.state==current.output.state,"original provider resource state preserved");
+     req(x.color.state==(active?FFX_API_RESOURCE_STATE_COMPUTE_READ:current.color.state),"corrected color state");
      req(x.viewSpaceToMetersFactor==current.viewSpaceToMetersFactor,"original world scale preserved in provider descriptor");
      req(x.jitterOffset.x==current.jitterOffset.x&&x.jitterOffset.y==current.jitterOffset.y&&
          x.motionVectorScale.x==current.motionVectorScale.x&&x.motionVectorScale.y==current.motionVectorScale.y,"original provider motion and jitter preserved");
@@ -188,7 +210,9 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    }
    t.l->EndQuery(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,2);
    t.l->ResolveQueryData(queries.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,3,timeRB.Get(),0);
-   t.transition(output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+   // Provider must return the original output state. The independent consumer
+   // reads after the exact owner transition (D3D12 debug layer validates).
+   t.transition(output,os==FFX_API_RESOURCE_STATE_UNORDERED_ACCESS?D3D12_RESOURCE_STATE_UNORDERED_ACCESS:NativeModelReadState(os),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
    // The active adapter has already restored host bindings. Bypass retains
    // the original owner restore path, without extra alpha bindings.
    if(!active)req(restored.Replay(t.l.Get(),gen),"original host binding restore");
@@ -210,7 +234,7 @@ template<unsigned Limit> int run(int argc,char** argv){try{
    }
    const auto receipt=session.LastCost();
    if(active)req(receipt.valid&&receipt.frame==frame&&receipt.generation==gen&&receipt.frequency==frequency&&receipt.Milliseconds()>0,"exact retired model cost");
-   std::cout<<"ALPHA_FRAME mode="<<mode<<" frame="<<frame<<" reset="<<reset<<" native_formats=10,19,34,10 motion_flags=37 render="<<W<<"x"<<H<<" output="<<OW<<"x"<<OH
+   std::cout<<"ALPHA_FRAME mode="<<mode<<" owner_states="<<stateMode<<" input_states="<<cs<<","<<zs<<","<<ms<<" output_state="<<os<<" frame="<<frame<<" reset="<<reset<<" native_formats=10,19,34,10 motion_flags=37 render="<<W<<"x"<<H<<" output="<<OW<<"x"<<OH
       <<" world_scale="<<current.viewSpaceToMetersFactor<<" jitter_x="<<current.jitterOffset.x<<" jitter_y="<<current.jitterOffset.y<<" model_ms="<<(ticks[1]-ticks[0])*1000.0/frequency<<" fsr_ms="<<(ticks[2]-ticks[1])*1000.0/frequency
       <<" scratch_reuses="<<session.ReusedScratch()<<" history_reuses="<<session.ReusedHistory()<<" retired=1 provider_calls="<<calls<<" model_recorded="<<decision.recorded<<" alpha_restored="<<decision.restored<<" model_initialized="<<session.InitializationAttempted()<<" cost_valid="<<receipt.valid<<" cost_frame="<<receipt.frame<<" cost_ms="<<receipt.Milliseconds()<<"\n";
    t.keep.clear();
