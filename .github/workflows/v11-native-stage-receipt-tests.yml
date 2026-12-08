@@ -1,0 +1,21 @@
+name: REVIEW ONLY V11 scalar hardware timing receipt tests
+on:
+  push:
+    branches: [experimental/v11-gpu-specialization-2026-12-08]
+    paths: ['.github/workflows/v11-native-stage-receipt-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run scalar parser regression without any raw output or device approval
+        working-directory: experiments/realism-lite/optiscaler-input
+        run: |
+          python3 -m py_compile native_stage_timing_receipt.py
+          python3 test_native_stage_timing_receipt.py
