@@ -100,6 +100,53 @@ def verify_inputs(m,v):
     if historical:require(rec.replace(b"\r\n",b"\n")== (h/"runway-host-recorder.h").read_bytes().replace(b"\r\n",b"\n"),"recorder differs")
     require(b"dispatch(4," not in rec and b"dispatch(5,0,1,dep,off,size)" in rec and b"dispatch(5,dep,4,0,off,size)" in rec,"recorder route")
     print("V2_NATIVE_INPUTS_AND_SHADER_SCOPE_PASS",v["id"],"historical="+str(int(historical)),flush=True)
+def fixture_receipt(m,key):
+    """Bind the compiled WARP fixture to the same header used by native build."""
+    p=Path("build")
+    r=dict(schema="deckbild-v2-fixture-build-v1",variant=key,run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=sha(PLAN),exe_sha256=sha(p/"alpha-fixture.exe"),header_sha256=sha(SRC/"deckbild-precompiled.h"),model_sha256=sha(SRC/"deckbild-qualified-weights.h"),recorder_sha256=sha(SRC/"runway-host-recorder.h"),runtime_approved=False)
+    if key=="reference":
+        fetch(m["reference"],Path("reference.zip"))
+        with zipfile.ZipFile("reference.zip") as z:
+            require(hashlib.sha256(z.read("OptiScaler.dll")).hexdigest()==m["reference"]["dll_sha256"],"reference DLL")
+            for n in ("deckbild-precompiled.h","deckbild-qualified-weights.h","runway-host-recorder.h"):
+                require((SRC/n).read_bytes().replace(b"\r\n",b"\n")==z.read(n).replace(b"\r\n",b"\n"),"reference fixture source mismatch "+n)
+        r["native_dll_sha256"]=m["reference"]["dll_sha256"]
+    else:r["native_dll_sha256"]=sha(Path("review/OptiScaler.dll"))
+    (p/"fixture-receipt.json").write_text(json.dumps(r,sort_keys=True,indent=2)+"\n")
+    print("V2_FIXTURE_BUILD_BOUND",key,flush=True)
+def read_fixture(path,key):
+    r=json.loads((path/"fixture-receipt.json").read_bytes())
+    require(set(r)=={"schema","variant","run_id","revision","plan_sha256","exe_sha256","header_sha256","model_sha256","recorder_sha256","runtime_approved","native_dll_sha256"} and r["schema"]=="deckbild-v2-fixture-build-v1" and r["variant"]==key and r["run_id"]==os.environ["GITHUB_RUN_ID"] and r["revision"]==os.environ["GITHUB_SHA"] and r["plan_sha256"]==sha(PLAN) and r["runtime_approved"] is False,"fixture receipt")
+    require(sha(path/"alpha-fixture.exe")==r["exe_sha256"],"fixture executable")
+    for k in ("exe_sha256","header_sha256","model_sha256","recorder_sha256","native_dll_sha256"):require(re.fullmatch("[a-f0-9]{64}",r[k]),"fixture digest")
+    return r
+def warp_finish(m,v,profile):
+    require(profile in PROFILES,"profile")
+    ref=read_fixture(Path("reference-fixture"),"reference");cand=read_fixture(Path("candidate-fixture"),v["id"])
+    require(ref["native_dll_sha256"]==m["reference"]["dll_sha256"] and ref["model_sha256"]==cand["model_sha256"],"fixture reference/model")
+    r=json.loads(Path("evidence/report.json").read_bytes());dim=PROFILES[profile]
+    require(r["schema"]=="v2-fp32-candidate-v1" and r["candidate"]==v["id"] and r["status"]=="passed" and r["fixture_only"] is True and r["runtime_approved"] is False and r["physical_game_approved"] is False and r["render"]==list(dim[:2]) and r["output"]==list(dim[2:]),"WARP result identity")
+    require(len(r["runs"])==6 and all(len(x)==3 for x in r["runs"].values()) and len(r["comparisons"])==3 and all(x["active_bit_exact"] is True and x["control_bit_exact"] is True for x in r["comparisons"]),"WARP parity")
+    out=dict(schema="deckbild-v2-warp-receipt-v1",variant=v["id"],profile=profile,run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=sha(PLAN),dll_sha256=cand["native_dll_sha256"],fixture_sha256=cand["exe_sha256"],reference_fixture_sha256=ref["exe_sha256"],frames=18,exact_active_pairs=3,runtime_approved=False)
+    Path("evidence/warp-receipt.json").write_text(json.dumps(out,sort_keys=True,indent=2)+"\n")
+    print("V2_FRESH_WARP_QUALIFIED",v["id"],profile,flush=True)
+def aggregate(m):
+    rows=[]
+    for v in m["variants"]:
+        root=Path("receipts");key=v["id"];n=json.loads((root/("native-v2-"+key+"-comparison-evidence")/"native-receipt.json").read_bytes())
+        identity=dict(run_id=os.environ["GITHUB_RUN_ID"],revision=os.environ["GITHUB_SHA"],plan_sha256=sha(PLAN),variant=key)
+        require(n["schema"]=="deckbild-native-build-receipt-v2" and all(n[k]==val for k,val in identity.items()) and n["frames"]==18 and n["exact_pairs"]==9 and n["runtime_approved"] is False and n["physical_game_approved"] is False,"native receipt")
+        require(n["historical_shader_identity"]==(m["mode"]=="review-only"),"qualification mode")
+        w=[]
+        for profile in PROFILES:
+            p=json.loads((root/("v2-warp-"+key+"-"+profile)/"warp-receipt.json").read_bytes())
+            require(p["schema"]=="deckbild-v2-warp-receipt-v1" and all(p[k]==val for k,val in identity.items()) and p["profile"]==profile and p["dll_sha256"]==n["dll_sha256"] and p["frames"]==18 and p["exact_active_pairs"]==3 and p["runtime_approved"] is False,"WARP receipt")
+            w.append(p)
+        require(len({x["fixture_sha256"] for x in w})==1 and len({x["reference_fixture_sha256"] for x in w})==1,"fixture identity across profiles")
+        rows.append(dict(native=n,warp=w))
+    out=dict(schema="deckbild-v2-fresh-qualification-v1",status="passed",mode=m["mode"],variants=rows,fixture_only=True,runtime_approved=False,physical_game_approved=False,physical_hardware_attested=False)
+    Path("qualification.json").write_text(json.dumps(out,sort_keys=True,indent=2)+"\n")
+    print("V2_FRESH_QUALIFICATION_PASS",len(rows),sum(len(x["warp"]) for x in rows),flush=True)
 def finish(m,v):
     r=json.loads(Path("fusion-comparison.json").read_bytes())
     require(r["status"]=="passed" and len(r["comparisons"])==9 and all(c["bit_exact"] is True for c in r["comparisons"]) and r["runtime_approved"] is False and r["physical_game_approved"] is False and r["physical_hardware_attested"] is False,"native result")
@@ -107,13 +154,16 @@ def finish(m,v):
     Path("native-receipt.json").write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
     print("V2_NATIVE_BUILD_QUALIFIED",v["id"],flush=True)
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("stage",choices=("matrix","profile-matrix","assemble","assemble-reference","verify","finish"));p.add_argument("variant",nargs="?");p.add_argument("--compiler",type=Path);a=p.parse_args();m=plan()
+    p=argparse.ArgumentParser();p.add_argument("stage",choices=("matrix","profile-matrix","assemble","assemble-reference","verify","finish","fixture-receipt","warp-finish","aggregate"));p.add_argument("variant",nargs="?");p.add_argument("--compiler",type=Path);p.add_argument("--profile");a=p.parse_args();m=plan()
     if a.stage=="matrix":print(json.dumps(matrix(m),separators=(",",":")))
     elif a.stage=="profile-matrix":
         print(json.dumps({"include":[{"id":v["id"],"profile":k,"size":" ".join(map(str,dim))} for v in m["variants"] for k,dim in PROFILES.items()]},separators=(",",":")))
     elif a.stage=="assemble-reference":assemble(m,{"id":"reference"},a.compiler,reference=True)
+    elif a.stage=="fixture-receipt":fixture_receipt(m,a.variant)
+    elif a.stage=="aggregate":aggregate(m)
     else:
         v=selected(m,a.variant)
         if a.stage=="assemble":assemble(m,v,a.compiler)
         elif a.stage=="verify":verify_inputs(m,v)
+        elif a.stage=="warp-finish":warp_finish(m,v,a.profile)
         else:finish(m,v)

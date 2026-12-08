@@ -1,4 +1,4 @@
-name: Native V2 reusable review matrix (FP32 V11 shadow)
+name: Native V2 reusable fresh and historical FP32 review matrix
 on:
   push:
     branches: [experimental/pipeline-v2-2026-12-08]
@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 3
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      profiles: ${{ steps.plan.outputs.profiles }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,6 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "matrix=$(python3 tools/pipeline_v2/native_build.py matrix)" >> "$GITHUB_OUTPUT"
+          echo "profiles=$(python3 tools/pipeline_v2/native_build.py profile-matrix)" >> "$GITHUB_OUTPUT"
   upstream-build:
     needs: plan
     strategy:
@@ -79,6 +81,13 @@ jobs:
           "%GITHUB_WORKSPACE%\build\compile-shaders.exe"
           if errorlevel 1 exit /b 1
           popd
+      - name: Compile WARP fixture from the same generated headers
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I ffx-headers\Kits\FidelityFX\api\include /I ffx-headers\Kits\FidelityFX\upscalers\include experiments\realism-lite\d3d12\alpha-device-format-fixture.cpp /Fe:build\alpha-fixture.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
       - run: python experiments/realism-lite/optiscaler-input/instrument-submit-observe.py upstream
       - run: python experiments/realism-lite/optiscaler-input/instrument-list-lifecycle.py upstream
       - run: python experiments/realism-lite/optiscaler-input/instrument-binding-observe.py upstream
@@ -144,12 +153,87 @@ jobs:
           Copy-Item experiments/realism-lite/d3d12/runway-fused-block-*.hlsli review/
           Copy-Item upstream/OptiScaler/inputs/alpha-native-review-* review/
           @{"purpose"="nonshippable_active_owned_renderer_review";"upstream"="90d9568d576d93ebb2d6c1c207596d21e9900651";"host_commit"=$env:GITHUB_SHA;"actual_game_route"=$false;"runtime_approved"=$false} | ConvertTo-Json | Set-Content -Encoding utf8 review/evidence.json
+      - name: Bind exact WARP fixture to native DLL and shared shader header
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.id }}
+        run: python tools/pipeline_v2/native_build.py fixture-receipt "$VARIANT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-fixture-${{ matrix.id }}
+          path: |
+            build/alpha-fixture.exe
+            build/fixture-receipt.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: native-v2-${{ matrix.id }}-REVIEW-DO-NOT-INSTALL
           path: review/
           if-no-files-found: error
           retention-days: 30
+
+  reference-fixture:
+    needs: plan
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: linuskemmann-bot/DeckBild-Lab
+          ref: e747601ccb412636145d52094c07d41384dd84c8
+          path: lab-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-headers
+          sparse-checkout: |
+            Kits/FidelityFX/api/include
+            Kits/FidelityFX/upscalers/include
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - name: Assemble common reference once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/pipeline_v2/native_build.py assemble-reference --compiler lab-source/fsr_compile_shaders.cpp
+      - name: Compile real recorder and shader bytecode
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT build\fused-compile.cpp /Fe:build\compile-shaders.exe /link d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+          pushd experiments\realism-lite\d3d12
+          "%GITHUB_WORKSPACE%\build\compile-shaders.exe"
+          if errorlevel 1 exit /b 1
+          popd
+      - name: Compile exact reference fixture
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /D_WINDOWS /I ffx-headers\Kits\FidelityFX\api\include /I ffx-headers\Kits\FidelityFX\upscalers\include experiments\realism-lite\d3d12\alpha-device-format-fixture.cpp /Fe:build\alpha-fixture.exe /link d3d12.lib dxgi.lib d3dcompiler.lib
+          if errorlevel 1 exit /b 1
+      - name: Verify same reference shader and recorder identity as device-measured DLL
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/pipeline_v2/native_build.py fixture-receipt reference
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-fixture-reference
+          path: |
+            build/alpha-fixture.exe
+            build/fixture-receipt.json
+          if-no-files-found: error
 
   wine:
     needs: [plan,upstream-build]
@@ -246,3 +330,82 @@ jobs:
             fusion-comparison.json
             native-receipt.json
           if-no-files-found: warn
+
+  warp:
+    needs: [plan,reference-fixture,upstream-build]
+    runs-on: windows-2022
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.profiles) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+          path: ffx-sdk
+          sparse-checkout: Kits/FidelityFX/signedbin
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==1.26.4
+      - uses: actions/download-artifact@v4
+        with:
+          name: v2-fixture-reference
+          path: reference-fixture
+      - uses: actions/download-artifact@v4
+        with:
+          name: v2-fixture-${{ matrix.id }}
+          path: candidate-fixture
+      - name: Verify official FSR SDK signatures and hashes
+        shell: pwsh
+        run: |
+          $dir='ffx-sdk/Kits/FidelityFX/signedbin'
+          foreach ($n in @('amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll')) {
+            if ((Get-AuthenticodeSignature "$dir/$n").Status -ne 'Valid') { throw 'SDK signature' }
+          }
+          if ((Get-FileHash "$dir/amd_fidelityfx_loader_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e2191d3c0828be45eb8affd4e3ec0378f2293adc345b772a7170edcf3b021ecb') { throw 'backend pin' }
+          if ((Get-FileHash "$dir/amd_fidelityfx_upscaler_dx12.dll" -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'aad4fccccb29084a655f9a4f9f613bd22c8c03fb4a0f8840148cc6543b4ccace') { throw 'upscaler pin' }
+      - name: WARP full-frame exact output and owner/lifetime checks
+        working-directory: experiments/realism-lite/d3d12
+        shell: pwsh
+        run: |
+          python verify-v2-fp32-candidate.py "../../../reference-fixture/alpha-fixture.exe" "../../../candidate-fixture/alpha-fixture.exe" "../../../ffx-sdk/Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll" "../../../evidence" ${{ matrix.size }} ${{ matrix.id }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Bind software result to the same native DLL
+        shell: bash
+        env:
+          VARIANT: ${{ matrix.id }}
+          PROFILE: ${{ matrix.profile }}
+        run: python tools/pipeline_v2/native_build.py warp-finish "$VARIANT" --profile "$PROFILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-warp-${{ matrix.id }}-${{ matrix.profile }}
+          path: evidence/
+          if-no-files-found: error
+  aggregate:
+    needs: [wine,warp]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-v2-*-comparison-evidence
+          path: receipts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: v2-warp-*
+          path: receipts
+      - run: python3 tools/pipeline_v2/native_build.py aggregate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-v2-qualification
+          path: qualification.json
+          if-no-files-found: error
