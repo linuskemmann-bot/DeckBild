@@ -1,0 +1,16 @@
+name: REVIEW ONLY V11 residual tile index regression
+on:
+  push:
+    branches: [experimental/v11-residual-tile-2026-12-08]
+    paths: ['.github/workflows/v11-residual-tile-index.yml']
+permissions:
+  contents: read
+jobs:
+  index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 experiments/realism-lite/d3d12/test_v11_residual_tile.py
