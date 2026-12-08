@@ -5,7 +5,7 @@
 #include <ffx_upscale.h>
 #include <cstdint>
 namespace alpha_review {
-enum : UINT {Open=1,Dispatch=2,Closed=3,Executed=4,Reset=5,Retire=6,Dispose=7};
+enum : UINT {Open=1,Dispatch=2,Closed=3,Executed=4,Reset=5,Retire=6,Dispose=7,FixtureCombinedRead=8};
 // Explicit stable review-only route codes, independent of internal enum order.
 enum : UINT {RouteUnknown=0, RouteDisabled=1, RouteBudget=2, RouteNeural=3, RouteOther=4};
 struct Packet {
