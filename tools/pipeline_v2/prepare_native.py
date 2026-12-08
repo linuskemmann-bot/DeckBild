@@ -32,8 +32,12 @@ def apply(model,compiler,work,variant):
     run("prepare-alpha-v11.py",model,root/"deckbild-qualified-weights.h",work/"model.json")
     run("prepare-fused-block-review.py",root,cc)
     for transform in ("parallel-pack","fixed-cnn"):run("prepare-v11-specialization-review.py",root,transform)
-    if variant["extra"]:
-        run({"pack-stem":"prepare-v11-pack-stem-review.py","residual-tile":"prepare-v11-residual-tile-review.py"}[variant["extra"]],root)
+    extra=variant["extra"]
+    if isinstance(extra,str):extra=[extra]
+    if extra is None:extra=[]
+    require(extra in ([],["pack-stem"],["residual-tile"],["pack-stem","residual-tile"]),"ordered recipe")
+    for step in extra:
+        run({"pack-stem":"prepare-v11-pack-stem-review.py","residual-tile":"prepare-v11-residual-tile-review.py"}[step],root)
     return root,cc
 def replay(model,compiler,archive_dir,work,plan):
     require(sha(model)==plan["model"]["sha256"],"model archive")
