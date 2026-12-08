@@ -1,0 +1,42 @@
+{
+  "schema": "deckbild-native-source-plan-v2",
+  "contract": "v11-fp32-11x16-dilation-1-4",
+  "model": {
+    "artifact": 15901545881,
+    "run": 47446979368,
+    "sha256": "29fe78a709c20e68ca16eb7ab0ecabb1801062a903f90c9056743e1fe3050309"
+  },
+  "compiler_revision": "e747601ccb412636145d52094c07d41384dd84c8",
+  "common": [
+    "fused-block",
+    "parallel-pack",
+    "fixed-cnn"
+  ],
+  "variants": [
+    {
+      "id": "reference",
+      "extra": null,
+      "artifact": 16174293077,
+      "run": 48076347497,
+      "revision": "24c2e15b70f8c3202f4f8461e5f52cd9a32e483d",
+      "sha256": "a11034af20e76ba019659d1c0f688e4a81c5876a22bd451f5c93f987d4ab55b3"
+    },
+    {
+      "id": "pack-stem",
+      "extra": "pack-stem",
+      "artifact": 16178664447,
+      "run": 48087507401,
+      "revision": "e340e021e7b1cfbd2f8eeeda688e3164fede4ab0",
+      "sha256": "990f742a577ac471ba63ffa6e1fe4d90525d0434d8c3184381bafd187849ba2a"
+    },
+    {
+      "id": "tile",
+      "extra": "residual-tile",
+      "artifact": 16180620924,
+      "run": 48086418971,
+      "revision": "fa45d09601864566c34121f463a309f0f8e046fa",
+      "sha256": "30dfe13bba32fb346306484ad68e29b5c7d1484c217b57553f6a6204d88c88d4"
+    }
+  ],
+  "runtime_approved": false
+}
