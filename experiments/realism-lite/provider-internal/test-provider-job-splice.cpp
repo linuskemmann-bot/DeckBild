@@ -13,7 +13,12 @@ FfxPipelineState pipe(uint32_t reads,uint32_t writes,bool color=false){
 }
 FfxGpuJobDescription compute(const FfxPipelineState& p,int src,int dst){
     FfxGpuJobDescription j{};j.jobType=FFX_GPU_JOB_COMPUTE;
-    auto& c=j.computeJobDescriptor;c.pipeline=&p;
+    auto& c=j.computeJobDescriptor;
+#if defined(DECKBILD_PROVIDER_SDK_314)
+    c.pipeline=p;
+#else
+    c.pipeline=&p;
+#endif
     c.dimensions[0]=8;c.dimensions[1]=8;c.dimensions[2]=1;
     c.srvTextures[0].resource={src};c.uavTextures[0].resource={dst};return j;
 }
@@ -32,6 +37,14 @@ struct Fixture{
     }
     Decision run(){return Splice(jobs.data(),count,uint32_t(jobs.size()),prefix.data(),uint32_t(prefix.size()),l);}
 };
+// Fixture objects own their pipeline values/pointers for the entire call.
+FfxPipelineState& EditPipeline(FfxGpuJobDescription& j){
+#if defined(DECKBILD_PROVIDER_SDK_314)
+    return j.computeJobDescriptor.pipeline;
+#else
+    return *const_cast<FfxPipelineState*>(j.computeJobDescriptor.pipeline);
+#endif
+}
 template<class Fn>void denies(const char* label,Result expected,Fn mutate){
     Fixture f;mutate(f);auto before=f.jobs;const auto n=f.count;auto d=f.run();
     req(d.result==expected,label);req(f.count==n,"denied count changed");
@@ -62,14 +75,18 @@ int main(){
     denies("prefix read before write",Result::BypassUninitialized,[](auto& f){std::swap(f.prefix[0],f.prefix[1]);});
     denies("prefix unknown read",Result::BypassUninitialized,[](auto& f){f.prefix[0].computeJobDescriptor.srvTextures[0].resource={99};});
     denies("prefix output not produced",Result::BypassUninitialized,[](auto& f){f.prefix.resize(1);});
-    denies("original unrecognized color role",Result::BypassInvalidJob,[](auto& f){f.fsr.srvTextureBindings[0].resourceIdentifier=9;});
+    denies("original unrecognized color role",Result::BypassInvalidJob,[](auto& f){EditPipeline(f.jobs[1]).srvTextureBindings[0].resourceIdentifier=9;});
     denies("original role points elsewhere",Result::BypassInvalidJob,[](auto& f){f.jobs[1].computeJobDescriptor.srvTextures[0].resource={99};});
     denies("original writes color",Result::BypassAlias,[](auto& f){f.jobs[1].computeJobDescriptor.uavTextures[0].resource=f.l.color;});
     denies("original references private scratch",Result::BypassAlias,[](auto& f){f.jobs[2].computeJobDescriptor.srvTextures[0].resource={11};});
     denies("unknown original job",Result::BypassInvalidJob,[](auto& f){f.jobs[3].jobType=static_cast<FfxGpuJobType>(99);});
+#if defined(DECKBILD_PROVIDER_SDK_314)
+    denies("missing root signature",Result::BypassInvalidJob,[](auto& f){EditPipeline(f.prefix[0]).rootSignature=nullptr;});
+#else
     denies("disabled barriers",Result::BypassInvalidJob,[](auto& f){f.prefix[0].computeJobDescriptor.flags=FFX_GPU_JOB_FLAGS_SKIP_BARRIERS;});
-    denies("indirect job",Result::BypassInvalidJob,[](auto& f){f.fsr.cmdSignature=f.fsr.pipeline;});
-    denies("static descriptors",Result::BypassInvalidJob,[](auto& f){f.fsr.staticTextureSrvCount=1;});
+#endif
+    denies("indirect job",Result::BypassInvalidJob,[](auto& f){auto& p=EditPipeline(f.jobs[1]);p.cmdSignature=p.pipeline;});
+    denies("static descriptors",Result::BypassInvalidJob,[](auto& f){EditPipeline(f.jobs[1]).staticTextureSrvCount=1;});
     denies("no color consumers",Result::BypassMissingColor,[](auto& f){f.count=1;});
     {
         Fixture f;const auto before=f.jobs;auto d=Splice(f.jobs.data(),f.count,8,f.jobs.data()+2,2,f.l);
@@ -77,5 +94,9 @@ int main(){
         req(std::memcmp(before.data(),f.jobs.data(),before.size()*sizeof(before[0]))==0,"overlap mutated");
         std::cout<<"PASS overlapping arrays\n";
     }
-    std::cout<<"V2_PROVIDER_JOB_SPLICE_CONTRACT_PASS 23 fixture_only=1 runtime_approved=0\n";
+    denies("zero dispatch dimension",Result::BypassInvalidJob,[](auto& f){f.prefix[0].computeJobDescriptor.dimensions[1]=0;});
+    denies("missing constants",Result::BypassInvalidJob,[](auto& f){EditPipeline(f.prefix[0]).constCount=1;});
+    denies("persistent resource overwrite",Result::BypassAlias,[](auto& f){f.prefix[0].computeJobDescriptor.uavTextures[0].resource={13};});
+    denies("prefix reads and writes same scratch",Result::BypassAlias,[](auto& f){f.prefix[1].computeJobDescriptor.uavTextures[0].resource={11};});
+    std::cout<<"V2_PROVIDER_JOB_SPLICE_CONTRACT_PASS 27 fixture_only=1 runtime_approved=0\n";
 }

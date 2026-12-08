@@ -3,8 +3,13 @@
 // The backend owner must serialize access and supply real registered resources,
 // pipeline objects, immutable constants, and retirement evidence. This helper
 // never records GPU commands, submits a list, or changes the signed FSR DLL.
+#if defined(DECKBILD_PROVIDER_SDK_314)
+#include <FidelityFX/host/ffx_types.h>
+#include <FidelityFX/gpu/fsr3upscaler/ffx_fsr3upscaler_resources.h>
+#else
 #include "ffx_internal_types.h"
 #include "ffx_fsr3upscaler_resources.h"
+#endif
 #include <cstdint>
 #include <array>
 #include <cstring>
@@ -61,11 +66,27 @@ inline bool ResourceContract(const Lease& l) noexcept {
     }
     return true;
 }
+// The older source-buildable SDK stores a complete pipeline value in each
+// job; the modern SDK stores a pointer. Never reinterpret one ABI as another.
+inline const FfxPipelineState* Pipeline(const FfxComputeJobDescription& c) noexcept {
+#if defined(DECKBILD_PROVIDER_SDK_314)
+    return &c.pipeline;
+#else
+    return c.pipeline;
+#endif
+}
+inline bool SkipBarriers(const FfxComputeJobDescription& c) noexcept {
+#if defined(DECKBILD_PROVIDER_SDK_314)
+    (void)c;return false; // no flags field in this pinned ABI
+#else
+    return c.flags!=0;
+#endif
+}
 inline bool ComputeContract(const FfxComputeJobDescription& c) noexcept {
-    auto* p=c.pipeline;
+    auto* p=Pipeline(c);
     // Reject bindless/static descriptors, indirect work and disabled barriers.
     if(!p||!p->rootSignature||!p->pipeline||p->cmdSignature||
-       c.cmdArgument.internalIndex||c.cmdArgumentOffset||c.flags||
+       c.cmdArgument.internalIndex||c.cmdArgumentOffset||SkipBarriers(c)||
        !c.dimensions[0]||!c.dimensions[1]||!c.dimensions[2]||
        c.dimensions[0]>65535||c.dimensions[1]>65535||c.dimensions[2]>65535||
        p->srvTextureCount>FFX_MAX_NUM_SRVS||p->srvBufferCount>FFX_MAX_NUM_SRVS||
@@ -105,7 +126,7 @@ inline Decision Splice(FfxGpuJobDescription* jobs,uint32_t& count,uint32_t capac
     for(uint32_t j=0;j<prefixCount;++j){
         if(prefix[j].jobType!=FFX_GPU_JOB_COMPUTE||
            !ComputeContract(prefix[j].computeJobDescriptor))return {Result::BypassInvalidJob};
-        const auto& c=prefix[j].computeJobDescriptor;const auto& p=*c.pipeline;
+        const auto& c=prefix[j].computeJobDescriptor;const auto& p=*Pipeline(c);
         std::array<bool,MaxPrivate> reads{},writes{};
         auto read=[&](FfxResourceInternal id){
             if(!Valid(id))return false;
@@ -153,7 +174,7 @@ inline Decision Splice(FfxGpuJobDescription* jobs,uint32_t& count,uint32_t capac
         case FFX_GPU_JOB_COMPUTE:{
             const auto& c=job.computeJobDescriptor;
             if(!ComputeContract(c))return {Result::BypassInvalidJob};
-            const auto& p=*c.pipeline;
+            const auto& p=*Pipeline(c);
             for(uint32_t i=0;i<p.srvTextureCount;++i){
                 auto r=c.srvTextures[i].resource;
                 if(Private(l,r))return {Result::BypassAlias};
@@ -180,8 +201,8 @@ inline Decision Splice(FfxGpuJobDescription* jobs,uint32_t& count,uint32_t capac
     for(uint32_t j=prefixCount;j<count+prefixCount;++j)
         if(jobs[j].jobType==FFX_GPU_JOB_COMPUTE){
             auto& c=jobs[j].computeJobDescriptor;
-            for(uint32_t i=0;i<c.pipeline->srvTextureCount;++i)
-                if(c.pipeline->srvTextureBindings[i].resourceIdentifier==ColorRole)
+            for(uint32_t i=0;i<Pipeline(c)->srvTextureCount;++i)
+                if(Pipeline(c)->srvTextureBindings[i].resourceIdentifier==ColorRole)
                     c.srvTextures[i].resource=l.corrected;
         }
     count+=prefixCount;

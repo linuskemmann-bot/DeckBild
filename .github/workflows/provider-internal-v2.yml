@@ -35,7 +35,7 @@ jobs:
           provider-contract.exe > provider-contract.log
           if errorlevel 1 exit /b 1
           type provider-contract.log
-          findstr /C:"V2_PROVIDER_JOB_SPLICE_CONTRACT_PASS 23 fixture_only=1 runtime_approved=0" provider-contract.log
+          findstr /C:"V2_PROVIDER_JOB_SPLICE_CONTRACT_PASS 27 fixture_only=1 runtime_approved=0" provider-contract.log
           if errorlevel 1 exit /b 1
       - uses: actions/upload-artifact@v4
         with:
@@ -43,4 +43,35 @@ jobs:
           path: |
             provider-source-receipt.json
             provider-contract.log
+          if-no-files-found: error
+  legacy-contract:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+          ref: c6efa6bf7f2027b3ec94f28578bb5965eabb9e55
+          path: sdk-314
+          persist-credentials: false
+          sparse-checkout: sdk/include
+      - name: Compile the same queue contract against source-buildable FSR 3.1.4 ABI
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DFFX_CPU /DDECKBILD_PROVIDER_SDK_314 /I sdk-314\sdk\include experiments\realism-lite\provider-internal\test-provider-job-splice.cpp /Fe:provider-contract-314.exe
+          if errorlevel 1 exit /b 1
+          provider-contract-314.exe > provider-contract-314.log
+          if errorlevel 1 exit /b 1
+          type provider-contract-314.log
+          findstr /C:"V2_PROVIDER_JOB_SPLICE_CONTRACT_PASS 27 fixture_only=1 runtime_approved=0" provider-contract-314.log
+          if errorlevel 1 exit /b 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v2-provider-314-queue-contract
+          path: provider-contract-314.log
           if-no-files-found: error
