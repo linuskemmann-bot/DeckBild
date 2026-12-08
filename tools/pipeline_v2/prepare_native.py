@@ -46,12 +46,20 @@ def replay(model,compiler,archive_dir,work,plan):
             ev=json.loads(z.read("evidence.json").decode("utf-8-sig"))
             require(ev["host_commit"]==v["revision"] and ev["runtime_approved"] is False and ev["actual_game_route"] is False,"native artifact identity")
             # Text-only comparison across Linux and the original Windows build.
-            normalized=lambda b:b.replace(b"\r\n",b"\n")
+            def normalized(b):
+                # Old Windows Python used its system code page for write_text.
+                # Decode each line strictly, permitting CP1252 only if UTF-8
+                # is invalid. No token, whitespace or comment content is ignored.
+                lines=[]
+                for line in b.replace(b"\r\n",b"\n").split(b"\n"):
+                    try:lines.append(line.decode("utf-8"))
+                    except UnicodeDecodeError:lines.append(line.decode("cp1252"))
+                return "\n".join(lines)
             for n in FILES:
                 actual,expected=normalized((root/n).read_bytes()),normalized(z.read(n))
                 if actual!=expected:
                     print("V2_SOURCE_DIFF",v["id"],n,flush=True)
-                    print("\n".join(list(difflib.unified_diff(expected.decode("utf-8-sig").splitlines(),actual.decode("utf-8-sig").splitlines(),fromfile="archived",tofile="generated",n=2))[:50]),flush=True)
+                    print("\n".join(list(difflib.unified_diff(expected.splitlines(),actual.splitlines(),fromfile="archived",tofile="generated",n=2))[:50]),flush=True)
                     raise ValueError("source mismatch: "+v["id"]+"/"+n)
             require(normalized(cc.read_bytes())==normalized(z.read("fused-compile.cpp")),"compiler source mismatch")
             require(json.loads((w/"model.json").read_bytes())==json.loads(z.read("model.json").decode("utf-8-sig")),"model receipt mismatch")
