@@ -111,6 +111,7 @@ struct Fixture{
  void debugCheck(){ComPtr<ID3D12InfoQueue> info;auto hr=d.As(&info);if(FAILED(hr)){char flag[8]={};req(GetEnvironmentVariableA("DECKBILD_FSR_PHYSICAL_AMD",flag,8)==1&&flag[0]=='1',"WARP debug layer missing");std::cout<<"physical_debug_layer_unavailable=1\n";return;}for(UINT64 i=0;i<info->GetNumStoredMessagesAllowedByRetrievalFilter();i++){SIZE_T n=0;check(info->GetMessage(i,nullptr,&n));std::vector<unsigned char> data(n);auto* m=(D3D12_MESSAGE*)data.data();check(info->GetMessage(i,m,&n));if(m->Severity==D3D12_MESSAGE_SEVERITY_ERROR||m->Severity==D3D12_MESSAGE_SEVERITY_CORRUPTION)throw std::runtime_error(m->pDescription);}}
 };
 
+#include "provider-owner-gate.h"
 #include <filesystem>
 #include <cmath>
 #include <ffx_api/ffx_api.h>
@@ -137,7 +138,7 @@ Res copyTexture(Fixture& t,Res r,D3D12_RESOURCE_STATES state){
 }
 int main(int argc,char** argv){try{
  req(argc==6,"usage: source-fixture absolute-dll output-prefix 64|80 plain|standalone|internal weights.f32");
- const std::string mode=argv[4];req(mode=="plain"||mode=="standalone"||mode=="internal"||mode=="fault","mode");
+ const std::string mode=argv[4];req(mode=="plain"||mode=="standalone"||mode=="internal"||mode=="fault"||mode=="lifetime"||mode=="lifetime-ref","mode");
  const auto weights=read(argv[5],1107);
  req(GetEnvironmentVariableA("DECKBILD_FSR_PHYSICAL_AMD",nullptr,0)==0,"WARP only");
  const auto path=std::filesystem::u8path(argv[1]);req(path.is_absolute(),"absolute research DLL");
@@ -148,7 +149,10 @@ int main(int argc,char** argv){try{
  auto destroy=proc<decltype(&ffxDestroyContext)>(dll,"ffxDestroyContext");
  auto dispatch=proc<decltype(&ffxDispatch)>(dll,"ffxDispatch");
  auto query=proc<decltype(&ffxQuery)>(dll,"ffxQuery");
- UINT W=std::stoul(argv[3]),H=64;req(W==64||W==80,"fixture profile");req(mode!="fault"||W==64,"fault profile");
+ auto configure=proc<decltype(&ffxConfigure)>(dll,"ffxConfigure");
+ using namespace deckbild::provider314;
+ const bool owned=mode=="internal"||mode=="fault"||mode=="lifetime";
+ UINT W=std::stoul(argv[3]),H=64;req(W==64||W==80,"fixture profile");req((mode!="fault"&&mode!="lifetime"&&mode!="lifetime-ref")||W==64,"research profile");
  Fixture t;ffxContext ctx=nullptr;
  ffxCreateBackendDX12Desc backend{};backend.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;backend.device=t.d.Get();
  ffxCreateContextDescUpscale c{};c.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;c.header.pNext=&backend.header;
@@ -157,7 +161,11 @@ int main(int argc,char** argv){try{
  ffxQueryGetProviderVersion version{};version.header.type=FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
  req(query(&ctx,&version.header)==FFX_API_RETURN_OK&&version.versionName&&version.versionId,"provider query");
  std::cout<<"source_provider="<<version.versionName<<" id="<<version.versionId<<"\n";
- for(UINT frame=0;frame<(mode=="fault"?2u:4u);frame++){
+ auto setOwner=[&](uint64_t action,OwnerLease& lease){
+   ffxConfigureDescUpscaleKeyValue key{};key.header.type=FFX_API_CONFIGURE_DESC_TYPE_UPSCALE_KEYVALUE;
+   key.key=OwnerKey;key.u64=action;key.ptr=&lease;return configure(&ctx,&key.header);
+ };
+ for(UINT frame=0;frame<(mode=="fault"?2u:(mode=="lifetime"||mode=="lifetime-ref")?20u:4u);frame++){
    if(frame){check(t.al->Reset());check(t.l->Reset(t.al.Get(),nullptr));t.keep.clear();}
    const size_t n=size_t(W)*H;std::vector<float> rgb(n*4),z(n),mv(n*2);
    for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
@@ -184,7 +192,7 @@ int main(int argc,char** argv){try{
    // using the existing SRV-first / UAV-second root-constant ABI.
    Fixture::Pipe packPipe,cnnPipe,composePipe;
    Res packed,work,predicted,weight,corrected,oldColor,oldDepth;
-   if(mode=="standalone"&&W==64){
+   if((mode=="standalone"||mode=="lifetime-ref")&&W==64){
      oldColor=t.tex(W,H,DXGI_FORMAT_R32G32B32A32_FLOAT,rgb,4);
      oldDepth=t.tex(W,H,DXGI_FORMAT_R32_FLOAT,z,1);
      const UINT lp=(W/2)*(H/2),n=lp*16;
@@ -221,6 +229,10 @@ int main(int argc,char** argv){try{
      p.color=ffxApiGetResourceDX12(corrected.Get());
      std::cout<<"DB_V11_STANDALONE_RECORDED_9\n";
    }
+   OwnerLease owner{};owner.fence=t.fence.Get();owner.queue=t.q.Get();owner.list=t.l.Get();owner.target=t.signal+1;
+   if(mode=="lifetime"&&frame==0)
+     req(dispatch(&ctx,&p.header)==FFX_API_RETURN_ERROR_RUNTIME_ERROR,"unarmed dispatch");
+   if(owned)req(setOwner(OwnerArm,owner)==FFX_API_RETURN_OK,"owner arm");
    if(mode=="fault"&&frame==0){
      const auto first=dispatch(&ctx,&p.header);
      req(first==FFX_API_RETURN_ERROR_RUNTIME_ERROR,"fault did not propagate");
@@ -232,6 +244,8 @@ int main(int argc,char** argv){try{
      check(t.l->Close());check(t.al->Reset());
      check(t.l->Reset(t.al.Get(),nullptr));check(t.l->Close());
      t.debugCheck();
+     req(destroy(&ctx,nullptr)==FFX_API_RETURN_ERROR_RUNTIME_ERROR,"fault destroy before attestation");
+     req(setOwner(OwnerDiscard,owner)==FFX_API_RETURN_OK,"owner discard attestation");
      req(destroy(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy failed context");
      ctx=nullptr;
      t.keep.clear();t.debugCheck();
@@ -245,7 +259,21 @@ int main(int argc,char** argv){try{
    auto inputRead=copyTexture(t,color,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
    Res modelRead;if(corrected)modelRead=copyTexture(t,corrected,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
    auto outputRead=copyTexture(t,output,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-   t.finish();t.debugCheck();
+   if(mode=="lifetime"&&frame==0){
+     // Hold an actually submitted list on a separate test-only gate fence.
+     // The owner retirement fence is signalled ONLY by its dedicated queue.
+     ComPtr<ID3D12Fence> hold;check(t.d->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&hold)));
+     check(t.q->Wait(hold.Get(),1));check(t.submit());
+     const bool pending=t.fence->GetCompletedValue()==0;
+     auto next=owner;next.target=2;
+     const bool armDenied=setOwner(OwnerArm,next)==FFX_API_RETURN_ERROR_RUNTIME_ERROR;
+     const bool dispatchDenied=dispatch(&ctx,&p.header)==FFX_API_RETURN_ERROR_RUNTIME_ERROR;
+     const bool destroyDenied=destroy(&ctx,nullptr)==FFX_API_RETURN_ERROR_RUNTIME_ERROR;
+     check(hold->Signal(1));t.wait();
+     req(pending&&armDenied&&dispatchDenied&&destroyDenied&&t.fence->GetCompletedValue()==1,"pending owner gate");
+     std::cout<<"DB_OWNER_PENDING_PASS queued=1 arm_denied=1 dispatch_denied=1 destroy_denied=1 retired=1\n";
+   }else t.finish();
+   t.debugCheck();
    auto in=readTexture(t,color,inputRead,W,H);
    req(std::memcmp(in.data(),rgb.data(),rgb.size()*sizeof(float))==0,"original color mutated");
    if(modelRead){auto model=readTexture(t,corrected,modelRead,W,H);req(std::all_of(model.begin(),model.end(),[](float x){return std::isfinite(x);})&&std::memcmp(model.data(),rgb.data(),rgb.size()*4)!=0,"model did not modify input");}
@@ -260,6 +288,9 @@ int main(int argc,char** argv){try{
  if(mode=="fault"){
     req(t.signal==1&&t.fence->GetCompletedValue()==1,"recovery retirement");
     std::cout<<"V2_SOURCE_V11_FAULT_FIXTURE_PASS discarded=1 recovery=1 fixture_only=1 runtime_approved=0\n";
+ }else if(mode=="lifetime"||mode=="lifetime-ref"){
+    req(t.signal==20&&t.fence->GetCompletedValue()==20,"lifetime retirement");
+    std::cout<<"V2_SOURCE_V11_LIFETIME_FIXTURE_PASS 20 retired=20 fixture_only=1 runtime_approved=0\n";
  }else std::cout<<"V2_SOURCE_FSR_FIXTURE_PASS 4 fixture_only=1 runtime_approved=0\n";
  return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

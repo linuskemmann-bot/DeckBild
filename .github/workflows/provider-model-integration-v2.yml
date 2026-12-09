@@ -55,6 +55,15 @@ jobs:
           if errorlevel 1 exit /b 1
           queue-test.exe
           if errorlevel 1 exit /b 1
+      - name: Check serialized owner gate on Windows
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT experiments\realism-lite\provider-model-integration\test-provider-owner-gate.cpp /Fe:owner-test.exe
+          if errorlevel 1 exit /b 1
+          owner-test.exe
+          if errorlevel 1 exit /b 1
       - name: Pin and pack exactly the qualified V11 weights
         shell: pwsh
         run: |
@@ -83,7 +92,7 @@ jobs:
           python experiments/realism-lite/provider-model-integration/patch-model.py sdk-source model evidence/patch.json
           if ($LASTEXITCODE -ne 0) { throw 'source patch' }
           $changed=@(git -C sdk-source diff --name-only)
-          $expected=@('sdk/src/backends/dx12/ffx_dx12.cpp','sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp','sdk/src/components/fsr3upscaler/ffx_fsr3upscaler_private.h')
+          $expected=@('sdk/src/backends/dx12/ffx_dx12.cpp','sdk/src/components/fsr3upscaler/ffx_fsr3upscaler.cpp','sdk/src/components/fsr3upscaler/ffx_fsr3upscaler_private.h','ffx-api/src/ffx_provider_fsr3upscale.cpp')
           if (Compare-Object ($changed | Sort-Object) ($expected | Sort-Object)) { throw 'unexpected source modifications' }
           cmake --build provider-build --config Release --target amd_fidelityfx_dx12 --parallel 4 -- /p:CL_MPcount=4
           if ($LASTEXITCODE -ne 0) { throw 'candidate incremental build' }
@@ -117,6 +126,20 @@ jobs:
           }
           python experiments/realism-lite/provider-model-integration/verify-model.py evidence
           if ($LASTEXITCODE -ne 0) { throw 'parity' }
+      - name: Exercise actual pending fence and twenty-frame reference parity
+        shell: pwsh
+        run: |
+          $ref=(Resolve-Path paired-reference/amd_fidelityfx_dx12.dll).Path
+          $cand=(Resolve-Path sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll).Path
+          foreach ($mode in @('lifetime-ref','lifetime')) {
+            $dll=if ($mode -eq 'lifetime') {$cand} else {$ref}
+            cmd /c "source-fixture.exe `"$dll`" evidence/$mode 64 $mode model/weights.f32 > evidence/$mode.log 2>&1"
+            $rc=$LASTEXITCODE
+            Get-Content "evidence/$mode.log"
+            if ($rc -ne 0) { throw "lifetime fixture failed $mode" }
+          }
+          python experiments/realism-lite/provider-model-integration/verify-lifetime.py evidence
+          if ($LASTEXITCODE -ne 0) { throw 'lifetime parity' }
       - name: Build isolated compile-time fault variant after normal parity
         shell: pwsh
         run: |

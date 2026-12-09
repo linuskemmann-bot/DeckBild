@@ -6,6 +6,48 @@ def require(ok,why):
 def once(s,a,b):
     require(s.count(a)==1,"anchor "+a[:80]);return s.replace(a,b)
 def sha(b):return hashlib.sha256(b).hexdigest()
+OWNER_PATCH=[
+  [
+    "#include <stdlib.h>",
+    "#include <stdlib.h>\n#include <cstdio>\n#include \"@OWNER_HEADER@\""
+  ],
+  [
+    "    uint32_t                debugLevel;",
+    "    uint32_t                debugLevel;\n    deckbild::provider314::OwnerGate ownerGate{};"
+  ],
+  [
+    "ffxReturnCode_t ffxProvider_FSR3Upscale::CreateContext(",
+    "// Research-only serial owner binding. This is not a public SDK extension.\nusing namespace deckbild::provider314;\nstatic bool DeckBildSameDevice(ID3D12DeviceChild* child,ID3D12Device* expected){\n    ID3D12Device* device=nullptr;\n    if(!child||FAILED(child->GetDevice(IID_PPV_ARGS(&device)))||!device)return false;\n    bool same=device==expected;device->Release();return same;\n}\nstatic uint64_t DeckBildCompleted(const OwnerGate& gate){\n    return gate.lease.fence?static_cast<ID3D12Fence*>(gate.lease.fence)->GetCompletedValue():0;\n}\nstatic bool DeckBildConfigureOwner(InternalFsr3UpscalerUContext* ctx,const ffxConfigureDescUpscaleKeyValue* desc){\n    if(desc->header.pNext||!desc->ptr)return false;\n    const auto& x=*static_cast<const OwnerLease*>(desc->ptr);\n    auto& gate=ctx->ownerGate;\n    if(x.bytes!=sizeof(OwnerLease)||x.version!=1||!x.fence||!x.queue||!x.list)return false;\n    if(desc->u64==OwnerDiscard)return gate.Discard(x,DeckBildCompleted(gate));\n    if(desc->u64!=OwnerArm)return false;\n    auto* f=static_cast<ID3D12Fence*>(x.fence);\n    auto* q=static_cast<ID3D12CommandQueue*>(x.queue);\n    auto* l=static_cast<ID3D12GraphicsCommandList*>(x.list);\n    auto* device=reinterpret_cast<ID3D12Device*>(ctx->backendInterface.device);\n    if(!device||!DeckBildSameDevice(f,device)||!DeckBildSameDevice(q,device)||\n       !DeckBildSameDevice(l,device)||q->GetDesc().Type!=D3D12_COMMAND_LIST_TYPE_DIRECT||\n       l->GetType()!=D3D12_COMMAND_LIST_TYPE_DIRECT)return false;\n    const bool fresh=gate.phase==OwnerPhase::Empty;\n    if(!gate.Arm(x,f->GetCompletedValue()))return false;\n    if(fresh){f->AddRef();q->AddRef();l->AddRef();}\n    return true;\n}\nstatic void DeckBildReleaseOwner(OwnerGate& gate){\n    if(gate.lease.list)static_cast<ID3D12GraphicsCommandList*>(gate.lease.list)->Release();\n    if(gate.lease.queue)static_cast<ID3D12CommandQueue*>(gate.lease.queue)->Release();\n    if(gate.lease.fence)static_cast<ID3D12Fence*>(gate.lease.fence)->Release();\n    gate={};\n}\n\nffxReturnCode_t ffxProvider_FSR3Upscale::CreateContext("
+  ],
+  [
+    "        internal_context->header.provider = this;",
+    "        internal_context->header.provider = this;\n        internal_context->ownerGate={};"
+  ],
+  [
+    "    for (FfxUInt32 i = 0; i < FFX_FSR3_RESOURCE_IDENTIFIER_COUNT; i++)",
+    "    if(!internal_context->ownerGate.CanDestroy(DeckBildCompleted(internal_context->ownerGate)))\n        return FFX_API_RETURN_ERROR_RUNTIME_ERROR;\n    for (FfxUInt32 i = 0; i < FFX_FSR3_RESOURCE_IDENTIFIER_COUNT; i++)"
+  ],
+  [
+    "    alloc.dealloc(internal_context->backendInterface.scratchBuffer);",
+    "    DeckBildReleaseOwner(internal_context->ownerGate);\n    alloc.dealloc(internal_context->backendInterface.scratchBuffer);"
+  ],
+  [
+    "        TRY2(ffxFsr3UpscalerSetConstant(&internal_context->context, static_cast<FfxFsr3UpscalerConfigureKey>(desc->key), desc->ptr));",
+    "        if(desc->key==OwnerKey)return DeckBildConfigureOwner(internal_context,desc)?FFX_API_RETURN_OK:FFX_API_RETURN_ERROR_RUNTIME_ERROR;\n        TRY2(ffxFsr3UpscalerSetConstant(&internal_context->context, static_cast<FfxFsr3UpscalerConfigureKey>(desc->key), desc->ptr));"
+  ],
+  [
+    "        FfxFsr3UpscalerDispatchDescription dispatchParameters = {};",
+    "        auto& gate=internal_context->ownerGate;\n        if(gate.phase==OwnerPhase::Faulted){\n            std::fprintf(stderr,\"DB_V11_CONTEXT_FAULT_LATCHED\\n\");\n            return FFX_API_RETURN_ERROR_RUNTIME_ERROR;\n        }\n        if(!gate.CanRecord(desc->commandList,DeckBildCompleted(gate)))\n            return FFX_API_RETURN_ERROR_RUNTIME_ERROR;\n        FfxFsr3UpscalerDispatchDescription dispatchParameters = {};"
+  ],
+  [
+    "        TRY2(ffxFsr3UpscalerContextDispatch(&internal_context->context, &dispatchParameters));",
+    "        const auto dbResult=ffxFsr3UpscalerContextDispatch(&internal_context->context,&dispatchParameters);\n        gate.Finish(dbResult==FFX_OK);\n        if(dbResult!=FFX_OK)return FFX_API_RETURN_ERROR_RUNTIME_ERROR;"
+  ],
+  [
+    "    case FFX_API_DISPATCH_DESC_TYPE_UPSCALE_GENERATEREACTIVEMASK:\n    {\n        auto desc = reinterpret_cast<const ffxDispatchDescUpscaleGenerateReactiveMask*>(header);\n\n        FfxFsr3UpscalerGenerateReactiveDescription dispatchParameters = {};\n        dispatchParameters.commandList       = desc->commandList;\n        dispatchParameters.colorOpaqueOnly   = Convert(desc->colorOpaqueOnly);\n        dispatchParameters.colorPreUpscale   = Convert(desc->colorPreUpscale);\n        dispatchParameters.outReactive       = Convert(desc->outReactive);\n        dispatchParameters.renderSize.width  = desc->renderSize.width;\n        dispatchParameters.renderSize.height = desc->renderSize.height;\n        dispatchParameters.scale             = desc->scale;\n        dispatchParameters.cutoffThreshold   = desc->cutoffThreshold;\n        dispatchParameters.binaryValue       = desc->binaryValue;\n        dispatchParameters.flags             = desc->flags;\n\n        TRY2(ffxFsr3UpscalerContextGenerateReactiveMask(&internal_context->context, &dispatchParameters));\n        break;\n    }",
+    "    case FFX_API_DISPATCH_DESC_TYPE_UPSCALE_GENERATEREACTIVEMASK:\n        return FFX_API_RETURN_ERROR_RUNTIME_ERROR; // no untracked research dispatch"
+  ]
+]
 def main(root,weights,receipt):
     here=Path(__file__).resolve().parent
     modpath=here.parent/"provider-source-compute/patch-compute.py"
@@ -316,6 +358,13 @@ FfxErrorCode ScheduleGpuJobDX12(
     return errorCode;
 }''')
     b.write_text('#include <cstring>\n#include "'+queue.as_posix()+'"\n'+t,encoding="utf-8",newline="\n")
+    # Bind the research-only API wrapper to the explicit DX12 owner contract.
+    owner=here/"provider-owner-gate.h"
+    provider=root/"ffx-api/src/ffx_provider_fsr3upscale.cpp"
+    v=provider.read_text()
+    for before,after in OWNER_PATCH:
+        v=once(v,before,after.replace("@OWNER_HEADER@",owner.as_posix()))
+    provider.write_text(v,encoding="utf-8",newline="\n")
     rec=json.loads(receipt.read_bytes())
     rec.update(schema="deckbild-source-v11-integration-v1",patched_effect_sha256=sha(p.read_bytes()),
                patched_backend_sha256=sha(b.read_bytes()),patched_private_header_sha256=sha(priv.read_bytes()),
@@ -325,6 +374,8 @@ FfxErrorCode ScheduleGpuJobDX12(
                queue_contract="atomic-append-2-plus-9-v1",queue_header_sha256=sha(queue.read_bytes()),
                native_dispatch_reserve=24,native_tail_reserve=9,
                fault_fixture="separate-compile-time-stem-v1",
+               owner_contract="serial-dx12-fence-v1",owner_header_sha256=sha(owner.read_bytes()),
+               patched_provider_sha256=sha(provider.read_bytes()),
                runtime_approved=False)
     receipt.write_text(json.dumps(rec,sort_keys=True,indent=2)+"\n")
 if __name__=="__main__":main(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]))
