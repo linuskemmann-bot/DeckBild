@@ -22,12 +22,13 @@ def main(root,weights,receipt):
     batch=here.parent/"provider-model/provider-v11-batch.h"
     weightinc=weights.resolve()/"provider-v11-weights.inc"
     storage=here/"provider-pipeline-storage.h"
-    require(storage.is_file(),"pipeline storage header")
+    queue=here/"provider-queue-append.h"
+    require(storage.is_file() and queue.is_file(),"provider helper headers")
     require(sha((weights/"weights.f32").read_bytes())=="28ca2be7a32c93504a2dc5fa7ca2e254e7465be1132138894a8e711acc78bb91","packed weights")
     s=p.read_text()
     s=once(s,"#include <cstdio>\n",'#include <cstdio>\n#include <memory>\n#include <new>\n#include "'+batch.as_posix()+'"\n#include "'+weightinc.as_posix()+'"\n#include "'+storage.as_posix()+'"\n')
     q=priv.read_text()
-    q=once(q,"FfxPipelineState                    deckbildIdentityPipeline;","FfxPipelineState*                   deckbildModelPipelines;")
+    q=once(q,"FfxPipelineState                    deckbildIdentityPipeline;","FfxPipelineState*                   deckbildModelPipelines;\n    bool                                deckbildDispatchFault;")
     priv.write_text(q,encoding="utf-8",newline="\n")
     start=s.index("        FfxPipelineDescription dbDesc{};")
     end=s.index("\n    }\n    // copy resources",start)
@@ -123,20 +124,48 @@ static FfxErrorCode fsr3upscalerRelease(''')
             if(dbBatch&&dbBatch->Assemble(pc,r,ps)){
                 // Two fully initialized private history textures, but model reset
                 // deliberately disables temporal reuse. Real history is a later gate.
+                FfxGpuJobDescription copies[2]{};
                 for(unsigned i=0;i<2;++i){
-                    FfxGpuJobDescription job={FFX_GPU_JOB_COPY,L"DB_V11_reset_history"};
+                    auto& job=copies[i];job.jobType=FFX_GPU_JOB_COPY;
+                    wcscpy_s(job.jobLabel,L"DB_V11_reset_history");
                     job.copyJobDescriptor.src=i?r.depth:r.color;job.copyJobDescriptor.dst=i?r.oldDepth:r.oldColor;
-                    if(api.fpScheduleGpuJob(&api,&job)!=FFX_OK)return FFX_ERROR_BACKEND_API_ERROR;
                 }
-                for(uint32_t i=0;i<dbBatch->Count();++i)
-                    if(api.fpScheduleGpuJob(&api,&dbBatch->Jobs()[i])!=FFX_OK)return FFX_ERROR_BACKEND_API_ERROR;
-                context->srvResources[FFX_FSR3UPSCALER_RESOURCE_IDENTIFIER_INPUT_COLOR]=dbPrivate;
-                dbActive=true;std::fprintf(stderr,"DECKBILD_RESEARCH_V11_SCHEDULED_9\\n");
+                if(DeckBildAppendV11DX12(&api,context->effectContextId,copies,dbBatch->Jobs(),dbBatch->Count())){
+                    context->srvResources[FFX_FSR3UPSCALER_RESOURCE_IDENTIFIER_INPUT_COLOR]=dbPrivate;
+                    dbActive=true;std::fprintf(stderr,"DECKBILD_RESEARCH_V11_SCHEDULED_9\\n");
+                }
             }
         }
     }
     if(!dbActive)std::fprintf(stderr,"DECKBILD_RESEARCH_V11_BYPASS\\n");
 '''+s[end:]
+    s=once(s,'#include "ffx_fsr3upscaler_private.h"','#include "ffx_fsr3upscaler_private.h"\n'+'''// Private link-time bridge in this source-built DX12 provider only.
+extern "C" bool DeckBildCanStartNativeDX12(FfxInterface*,FfxUInt32) noexcept;
+extern "C" bool DeckBildAppendV11DX12(FfxInterface*,FfxUInt32,const FfxGpuJobDescription*,const FfxGpuJobDescription*,uint32_t) noexcept;
+''')
+    s=once(s,"static FfxErrorCode fsr3upscalerDispatch(FfxFsr3UpscalerContext_Private* context, const FfxFsr3UpscalerDispatchDescription* params)\n{",'''static FfxErrorCode fsr3upscalerDispatch(FfxFsr3UpscalerContext_Private* context, const FfxFsr3UpscalerDispatchDescription* params)
+{
+    // Reject before native prefix scheduling if the serialized research
+    // context cannot reserve its worst-case native job count.
+    if(context->deckbildDispatchFault||!DeckBildCanStartNativeDX12(&context->contextDescription.backendInterface,context->effectContextId))
+        return FFX_ERROR_BACKEND_API_ERROR;''')
+    s=once(s,'''    context->contextDescription.backendInterface.fpExecuteGpuJobs(&context->contextDescription.backendInterface, commandList, context->effectContextId);
+
+    // release dynamic resources
+    context->contextDescription.backendInterface.fpUnregisterResources(&context->contextDescription.backendInterface, commandList, context->effectContextId);
+
+    return FFX_OK;
+}''','''    const auto dbExecuteResult=context->contextDescription.backendInterface.fpExecuteGpuJobs(&context->contextDescription.backendInterface, commandList, context->effectContextId);
+
+    // Release registrations even on error. The owner must discard a failed
+    // command list; no retry or further dispatch on this context is allowed.
+    const auto dbUnregisterResult=context->contextDescription.backendInterface.fpUnregisterResources(&context->contextDescription.backendInterface, commandList, context->effectContextId);
+    if(dbExecuteResult!=FFX_OK||dbUnregisterResult!=FFX_OK){
+        context->deckbildDispatchFault=true;
+        return dbExecuteResult!=FFX_OK?dbExecuteResult:dbUnregisterResult;
+    }
+    return FFX_OK;
+}''')
     p.write_text(s,encoding="utf-8",newline="\n")
     t=b.read_text()
     srcdir=here.parent/"d3d12"
@@ -201,13 +230,77 @@ static FfxErrorCode fsr3upscalerRelease(''')
                     }
                 }
 '''+anchor)
-    b.write_text("#include <cstring>\n"+t,encoding="utf-8",newline="\n")
+    # Explicit, private adapter to the exact DX12 backend; never infer owner
+    # status from game observations. All callers remain serialized fixtures.
+    t=once(t,"FfxErrorCode ScheduleGpuJobDX12(\n",'''static BackendContext_DX12* DeckBildQueueOwner(FfxInterface* api,FfxUInt32 effect) noexcept {
+    if(!api||!api->scratchBuffer||api->fpScheduleGpuJob!=ScheduleGpuJobDX12||api->fpExecuteGpuJobs!=ExecuteGpuJobsDX12)return nullptr;
+    auto* b=static_cast<BackendContext_DX12*>(api->scratchBuffer);
+    if(!b->pGpuJobs||!b->pEffectContexts||effect>=b->maxEffectContexts||
+       !b->pEffectContexts[effect].active||b->pEffectContexts[effect].effectId!=FFX_EFFECT_FSR3UPSCALER)return nullptr;
+    for(uint32_t i=0;i<b->maxEffectContexts;++i)
+        if(i!=effect&&b->pEffectContexts[i].active)return nullptr;
+    return b;
+}
+extern "C" bool DeckBildCanStartNativeDX12(FfxInterface* api,FfxUInt32 effect) noexcept {
+    auto* b=DeckBildQueueOwner(api,effect);
+    return b&&deckbild::provider314::QueueFits(b->gpuJobCount,FFX_MAX_GPU_JOBS,deckbild::provider314::NativeDispatchMax,0);
+}
+extern "C" bool DeckBildAppendV11DX12(FfxInterface* api,FfxUInt32 effect,const FfxGpuJobDescription* history,
+                                      const FfxGpuJobDescription* model,uint32_t count) noexcept {
+    using namespace deckbild::provider314;
+    auto* b=DeckBildQueueOwner(api,effect);
+    if(!b||!history||!model||count!=ModelJobs)return false;
+    for(uint32_t i=0;i<HistoryJobs;++i)
+        if(history[i].jobType!=FFX_GPU_JOB_COPY||history[i].copyJobDescriptor.src.internalIndex<=0||
+           history[i].copyJobDescriptor.dst.internalIndex<=0||
+           history[i].copyJobDescriptor.src.internalIndex==history[i].copyJobDescriptor.dst.internalIndex)return false;
+    for(uint32_t i=0;i<ModelJobs;++i){
+        if(model[i].jobType!=FFX_GPU_JOB_COMPUTE)return false;
+        const auto& j=model[i].computeJobDescriptor;
+        if(j.pipeline.passId!=(i==0?0x44424950u:i==8?0x44424952u:0x44424951u)||
+           !j.pipeline.pipeline||!j.pipeline.rootSignature||j.pipeline.constCount!=1||!j.cbs[0].data||
+           j.cbs[0].num32BitEntries!=(i==0?20u:i==8?5u:12u))return false;
+    }
+    return AppendV11Jobs(b->pGpuJobs,b->gpuJobCount,FFX_MAX_GPU_JOBS,history,model,count);
+}
+
+FfxErrorCode ScheduleGpuJobDX12(
+''')
+    t=once(t,"    FFX_ASSERT(backendContext->gpuJobCount < FFX_MAX_GPU_JOBS);",'''    if(!backendContext->pGpuJobs||backendContext->gpuJobCount>=FFX_MAX_GPU_JOBS)
+        return FFX_ERROR_INSUFFICIENT_MEMORY;
+    FFX_ASSERT(backendContext->gpuJobCount < FFX_MAX_GPU_JOBS);''')
+    # Preserve the first failure and invalidate the logical queue before the
+    # dispatch-owned Batch (and its constant pointers) can be destroyed.
+    t=once(t,'''        if (GpuJob->jobLabel[0]) {
+            endMarkerDX12(backendContext, dx12CommandList);
+        }
+    }
+
+    // check the execute function returned cleanly.
+    FFX_RETURN_ON_ERROR(
+        errorCode == FFX_OK,
+        FFX_ERROR_BACKEND_API_ERROR);
+
+    backendContext->gpuJobCount = 0;
+
+    return FFX_OK;
+}''','''        if (GpuJob->jobLabel[0]) {
+            endMarkerDX12(backendContext, dx12CommandList);
+        }
+        if(errorCode!=FFX_OK)break;
+    }
+    backendContext->gpuJobCount = 0;
+    return errorCode;
+}''')
+    b.write_text('#include <cstring>\n#include "'+queue.as_posix()+'"\n'+t,encoding="utf-8",newline="\n")
     rec=json.loads(receipt.read_bytes())
     rec.update(schema="deckbild-source-v11-integration-v1",patched_effect_sha256=sha(p.read_bytes()),
                patched_backend_sha256=sha(b.read_bytes()),patched_private_header_sha256=sha(priv.read_bytes()),
                source_sha256=[sha(x.encode()) for x in source],batch_sha256=sha(batch.read_bytes()),
                packed_weights_sha256=sha((weights/"weights.f32").read_bytes()),model_reset_every_frame=True,
                pipeline_storage_sha256=sha(storage.read_bytes()),pipeline_storage="context-owned-pointer-v1",
+               queue_contract="atomic-append-2-plus-9-v1",queue_header_sha256=sha(queue.read_bytes()),
+               native_dispatch_reserve=24,native_tail_reserve=9,
                runtime_approved=False)
     receipt.write_text(json.dumps(rec,sort_keys=True,indent=2)+"\n")
 if __name__=="__main__":main(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]))
