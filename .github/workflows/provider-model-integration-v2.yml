@@ -117,6 +117,36 @@ jobs:
           }
           python experiments/realism-lite/provider-model-integration/verify-model.py evidence
           if ($LASTEXITCODE -ne 0) { throw 'parity' }
+      - name: Build isolated compile-time fault variant after normal parity
+        shell: pwsh
+        run: |
+          $normal=Get-Content evidence/build.json -Raw | ConvertFrom-Json
+          $dll='sdk-source/ffx-api/bin/amd_fidelityfx_dx12.dll'
+          if ((Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant() -ne $normal.candidate_sha256) { throw 'normal DLL drift' }
+          New-Item -ItemType Directory -Path qualified-candidate,fault-candidate
+          Copy-Item $dll qualified-candidate/amd_fidelityfx_dx12.dll
+          $backend='sdk-source/sdk/src/backends/dx12/ffx_dx12.cpp'
+          $before=(Get-FileHash $backend -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -c "from pathlib import Path; p=Path('sdk-source/sdk/src/backends/dx12/ffx_dx12.cpp'); p.write_bytes(b'#define DECKBILD_RESEARCH_FAULT_STEM 1\n'+p.read_bytes())"
+          if ($LASTEXITCODE -ne 0) { throw 'fault source variant' }
+          cmake --build provider-build --config Release --target amd_fidelityfx_dx12 --parallel 4 -- /p:CL_MPcount=4
+          if ($LASTEXITCODE -ne 0) { throw 'fault-only build' }
+          Copy-Item $dll fault-candidate/RESEARCH-ONLY-amd_fidelityfx_dx12.dll
+          $fault=(Get-FileHash $dll -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($fault -eq $normal.candidate_sha256) { throw 'fault variant identical' }
+          python experiments/realism-lite/provider-source-copy/shader-pair.py compare provider-build evidence/shaders-before.json evidence/shaders-fault.json
+          if ($LASTEXITCODE -ne 0) { throw 'fault build shader drift' }
+          @{normal_sha256=$normal.candidate_sha256;fault_sha256=$fault;normal_backend_sha256=$before;fault_backend_sha256=(Get-FileHash $backend -Algorithm SHA256).Hash.ToLowerInvariant();compile_time_fault='stem';fixture_only=$true;runtime_approved=$false} | ConvertTo-Json | Set-Content evidence/fault-build.json
+      - name: Exercise actual SDK fault and owner discard plus recovery
+        shell: pwsh
+        run: |
+          $dll=(Resolve-Path fault-candidate/RESEARCH-ONLY-amd_fidelityfx_dx12.dll).Path
+          cmd /c "source-fixture.exe `"$dll`" evidence/fault-64 64 fault model/weights.f32 > evidence/fault-64.log 2>&1"
+          $rc=$LASTEXITCODE
+          Get-Content evidence/fault-64.log
+          if ($rc -ne 0) { throw 'fault fixture' }
+          python experiments/realism-lite/provider-model-integration/verify-fault.py evidence
+          if ($LASTEXITCODE -ne 0) { throw 'fault evidence' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

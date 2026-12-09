@@ -137,7 +137,7 @@ Res copyTexture(Fixture& t,Res r,D3D12_RESOURCE_STATES state){
 }
 int main(int argc,char** argv){try{
  req(argc==6,"usage: source-fixture absolute-dll output-prefix 64|80 plain|standalone|internal weights.f32");
- const std::string mode=argv[4];req(mode=="plain"||mode=="standalone"||mode=="internal","mode");
+ const std::string mode=argv[4];req(mode=="plain"||mode=="standalone"||mode=="internal"||mode=="fault","mode");
  const auto weights=read(argv[5],1107);
  req(GetEnvironmentVariableA("DECKBILD_FSR_PHYSICAL_AMD",nullptr,0)==0,"WARP only");
  const auto path=std::filesystem::u8path(argv[1]);req(path.is_absolute(),"absolute research DLL");
@@ -148,7 +148,7 @@ int main(int argc,char** argv){try{
  auto destroy=proc<decltype(&ffxDestroyContext)>(dll,"ffxDestroyContext");
  auto dispatch=proc<decltype(&ffxDispatch)>(dll,"ffxDispatch");
  auto query=proc<decltype(&ffxQuery)>(dll,"ffxQuery");
- UINT W=std::stoul(argv[3]),H=64;req(W==64||W==80,"fixture profile");
+ UINT W=std::stoul(argv[3]),H=64;req(W==64||W==80,"fixture profile");req(mode!="fault"||W==64,"fault profile");
  Fixture t;ffxContext ctx=nullptr;
  ffxCreateBackendDX12Desc backend{};backend.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;backend.device=t.d.Get();
  ffxCreateContextDescUpscale c{};c.header.type=FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;c.header.pNext=&backend.header;
@@ -157,7 +157,7 @@ int main(int argc,char** argv){try{
  ffxQueryGetProviderVersion version{};version.header.type=FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
  req(query(&ctx,&version.header)==FFX_API_RETURN_OK&&version.versionName&&version.versionId,"provider query");
  std::cout<<"source_provider="<<version.versionName<<" id="<<version.versionId<<"\n";
- for(UINT frame=0;frame<4;frame++){
+ for(UINT frame=0;frame<(mode=="fault"?2u:4u);frame++){
    if(frame){check(t.al->Reset());check(t.l->Reset(t.al.Get(),nullptr));t.keep.clear();}
    const size_t n=size_t(W)*H;std::vector<float> rgb(n*4),z(n),mv(n*2);
    for(UINT y=0;y<H;y++)for(UINT x=0;x<W;x++){
@@ -178,7 +178,8 @@ int main(int argc,char** argv){try{
    p.output=ffxApiGetResourceDX12(output.Get(),FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
    p.renderSize={W,H};p.upscaleSize={W*2,H*2};p.motionVectorScale={-2,2};
    p.frameTimeDelta=16.667f;p.preExposure=1.f;p.reset=frame==0||frame==2;
-   p.cameraNear=.1f;p.cameraFar=100.f;p.cameraFovAngleVertical=1.f;p.viewSpaceToMetersFactor=1.f;
+   p.cameraNear=.1f;p.cameraFar=(mode=="fault"&&frame==1)?101.f:100.f;p.cameraFovAngleVertical=1.f;p.viewSpaceToMetersFactor=1.f;
+   if(mode=="fault")p.reset=true;
    // Independently record the original V11 shader chain outside the FSR backend
    // using the existing SRV-first / UAV-second root-constant ABI.
    Fixture::Pipe packPipe,cnnPipe,composePipe;
@@ -220,6 +221,26 @@ int main(int argc,char** argv){try{
      p.color=ffxApiGetResourceDX12(corrected.Get());
      std::cout<<"DB_V11_STANDALONE_RECORDED_9\n";
    }
+   if(mode=="fault"&&frame==0){
+     const auto first=dispatch(&ctx,&p.header);
+     req(first==FFX_API_RETURN_ERROR_RUNTIME_ERROR,"fault did not propagate");
+     const auto retry=dispatch(&ctx,&p.header);
+     req(retry==FFX_API_RETURN_ERROR_RUNTIME_ERROR,"faulted context accepted retry");
+     req(t.signal==0&&t.fence->GetCompletedValue()==0,"failed list was submitted");
+     // Only this fixture owns the list and allocator. No queue submission.
+     // Discard all recorded commands before releasing any dependent objects.
+     check(t.l->Close());check(t.al->Reset());
+     check(t.l->Reset(t.al.Get(),nullptr));check(t.l->Close());
+     t.debugCheck();
+     req(destroy(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy failed context");
+     ctx=nullptr;
+     t.keep.clear();t.debugCheck();
+     std::cout<<"DB_V11_OWNER_DISCARD runtime_error=1 retry_denied=1 submitted=0 destroyed=1\n"<<std::flush;
+     // Same process, new SDK context. Different far plane forces model bypass;
+     // a successful retired frame proves recovery without retrying the bad list.
+     req(create(&ctx,&c.header,nullptr)==FFX_API_RETURN_OK&&ctx,"create recovery context");
+     continue;
+   }
    req(dispatch(&ctx,&p.header)==FFX_API_RETURN_OK,"source FSR dispatch");
    auto inputRead=copyTexture(t,color,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
    Res modelRead;if(corrected)modelRead=copyTexture(t,corrected,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -236,5 +257,9 @@ int main(int argc,char** argv){try{
    std::cout<<"SOURCE_FRAME "<<frame<<" reset="<<p.reset<<" retired="<<(t.fence->GetCompletedValue()==t.signal)<<" input_unchanged=1\n";
  }
  req(destroy(&ctx,nullptr)==FFX_API_RETURN_OK,"destroy source context");t.debugCheck();FreeLibrary(dll);
- std::cout<<"V2_SOURCE_FSR_FIXTURE_PASS 4 fixture_only=1 runtime_approved=0\n";return 0;
+ if(mode=="fault"){
+    req(t.signal==1&&t.fence->GetCompletedValue()==1,"recovery retirement");
+    std::cout<<"V2_SOURCE_V11_FAULT_FIXTURE_PASS discarded=1 recovery=1 fixture_only=1 runtime_approved=0\n";
+ }else std::cout<<"V2_SOURCE_FSR_FIXTURE_PASS 4 fixture_only=1 runtime_approved=0\n";
+ return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

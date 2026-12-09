@@ -147,7 +147,11 @@ extern "C" bool DeckBildAppendV11DX12(FfxInterface*,FfxUInt32,const FfxGpuJobDes
 {
     // Reject before native prefix scheduling if the serialized research
     // context cannot reserve its worst-case native job count.
-    if(context->deckbildDispatchFault||!DeckBildCanStartNativeDX12(&context->contextDescription.backendInterface,context->effectContextId))
+    if(context->deckbildDispatchFault){
+        std::fprintf(stderr,"DB_V11_CONTEXT_FAULT_LATCHED\\n");
+        return FFX_ERROR_BACKEND_API_ERROR;
+    }
+    if(!DeckBildCanStartNativeDX12(&context->contextDescription.backendInterface,context->effectContextId))
         return FFX_ERROR_BACKEND_API_ERROR;''')
     s=once(s,'''    context->contextDescription.backendInterface.fpExecuteGpuJobs(&context->contextDescription.backendInterface, commandList, context->effectContextId);
 
@@ -219,7 +223,16 @@ extern "C" bool DeckBildAppendV11DX12(FfxInterface*,FfxUInt32,const FfxGpuJobDes
     # Correct tracked state only for our three private buffers, at first pack.
     # No production caller is allowed to use this research assumption.
     anchor="                errorCode = executeGpuJobCompute(backendContext, GpuJob, dx12CommandList, effectContextId);"
-    t=once(t,anchor,'''                if(wcscmp(GpuJob->jobLabel,L"DB_V11_pack")==0){
+    t=once(t,anchor,'''#if defined(DECKBILD_RESEARCH_FAULT_STEM)
+                // Compile-time-only fault binary, never the parity candidate.
+                if(GpuJob->computeJobDescriptor.pipeline.passId==0x44424951u &&
+                   wcscmp(GpuJob->jobLabel,L"DB_V11_stem")==0){
+                    errorCode=FFX_ERROR_BACKEND_API_ERROR;
+                    std::fprintf(stderr,"DB_V11_FAULT_INJECTED stem\\n");
+                    break;
+                }
+#endif
+                if(wcscmp(GpuJob->jobLabel,L"DB_V11_pack")==0){
                     const auto idx=GpuJob->computeJobDescriptor.uavBuffers[0].resource.internalIndex;
                     backendContext->pResources[idx].currentState=FFX_RESOURCE_STATE_COMMON;
                 }
@@ -269,6 +282,12 @@ FfxErrorCode ScheduleGpuJobDX12(
     t=once(t,"    FFX_ASSERT(backendContext->gpuJobCount < FFX_MAX_GPU_JOBS);",'''    if(!backendContext->pGpuJobs||backendContext->gpuJobCount>=FFX_MAX_GPU_JOBS)
         return FFX_ERROR_INSUFFICIENT_MEMORY;
     FFX_ASSERT(backendContext->gpuJobCount < FFX_MAX_GPU_JOBS);''')
+    # Unknown job types cannot silently pass in this dedicated research backend.
+    start=t.index("FfxErrorCode ExecuteGpuJobsDX12(\n")
+    finish=t.index("// VirtualAlloc()",start)
+    execute=t[start:finish]
+    execute=once(execute,"            default:\n                break;","            default:\n                errorCode=FFX_ERROR_BACKEND_API_ERROR;\n                break;")
+    t=t[:start]+execute+t[finish:]
     # Preserve the first failure and invalidate the logical queue before the
     # dispatch-owned Batch (and its constant pointers) can be destroyed.
     t=once(t,'''        if (GpuJob->jobLabel[0]) {
@@ -287,9 +306,13 @@ FfxErrorCode ScheduleGpuJobDX12(
 }''','''        if (GpuJob->jobLabel[0]) {
             endMarkerDX12(backendContext, dx12CommandList);
         }
-        if(errorCode!=FFX_OK)break;
+        if(errorCode!=FFX_OK){
+            std::fprintf(stderr,"DB_V11_QUEUE_ABORT skipped=%u\\n",backendContext->gpuJobCount-currentGpuJobIndex-1);
+            break;
+        }
     }
     backendContext->gpuJobCount = 0;
+    if(errorCode!=FFX_OK)std::fprintf(stderr,"DB_V11_QUEUE_CLEARED pending=%u\\n",backendContext->gpuJobCount);
     return errorCode;
 }''')
     b.write_text('#include <cstring>\n#include "'+queue.as_posix()+'"\n'+t,encoding="utf-8",newline="\n")
@@ -301,6 +324,7 @@ FfxErrorCode ScheduleGpuJobDX12(
                pipeline_storage_sha256=sha(storage.read_bytes()),pipeline_storage="context-owned-pointer-v1",
                queue_contract="atomic-append-2-plus-9-v1",queue_header_sha256=sha(queue.read_bytes()),
                native_dispatch_reserve=24,native_tail_reserve=9,
+               fault_fixture="separate-compile-time-stem-v1",
                runtime_approved=False)
     receipt.write_text(json.dumps(rec,sort_keys=True,indent=2)+"\n")
 if __name__=="__main__":main(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]))
